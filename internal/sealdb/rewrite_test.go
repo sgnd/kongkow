@@ -2,7 +2,9 @@ package sealdb
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +78,43 @@ func TestRewriteAuditNeedsAWriteStep(t *testing.T) {
 	err := d.View(context.Background(), func(tx *Tx) error { _, _, err := tx.RedactAudit(); return err })
 	if err != ErrReadOnly {
 		t.Errorf("err %v, want ErrReadOnly", err)
+	}
+}
+
+// Entries are JSON. Whatever shape the token was saved in, the cleaned entry
+// is still JSON, holds none of it, and the chain verifies after a fresh open.
+func TestRedactAuditKeepsEntriesJSON(t *testing.T) {
+	const invented = "987654:INVENTEDtoken_for-tests"
+	path := filepath.Join(t.TempDir(), "store.db")
+	d := openTest(t, path)
+	shapes := []string{"/bot" + invented, "/bot%20" + invented, `/bot\n` + invented, "/botbot" + invented}
+	for _, s := range shapes {
+		b, err := json.Marshal(map[string]any{"command": "post publish", "error": `Post "https://x.invalid` + s + `/sendMessage": failed "` + s + `"`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		appendN(t, d, string(b))
+	}
+	if err := d.Update(context.Background(), func(tx *Tx) error { _, _, err := tx.RedactAudit(); return err }); err != nil {
+		t.Fatal(err)
+	}
+	appendN(t, d, "{}")
+	d.Close()
+
+	d = openTest(t, path)
+	defer d.Close()
+	rows, err := readAudit(d)
+	if err != nil || len(rows) != len(shapes)+1 {
+		t.Fatalf("%d rows, chain: %v", len(rows), err)
+	}
+	for i, s := range shapes {
+		var m map[string]string
+		if err := json.Unmarshal(rows[i].Data, &m); err != nil {
+			t.Errorf("%s: not JSON any more: %s", s, rows[i].Data)
+			continue
+		}
+		if want := `Post "https://x.invalid/bot<redacted>/sendMessage": failed "/bot<redacted>"`; m["error"] != want || strings.Contains(string(rows[i].Data), "INVENTED") {
+			t.Errorf("%s: error %q, want %q", s, m["error"], want)
+		}
 	}
 }

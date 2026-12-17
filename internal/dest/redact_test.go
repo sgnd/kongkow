@@ -1,6 +1,7 @@
 package dest
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,10 @@ func TestRedact(t *testing.T) {
 		// all of the token is hidden
 		{`parse "/bot` + fakeToken + `\nTAIL/getMe": bad`, `parse "/bot<redacted>/getMe": bad`},
 		{"/bot" + fakeToken + "%20TAIL/getMe", "/bot<redacted>/getMe"},
+		{"/bot%20" + fakeToken + "/getMe", "/bot<redacted>/getMe"},
+		{`/bot\n` + fakeToken + `/getMe`, "/bot<redacted>/getMe"},
+		{"/botbot" + fakeToken + "/getMe", "/bot<redacted>/getMe"},
+		{"/bottles/12:30 and /bot-like 12:30", "/bottles/12:30 and /bot-like 12:30"},
 		// text in JSON stays valid JSON: the quote that ends it is kept
 		{`{"error":"parse \"/bot` + fakeToken + `\\nTAIL\" failed"}`, `{"error":"parse \"/bot<redacted>\" failed"}`},
 	}
@@ -188,5 +193,16 @@ func TestOtherDestinationBuildErrorIsScrubbed(t *testing.T) {
 	_, err := Test(t.Context(), d, tokenResolverFake)
 	if err == nil || strings.Contains(err.Error(), "AAFAKE") {
 		t.Fatalf("error: %v", err)
+	}
+}
+
+// A very short value is no secret, and hiding it would spoil the message.
+func TestHideErrLeavesShortValuesAlone(t *testing.T) {
+	err := errors.New("not found")
+	if got := hideErr(err, "o"); got != err {
+		t.Errorf("got %v", got)
+	}
+	if got := hideErr(errors.New("no abcdef here"), "abcdef").Error(); got != "no <redacted> here" {
+		t.Errorf("got %q", got)
 	}
 }

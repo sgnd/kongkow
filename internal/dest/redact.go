@@ -26,6 +26,10 @@ func scrubErr(err error, address, secret string) error {
 	return hideErr(err, secret)
 }
 
+// minSecret is the shortest value hideErr hides: a shorter one is no secret,
+// and hiding it would spoil the message.
+const minSecret = 6
+
 // hideErr returns err, or an error with the same text minus secret when the
 // text holds it. The new error does not wrap err, which still holds it.
 func hideErr(err error, secret string) error {
@@ -33,7 +37,7 @@ func hideErr(err error, secret string) error {
 		return nil
 	}
 	s := err.Error()
-	if secret != "" {
+	if len(secret) >= minSecret {
 		quoted := strconv.Quote(secret)
 		for _, form := range []string{secret, quoted[1 : len(quoted)-1], url.PathEscape(secret), (&url.URL{Path: secret}).EscapedPath()} {
 			s = strings.ReplaceAll(s, form, "<redacted>")

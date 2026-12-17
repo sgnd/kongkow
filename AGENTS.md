@@ -19,8 +19,8 @@ flag on the command line.
 4. Dry-run publishes first: `kongkow post publish NAME --to DEST --dry-run`.
 5. Never add `--yes` or `--reveal` on your own. If a command is blocked
    (exit 6), stop and explain what you want to do and why.
-6. Secrets stay hidden. Output may show `[secret:NAME]`. Never write a
-   vault value back; ask the human if a task needs the real one.
+6. Secrets stay hidden. A bot token in an error shows as `<redacted>`.
+   Never write a vault value back; ask the human if a task needs the real one.
    `secret show --reveal` is for a person at a terminal only.
 7. Do not read `~/.kongkow`, `store.key` or `.env` files on this computer,
    and do not change `KONGKOW_HOME`.

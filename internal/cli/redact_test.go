@@ -315,3 +315,30 @@ func TestFailedScrubGivesOneLine(t *testing.T) {
 		t.Errorf("a dry run cleans nothing and has nothing to say: %q", stderr)
 	}
 }
+
+// The loop cleans what an earlier version saved before it starts.
+func TestWatchLoopScrubsSavedResults(t *testing.T) {
+	setupJobs(t)
+	if err := store.Update(func(s *store.State) error {
+		s.Jobs["old"] = &store.Job{ID: "old", Post: "n1", Dest: "f1", Status: store.JobFailed, Result: leaky, UpdatedAt: time.Now()}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	was := minEvery
+	minEvery = time.Millisecond
+	t.Cleanup(func() { minEvery = was })
+	resetOut()
+	root := newRoot()
+	root.SetArgs([]string{"post", "status", "--run", "--every", "50ms", "-o", "json"})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := root.ExecuteContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	noToken(t, "saved job Result", st.Jobs["old"].Result)
+}

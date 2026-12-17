@@ -576,6 +576,7 @@ func postStatusCmd() *cobra.Command {
 				}
 				ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 				defer stop()
+				scrubSavedResults()
 				return watchJobs(ctx, every)
 			}
 			scrubSavedResults()
