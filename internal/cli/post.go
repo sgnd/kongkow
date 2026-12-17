@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -530,10 +531,13 @@ func rowOf(j *store.Job) jobRow {
 // scrubSavedResults removes bot tokens from the results that an earlier
 // version saved on failed jobs (it put the request URL in the error text).
 func scrubSavedResults() {
-	scrubAuditLog()
+	warnScrub(errors.Join(scrubAuditLog(), scrubJobResults()))
+}
+
+func scrubJobResults() error {
 	st, err := store.Load()
 	if err != nil {
-		return
+		return nil // the command loads the store too, and reports it
 	}
 	dirty := false
 	for _, j := range st.Jobs {
@@ -542,9 +546,9 @@ func scrubSavedResults() {
 		}
 	}
 	if !dirty || g.dryRun {
-		return
+		return nil
 	}
-	_ = store.Update(func(s *store.State) error {
+	return store.Update(func(s *store.State) error {
 		for _, j := range s.Jobs {
 			j.Result = dest.Redact(j.Result)
 		}

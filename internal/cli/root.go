@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/sgnd/kongkow/internal/dest"
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 	"github.com/sgnd/kongkow/internal/vault"
@@ -64,7 +65,7 @@ func executeArgs(args []string) int {
 	if cmd != nil {
 		name = envelopeName(cmd)
 	}
-	return out.P.Fail(name, err)
+	return out.P.Fail(name, toErr(err))
 }
 
 func isRelease(v string) bool {
@@ -141,12 +142,15 @@ func newRoot() *cobra.Command {
 	return root
 }
 
+// toErr is what every failed command prints, as text and as JSON. It hides
+// tokens whatever the error is and wherever it came from, so a call that
+// forgot to clean its own error does not show one.
 func toErr(err error) *out.Error {
 	var e *out.Error
-	if errors.As(err, &e) {
-		return e
+	if !errors.As(err, &e) {
+		e = out.Errf(out.ExitError, "ERROR", "read the message; `kongkow doctor` checks this computer's setup", "%v", err)
 	}
-	return out.Errf(out.ExitError, "ERROR", "read the message; `kongkow doctor` checks this computer's setup", "%v", err)
+	return e.Map(dest.Redact)
 }
 
 func countOf(n int, singular string) string {

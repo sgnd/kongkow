@@ -164,7 +164,7 @@ func bskyLogin(ctx context.Context, d *store.Dest, resolve ResolveToken) (*bskyS
 	var s bskySession
 	body := map[string]any{"identifier": d.Target, "password": pass}
 	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.server.createSession", "", body, &s); err != nil {
-		return nil, fmt.Errorf("bluesky: %w", err)
+		return nil, fmt.Errorf("bluesky: %w", hideErr(err, pass))
 	}
 	return &s, nil
 }
@@ -234,7 +234,8 @@ func jsonCall(ctx context.Context, method, u, bearer string, body, out any) erro
 }
 
 // rawCall sends body as contentType and reads a JSON answer into out.
-func rawCall(ctx context.Context, method, u, bearer, contentType string, body io.Reader, out any) error {
+func rawCall(ctx context.Context, method, u, bearer, contentType string, body io.Reader, out any) (err error) {
+	defer func() { err = scrubErr(err, Redact(u), bearer) }()
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return err
@@ -247,7 +248,7 @@ func rawCall(ctx context.Context, method, u, bearer, contentType string, body io
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return scrubErr(err)
+		return err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

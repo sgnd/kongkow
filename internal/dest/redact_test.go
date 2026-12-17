@@ -20,6 +20,11 @@ func TestRedact(t *testing.T) {
 		{"no token here", "no token here"},
 		{"/bot" + fakeToken + "/getMe and /bot" + fakeToken + "/sendMessage", "/bot<redacted>/getMe and /bot<redacted>/sendMessage"},
 		{"a /bot-like path /bot/x", "a /bot-like path /bot/x"},
+		// all of the token is hidden
+		{`parse "/bot` + fakeToken + `\nTAIL/getMe": bad`, `parse "/bot<redacted>/getMe": bad`},
+		{"/bot" + fakeToken + "%20TAIL/getMe", "/bot<redacted>/getMe"},
+		// text in JSON stays valid JSON: the quote that ends it is kept
+		{`{"error":"parse \"/bot` + fakeToken + `\\nTAIL\" failed"}`, `{"error":"parse \"/bot<redacted>\" failed"}`},
 	}
 	for _, c := range cases {
 		if got := Redact(c.in); got != c.want {
@@ -103,5 +108,85 @@ func TestMastodonURLMustBeHTTPSOnTheDestinationsHost(t *testing.T) {
 		if want == "" && strings.Contains(r.Detail, "evil.example") {
 			t.Errorf("%s: the refused address is still in the detail: %q", c.name, r.Detail)
 		}
+	}
+}
+
+// Every way a Telegram call can fail keeps the whole token out of the error.
+func TestTelegramErrorsHoldNoPartOfTheToken(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	old := telegramBase
+	telegramBase = srv.URL
+	srv.Close() // nothing listens there now
+	t.Cleanup(func() { telegramBase = old })
+
+	tokens := map[string]string{
+		"control character": fakeToken + "\x01TAIL",
+		"line break":        fakeToken + "\nTAIL",
+		"leading break":     "\n" + fakeToken + "TAIL",
+		"bad escape":        fakeToken + "%TAIL",
+		"space":             fakeToken + " TAIL",
+		"question mark":     fakeToken + "?TAIL",
+		"hash":              fakeToken + "#TAIL",
+	}
+	for name, tok := range tokens {
+		resolve := func(string) (string, error) { return tok, nil }
+		_, pubErr := Publish(t.Context(), tgDest(), Content{Name: "n", Body: "x"}, resolve)
+		_, testErr := Test(t.Context(), tgDest(), resolve)
+		for call, err := range map[string]error{"publish": pubErr, "test": testErr} {
+			if err == nil {
+				t.Errorf("%s, %s: want an error", name, call)
+				continue
+			}
+			for _, part := range []string{"123456789", "AAFAKE", "TAIL", "%TA"} {
+				if strings.Contains(err.Error(), part) {
+					t.Errorf("%s, %s: the error holds %q of the token: %v", name, call, part, err)
+				}
+			}
+			if !strings.Contains(err.Error(), "/bot<redacted>/") {
+				t.Errorf("%s, %s: the error should say which call failed: %v", name, call, err)
+			}
+		}
+	}
+}
+
+// A server's own message is shown, without the secret it may repeat.
+func TestServerMessagesHoldNoSecret(t *testing.T) {
+	msg := "refused " + fakeToken + " today"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"ok":false,"description":"` + msg + `","message":"` + msg + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	oldTG, oldBsky := telegramBase, bskyService
+	telegramBase, bskyService = srv.URL, srv.URL
+	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
+
+	for _, d := range []*store.Dest{
+		tgDest(),
+		{Name: "m", Kind: store.DestMastodon, Target: srv.URL, SecretRef: "secret:m"},
+		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+	} {
+		_, err := Test(t.Context(), d, tokenResolverFake)
+		if err == nil {
+			t.Fatalf("%s: want an error", d.Kind)
+		}
+		if strings.Contains(err.Error(), "AAFAKE") {
+			t.Errorf("%s error holds the secret: %v", d.Kind, err)
+		}
+		if !strings.Contains(err.Error(), "refused <redacted> today") {
+			t.Errorf("%s error lost the server's message: %v", d.Kind, err)
+		}
+	}
+}
+
+// The request-building error of the other networks follows the same rule.
+func TestOtherDestinationBuildErrorIsScrubbed(t *testing.T) {
+	old := bskyService
+	bskyService = "http://127.0.0.1/\x7f/bot" + fakeToken
+	t.Cleanup(func() { bskyService = old })
+	d := &store.Dest{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"}
+	_, err := Test(t.Context(), d, tokenResolverFake)
+	if err == nil || strings.Contains(err.Error(), "AAFAKE") {
+		t.Fatalf("error: %v", err)
 	}
 }

@@ -46,6 +46,17 @@ type Error struct {
 func (e *Error) Say(msg, hint string) *Error { e.say, e.sayHint = msg, hint; return e }
 func (e *Error) PlainHint() *Error           { e.sayHint = ""; return e }
 func (e *Error) Cancel(msg string) *Error    { e.say, e.cancelled = msg, true; return e }
+
+// Map returns a copy of e with every text a person or agent sees passed
+// through fn. The code and exit code stay.
+func (e *Error) Map(fn func(string) string) *Error {
+	c := *e
+	for _, s := range []*string{&c.Message, &c.Hint, &c.Thing, &c.Suggestion, &c.say, &c.sayHint} {
+		*s = fn(*s)
+	}
+	return &c
+}
+
 func (e *Error) TextMessage() string {
 	if e.say != "" {
 		return e.say

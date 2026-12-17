@@ -76,7 +76,8 @@ func publishTelegram(ctx context.Context, d *store.Dest, c Content, resolve Reso
 	return r, nil
 }
 
-func tgCall(ctx context.Context, token, method string, payload any, out any) error {
+func tgCall(ctx context.Context, token, method string, payload any, out any) (err error) {
+	defer func() { err = scrubErr(err, telegramBase+"/bot<redacted>/"+method, token) }()
 	url := telegramBase + "/bot" + token + "/" + method
 	var body io.Reader
 	if payload != nil {
@@ -95,7 +96,7 @@ func tgCall(ctx context.Context, token, method string, payload any, out any) err
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return scrubErr(err)
+		return err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

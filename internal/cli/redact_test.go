@@ -3,8 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +17,7 @@ import (
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/sealdb"
 	"github.com/sgnd/kongkow/internal/store"
+	"github.com/sgnd/kongkow/internal/vault"
 )
 
 // A fake token, shaped like a Telegram bot token.
@@ -190,5 +195,123 @@ func TestAuditScrubRunsOnce(t *testing.T) {
 	}
 	if !strings.Contains(last, fakeBotToken) {
 		t.Fatal("the scrub ran a second time")
+	}
+}
+
+// runBoth runs a command and returns its exit code, stdout and stderr.
+func runBoth(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	resetOut()
+	var stdout bytes.Buffer
+	out.P.W = &stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	code := func() int {
+		defer func() { os.Stderr = old; w.Close() }()
+		return executeArgs(args)
+	}()
+	b, err := io.ReadAll(r)
+	r.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, stdout.String(), string(b)
+}
+
+// The last line of defence: whatever error reaches the printer, plain, typed
+// or wrapped, has no token in it.
+func TestErrorPrinterHidesTokens(t *testing.T) {
+	for name, err := range map[string]error{
+		"plain":   errors.New(leaky),
+		"typed":   out.Errf(out.ExitError, "X", "see "+leaky, "%s", leaky).About(leaky).Say(leaky, leaky),
+		"wrapped": fmt.Errorf("outer: %w", out.Errf(out.ExitConflict, "X", "", "%s", leaky)),
+	} {
+		e := toErr(err)
+		b, _ := json.Marshal(e)
+		noToken(t, name+" JSON", string(b))
+		noToken(t, name+" text", e.TextMessage()+e.TextHint())
+		if !strings.Contains(e.Message, "sendMessage") {
+			t.Errorf("%s lost its meaning: %q", name, e.Message)
+		}
+	}
+	typed := out.Errf(out.ExitConflict, "X", "", "%s", leaky)
+	if e := toErr(typed); e.Exit != out.ExitConflict || e.Code != "X" || e == typed || typed.Message != leaky {
+		t.Errorf("the code and exit stay, and the caller's error is not changed: %+v", e)
+	}
+}
+
+// A command that fails with an error holding a token prints it without.
+func TestFailedCommandPrintsNoToken(t *testing.T) {
+	freshCLI(t)
+	for _, format := range []string{"json", "text"} {
+		// the directory does not exist, so the file name comes back in the error
+		code, stdout, stderr := runBoth(t, "post", "draft", "x", "--body-file", "/nowhere/bot"+fakeBotToken+"/sendMessage", "-o", format)
+		if code == 0 {
+			t.Fatal("want a failure")
+		}
+		noToken(t, format, stdout+stderr)
+		if !strings.Contains(stdout+stderr, "/bot<redacted>/sendMessage") {
+			t.Errorf("%s: the error lost its meaning: %s%s", format, stdout, stderr)
+		}
+	}
+}
+
+// The whole path from the vault to the printed error. Nothing is sent.
+func TestDestTestWithUnusableTokenPrintsNoToken(t *testing.T) {
+	freshCLI(t)
+	if err := vault.Set("tg", fakeBotToken+"\x01TAIL"); err != nil {
+		t.Fatal(err)
+	}
+	runJSON(t, 0, "dest", "add", "t", "--kind", "telegram", "--target", "1", "--secret-ref", "secret:tg")
+	runJSON(t, 0, "post", "draft", "n1", "--body", "hi")
+	for _, args := range [][]string{{"dest", "test", "t"}, {"post", "publish", "n1", "--to", "t"}} {
+		for _, format := range []string{"json", "text"} {
+			code, stdout, stderr := runBoth(t, append(args, "-o", format)...)
+			if code == 0 {
+				t.Fatalf("%v: want a failure", args)
+			}
+			noToken(t, format, stdout+stderr)
+			if strings.Contains(stdout+stderr, "TAIL") {
+				t.Errorf("%v %s holds the end of the token: %s%s", args, format, stdout, stderr)
+			}
+		}
+	}
+}
+
+// When old entries cannot be cleaned the person hears it, once, and the
+// command still does its work.
+func TestFailedScrubGivesOneLine(t *testing.T) {
+	setupJobs(t)
+	for range 3 {
+		if err := writeAudit(map[string]any{"command": "post draft", "ok": true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.Close()
+	db, err := sql.Open("sqlite", store.Path(store.StoreFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE audit SET data=x'00' WHERE seq=1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"audit", "--limit", "1"}, {"post", "status"}} {
+		code, _, stderr := runBoth(t, append(args, "-o", "json")...)
+		if code != 0 {
+			t.Errorf("%v: exit %d: %s", args, code, stderr)
+		}
+		if n := strings.Count(stderr, "\n"); n != 1 || !strings.Contains(stderr, "could not be cleaned") {
+			t.Errorf("%v: want one line that says the cleanup failed, got %d: %q", args, n, stderr)
+		}
+	}
+	if _, _, stderr := runBoth(t, "audit", "--limit", "1", "--dry-run", "-o", "json"); stderr != "" {
+		t.Errorf("a dry run cleans nothing and has nothing to say: %q", stderr)
 	}
 }

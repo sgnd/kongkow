@@ -93,7 +93,7 @@ func auditCmd() *cobra.Command {
 			if limit < 0 {
 				return out.Usage("--limit cannot be negative")
 			}
-			scrubAuditLog()
+			warnScrub(scrubAuditLog())
 			entries, err := readAudit(limit)
 			if err != nil {
 				return err
@@ -169,28 +169,29 @@ const auditScrubbed = "audit_scrubbed_v1"
 // scrubAuditLog takes bot tokens out of the audit entries that an earlier
 // version wrote (it saved the failed request's URL, token included). The
 // rewrite keeps the chain whole, leaves one "audit redact" entry that says
-// it happened, and lands in one write step. It runs once per store.
-func scrubAuditLog() {
+// it happened, and lands in one write step. It runs once per store. A store
+// that cannot be read is not reported here: the command itself says so.
+func scrubAuditLog() error {
 	if g.dryRun {
-		return
+		return nil
 	}
 	d, err := store.DB(false)
 	if err != nil {
-		return
+		return nil
 	}
 	done := false
-	_ = d.View(context.Background(), func(tx *sealdb.Tx) error {
+	err = d.View(context.Background(), func(tx *sealdb.Tx) error {
 		v, err := tx.Meta(auditScrubbed)
 		done = v == "1"
 		return err
 	})
-	if done {
-		return
+	if err != nil || done {
+		return err
 	}
 	if d, err = store.DB(true); err != nil {
-		return
+		return err
 	}
-	_ = d.Update(context.Background(), func(tx *sealdb.Tx) error {
+	return d.Update(context.Background(), func(tx *sealdb.Tx) error {
 		n, from, err := tx.RedactAudit()
 		if err != nil {
 			return err
@@ -209,4 +210,13 @@ func scrubAuditLog() {
 		}
 		return tx.SetMeta(auditScrubbed, "1")
 	})
+}
+
+// warnScrub says in one line that old entries still hold what an earlier
+// version saved. The command goes on: they are hidden wherever they are shown.
+func warnScrub(err error) {
+	if err != nil {
+		out.P.Warn("old entries could not be cleaned of saved tokens (" + dest.Redact(strings.ReplaceAll(err.Error(), "\n", "; ")) +
+			"); they stay hidden when shown, and the next run tries again")
+	}
 }
