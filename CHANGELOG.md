@@ -3,7 +3,7 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
-## v0.2.0 - 2026-11-22
+## v0.2.0 - 2026-12-19
 
 Update now. Earlier versions could save and print your Telegram bot token when a send failed with a network error. This version removes it from saved jobs, the audit log and every error message, and says so on stderr when old entries could not be cleaned. If any Telegram send ever failed, rotate the bot token with BotFather, and delete older kongkow backups.
 

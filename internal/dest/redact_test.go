@@ -132,6 +132,9 @@ func TestTelegramErrorsHoldNoPartOfTheToken(t *testing.T) {
 		"space":             fakeToken + " TAIL",
 		"question mark":     fakeToken + "?TAIL",
 		"hash":              fakeToken + "#TAIL",
+		"slash":             fakeToken + "/TAIL",
+		"quote":             fakeToken + `"TAIL`,
+		"backslash":         fakeToken + `\TAIL`,
 	}
 	for name, tok := range tokens {
 		resolve := func(string) (string, error) { return tok, nil }
