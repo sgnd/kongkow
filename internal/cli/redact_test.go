@@ -132,7 +132,7 @@ func TestAuditTextShowsTheError(t *testing.T) {
 	}
 }
 
-// Audit LOW 1: a rewrite leaves one normal entry that says it happened.
+// A rewrite of the audit log leaves one normal entry that says it happened.
 func TestAuditRedactLeavesOneTrace(t *testing.T) {
 	setupJobs(t)
 	if err := writeAudit(map[string]any{"command": "post draft", "ok": true}); err != nil {
@@ -167,7 +167,7 @@ func TestAuditRedactLeavesOneTrace(t *testing.T) {
 	}
 }
 
-// Audit LOW 3: the scrub runs once per store, not on every command.
+// The scrub runs once per store, not on every command.
 func TestAuditScrubRunsOnce(t *testing.T) {
 	setupJobs(t)
 	if err := writeAudit(map[string]any{"command": "post draft", "ok": true}); err != nil {

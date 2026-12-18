@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,27 @@ func TestDoctorFailsWhenAScheduledTokenIsRejected(t *testing.T) {
 	testDest = func(context.Context, *store.Dest) (*dest.Result, error) { return nil, errors.New("rejected") }
 	run(t, 1, "doctor")
 	run(t, 0, "doctor", "--offline") // no network, no token test
+}
+
+func TestDoctorDoesNotBlameTheTokenWhenTheServiceGaveNoAnswer(t *testing.T) {
+	st := &store.State{
+		Dests: map[string]*store.Dest{"t": {}},
+		Jobs:  map[string]*store.Job{"j": {Dest: "t", Status: store.JobPending}},
+	}
+	noAnswer := func(context.Context, *store.Dest) (*dest.Result, error) {
+		return nil, fmt.Errorf("telegram: %w", dest.ErrUnreachable)
+	}
+	refused := func(context.Context, *store.Dest) (*dest.Result, error) {
+		return nil, errors.New("telegram: Unauthorized")
+	}
+	c := tokenChecks(context.Background(), st, noAnswer)
+	if len(c) != 1 || c[0].OK || strings.Contains(c[0].Detail, "secret set") || !strings.Contains(c[0].Detail, "--offline") {
+		t.Errorf("no answer: %+v", c)
+	}
+	c = tokenChecks(context.Background(), st, refused)
+	if len(c) != 1 || c[0].OK || !strings.Contains(c[0].Detail, "secret set") {
+		t.Errorf("refused: %+v", c)
+	}
 }
 
 func TestNoticeForAFailedScheduledJob(t *testing.T) {

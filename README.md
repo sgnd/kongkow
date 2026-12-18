@@ -105,7 +105,7 @@ has a scheduled post, so a dead token shows up before the post is due.
 
 ## Privacy
 
-No telemetry. kongkow sends nothing except the publishes you ask for.
+No telemetry. kongkow talks to a service only for the publishes you ask for and to test a token: `dest test`, and `doctor` for each destination that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 

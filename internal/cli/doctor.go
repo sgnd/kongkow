@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"runtime"
@@ -94,7 +95,11 @@ func tokenChecks(ctx context.Context, st *store.State, test func(context.Context
 		res, err := test(cctx, d)
 		cancel()
 		if err != nil {
-			checks = append(checks, doctorCheck{"token " + n, false, out.SafeText(dest.Redact(err.Error())) + ": fix the token with `kongkow secret set`, then run doctor again"})
+			hint := ": fix the token with `kongkow secret set`, then run doctor again"
+			if errors.Is(err, dest.ErrUnreachable) {
+				hint = ": the service gave no answer, so the token was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
+			}
+			checks = append(checks, doctorCheck{"token " + n, false, out.SafeText(dest.Redact(err.Error())) + hint})
 			continue
 		}
 		checks = append(checks, doctorCheck{"token " + n, true, out.SafeText(res.Detail)})

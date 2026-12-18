@@ -17,14 +17,33 @@ func Redact(s string) string { return redact.Token(s) }
 // hidden in the rest of the text. Every API call returns through it.
 func scrubErr(err error, address, secret string) error {
 	var ue *url.Error
+	noAnswer := false
 	if errors.As(err, &ue) {
 		ue.URL = address
 		if ue.Op == "parse" { // the reason quotes a piece of the address
 			ue.Err = errors.New("the saved token or the address holds a character that is not allowed")
+		} else {
+			noAnswer = true
 		}
 	}
-	return hideErr(err, secret)
+	clean := hideErr(err, secret)
+	if noAnswer {
+		return &unreachable{clean.Error()}
+	}
+	return clean
 }
+
+// ErrUnreachable is what errors.Is reports for a call that got no answer from
+// the service: no network, a timeout, a refused connection. It says nothing
+// about the token.
+var ErrUnreachable = errors.New("no answer from the service")
+
+// unreachable carries the cleaned text of such an error. It does not wrap the
+// original, which may still hold the token.
+type unreachable struct{ msg string }
+
+func (e *unreachable) Error() string        { return e.msg }
+func (e *unreachable) Is(target error) bool { return target == ErrUnreachable }
 
 // minSecret is the shortest value hideErr hides: a shorter one is no secret,
 // and hiding it would spoil the message.
@@ -54,7 +73,7 @@ func hideErr(err error, secret string) error {
 func sameHostHTTPS(base, link string) string {
 	b, err1 := url.Parse(base)
 	l, err2 := url.Parse(link)
-	if err1 != nil || err2 != nil || l.Scheme != "https" || l.User != nil || l.Host == "" || l.Host != b.Host {
+	if err1 != nil || err2 != nil || l.Scheme != "https" || l.User != nil || l.Host == "" || !strings.EqualFold(l.Host, b.Host) {
 		return ""
 	}
 	return link

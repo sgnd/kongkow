@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -207,5 +208,34 @@ func TestHideErrLeavesShortValuesAlone(t *testing.T) {
 	}
 	if got := hideErr(errors.New("no abcdef here"), "abcdef").Error(); got != "no <redacted> here" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestNoAnswerIsToldApartFromARefusedToken(t *testing.T) {
+	const token = "123456:AAsecretsecretsecret"
+	sent := &url.Error{Op: "Post", URL: "https://api.telegram.org/bot" + token + "/getMe", Err: errors.New("dial tcp: no route to host")}
+	err := scrubErr(sent, "https://api.telegram.org/bot<redacted>/getMe", token)
+	if !errors.Is(err, ErrUnreachable) {
+		t.Errorf("a call that got no answer should be ErrUnreachable: %v", err)
+	}
+	if strings.Contains(err.Error(), token) || errors.Unwrap(err) != nil {
+		t.Errorf("the error holds or wraps the token: %v", err)
+	}
+	for _, other := range []error{
+		errors.New("telegram: Unauthorized"),
+		&url.Error{Op: "parse", URL: "https://x/bot" + token, Err: errors.New("invalid character")},
+	} {
+		if errors.Is(scrubErr(other, "https://x", token), ErrUnreachable) {
+			t.Errorf("%v is not a call without an answer", other)
+		}
+	}
+}
+
+func TestSameHostIgnoresLetterCase(t *testing.T) {
+	if got := sameHostHTTPS("https://Mastodon.Social", "https://mastodon.social/@me/1"); got == "" {
+		t.Error("the same host in another letter case lost its link")
+	}
+	if got := sameHostHTTPS("https://mastodon.social", "https://mastodon.social.evil.example/@me/1"); got != "" {
+		t.Errorf("another host kept its link: %q", got)
 	}
 }
