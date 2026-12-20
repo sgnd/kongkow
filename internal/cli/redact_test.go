@@ -44,20 +44,21 @@ func TestApplyResultKeepsTokensOutOfTheJob(t *testing.T) {
 // Results saved by an earlier version may hold a token already: every place
 // that shows one must hide it.
 func TestSavedResultsAreHiddenWhereTheyAreShown(t *testing.T) {
-	noToken(t, "post status line", jobLine(jobRow{ID: "j", Post: "p", Dest: "t", Status: store.JobFailed, Result: leaky}, true))
+	noToken(t, "post status line", string(jobLine(jobRow{ID: "j", Post: "p", Dest: "t", Status: store.JobFailed, Result: leaky}, true)))
 
-	var notice bytes.Buffer
-	printNotices(&notice, []jobRow{{ID: "j", Post: "p", Dest: "t", Status: store.JobFailed, Result: leaky}})
-	noToken(t, "NOTICE", notice.String())
+	notice := stderrOf(t, func() {
+		printNotices([]jobRow{{ID: "j", Post: "p", Dest: "t", Status: store.JobFailed, Result: leaky}})
+	})
+	noToken(t, "NOTICE", notice)
 
 	st := stateWithJobs(&store.Job{ID: "old", Dest: "t", Status: store.JobFailed, Result: leaky, UpdatedAt: time.Now()})
-	noToken(t, "doctor failed-jobs check", failedJobsCheck(st, time.Now()).Detail)
+	noToken(t, "doctor failed-jobs check", string(failedJobsCheck(st, time.Now()).Detail))
 
 	st = stateWithJobs(&store.Job{ID: "1", Dest: "t", Status: store.JobPending})
 	checks := tokenChecks(context.Background(), st, func(context.Context, *store.Dest) (*dest.Result, error) {
 		return nil, errors.New(leaky)
 	})
-	noToken(t, "doctor token check", checks[0].Detail)
+	noToken(t, "doctor token check", string(checks[0].Detail))
 
 	noToken(t, "job row", rowOf(&store.Job{ID: "j", Status: store.JobFailed, Result: leaky}).Result)
 }
@@ -125,9 +126,9 @@ func TestAuditHidesAndScrubsOldTokens(t *testing.T) {
 
 func TestAuditTextShowsTheError(t *testing.T) {
 	r := auditResult{Entries: []auditEntry{{Seq: 1, Rec: map[string]any{"command": "post publish", "ok": false, "error": leaky}}}}
-	got := r.Text()
+	got := textOf(r)
 	noToken(t, "audit text", got)
-	if !strings.Contains(got, "sendMessage") {
+	if !strings.Contains(got, `fail  "post publish"  "Post \"https://`) || cutValue(got) < 0 {
 		t.Errorf("a failed entry should say why: %q", got)
 	}
 }
@@ -227,7 +228,7 @@ func runBoth(t *testing.T, args ...string) (int, string, string) {
 func TestErrorPrinterHidesTokens(t *testing.T) {
 	for name, err := range map[string]error{
 		"plain":   errors.New(leaky),
-		"typed":   out.Errf(out.ExitError, "X", "see "+leaky, "%s", leaky).About(leaky).Say(leaky, leaky),
+		"typed":   out.Errf(out.ExitError, "X", out.Sayf("see %s", leaky), "%s", leaky).About(leaky).Say(out.Sayf("%s", leaky), out.Sayf("%s", leaky)),
 		"wrapped": fmt.Errorf("outer: %w", out.Errf(out.ExitConflict, "X", "", "%s", leaky)),
 	} {
 		e := toErr(err)
@@ -239,7 +240,8 @@ func TestErrorPrinterHidesTokens(t *testing.T) {
 		}
 	}
 	typed := out.Errf(out.ExitConflict, "X", "", "%s", leaky)
-	if e := toErr(typed); e.Exit != out.ExitConflict || e.Code != "X" || e == typed || typed.Message != leaky {
+	before := typed.Message
+	if e := toErr(typed); e.Exit != out.ExitConflict || e.Code != "X" || e == typed || typed.Message != before {
 		t.Errorf("the code and exit stay, and the caller's error is not changed: %+v", e)
 	}
 }
@@ -254,7 +256,8 @@ func TestFailedCommandPrintsNoToken(t *testing.T) {
 			t.Fatal("want a failure")
 		}
 		noToken(t, format, stdout+stderr)
-		if !strings.Contains(stdout+stderr, "/bot<redacted>/sendMessage") {
+		// text output shows the long error cut; JSON holds it whole
+		if format == "json" && !strings.Contains(stdout, "/bot<redacted>/sendMessage") || format == "text" && cutValue(stderr) < 0 {
 			t.Errorf("%s: the error lost its meaning: %s%s", format, stdout, stderr)
 		}
 	}
@@ -263,7 +266,7 @@ func TestFailedCommandPrintsNoToken(t *testing.T) {
 // The whole path from the vault to the printed error. Nothing is sent.
 func TestDestTestWithUnusableTokenPrintsNoToken(t *testing.T) {
 	freshCLI(t)
-	if err := vault.Set("tg", fakeBotToken+"\x01TAIL"); err != nil {
+	if err := vault.Set("tg", fakeBotToken+"\x01TAIL", "telegram", "api.telegram.org"); err != nil {
 		t.Fatal(err)
 	}
 	runJSON(t, 0, "dest", "add", "t", "--kind", "telegram", "--target", "1", "--secret-ref", "secret:tg")

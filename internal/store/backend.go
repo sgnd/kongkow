@@ -16,6 +16,21 @@ const storeLock = ".store.lock"
 
 var KeySource func(meta map[string]string, create bool) (master []byte, newMeta map[string]string, err error)
 
+// Upgrade, when set, brings a store that was just opened or made up to
+// date before any command uses it. The vault package sets it.
+var Upgrade func(d *sealdb.DB, master []byte) error
+
+func upgrade(d *sealdb.DB, master []byte) error {
+	if Upgrade == nil {
+		return nil
+	}
+	if err := Upgrade(d, master); err != nil {
+		d.Close()
+		return err
+	}
+	return nil
+}
+
 var ErrNoStore = errors.New("store: no store yet")
 
 type openStore struct {
@@ -91,6 +106,9 @@ func openDB(ctx context.Context, home, path string, meta map[string]string) (*se
 	if err != nil {
 		return nil, err
 	}
+	if err := upgrade(d, master); err != nil {
+		return nil, err
+	}
 	return remember(home, path, d, master)
 }
 
@@ -149,6 +167,9 @@ func createDB(ctx context.Context, home, path string) (*sealdb.DB, error) {
 	}
 	d, err = sealdb.Open(ctx, path, k)
 	if err != nil {
+		return nil, err
+	}
+	if err := upgrade(d, master); err != nil {
 		return nil, err
 	}
 	return remember(home, path, d, master)

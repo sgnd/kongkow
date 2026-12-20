@@ -20,7 +20,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
+
+	"github.com/sgnd/kongkow/internal/out"
 )
 
 // Format is the row format this kongkow writes. A row with a higher number
@@ -56,7 +57,7 @@ type Key struct {
 // NewKey makes the row key from the store's 32-byte master key.
 func NewKey(master []byte) (*Key, error) {
 	if len(master) != MasterLen {
-		return nil, fmt.Errorf("sealrow: master key is %d bytes, want %d", len(master), MasterLen)
+		return nil, out.Errorf("sealrow: master key is %d bytes, want %d", len(master), MasterLen)
 	}
 	k, err := hkdf.Key(sha256.New, master, nil, hkdfInfo, 32)
 	if err != nil {

@@ -2,73 +2,259 @@ package out
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/term"
 )
 
+// maxTextWidth is the widest line kongkow wraps text to; a wider terminal
+// shows such a line on one row.
 const maxTextWidth = 80
 
-var StderrWidth = func() int {
-	fd := int(os.Stderr.Fd())
+// maxValue is the most columns a quoted value from outside takes on a line
+// of text output, its quotes and the mark of a cut included. 40 is the
+// narrowest terminal on which kongkow keeps every quoted value on one row;
+// a wrapped line is indented 2 columns, which leaves 38. A value wider than
+// that is cut (see fit), so a quoted value can never fill a row of a
+// terminal 40 columns wide or wider, and no row can start with text from
+// inside one. A value of plain characters (see bare) has no space, so it
+// cannot carry a sentence, and is shown whole: a link or a path stays
+// usable.
+const maxValue = 38
+
+// StderrWidth is the width of the terminal stderr writes to, 0 when it is
+// not a terminal. Tests replace it.
+var StderrWidth = func() int { return termWidth(os.Stderr) }
+
+// StdoutWidth is StderrWidth for stdout.
+var StdoutWidth = func() int { return termWidth(os.Stdout) }
+
+func termWidth(f *os.File) int {
+	fd := int(f.Fd())
 	if !term.IsTerminal(fd) {
 		return 0
 	}
 	w, _, err := term.GetSize(fd)
-	if err != nil || w <= 0 || w > maxTextWidth {
+	if err != nil || w <= 0 {
 		return maxTextWidth
 	}
 	return w
 }
 
-var StdoutWidth = func() int {
-	fd := int(os.Stdout.Fd())
-	if !term.IsTerminal(fd) {
-		return 0
+// cols is the number of terminal columns s takes, counted high: a character
+// from U+1100 on counts 2, as it may be wide, and a tab counts 8.
+func cols(s string) int {
+	n := 0
+	for _, r := range s {
+		switch {
+		case r == '\t':
+			n += 8
+		case r >= 0x1100:
+			n += 2
+		default:
+			n++
+		}
 	}
-	w, _, err := term.GetSize(fd)
-	if err != nil || w <= 0 || w > maxTextWidth {
-		return maxTextWidth
-	}
-	return w
+	return n
 }
 
-// Wrap fills text into lines of at most width columns.
+// tokens splits text into characters, with each escape that Quote or
+// escape writes (a backslash and what belongs to it) kept as one, so a cut
+// or a row break never splits an escape.
+func tokens(text string) []string {
+	var toks []string
+	for i := 0; i < len(text); {
+		n := 1
+		if text[i] == '\\' && i+1 < len(text) {
+			switch text[i+1] {
+			case 'x':
+				n = 4
+			case 'u':
+				n = 6
+			case 'U':
+				n = 10
+			default:
+				n = 2
+			}
+			n = min(n, len(text)-i)
+		} else {
+			_, n = utf8.DecodeRuneInString(text[i:])
+		}
+		toks = append(toks, text[i:i+n])
+		i += n
+	}
+	return toks
+}
+
+// fit cuts every quoted value in line that is wider than maxValue. Its
+// start and its end stay inside the quotes, "…" marks the cut, and the
+// number of characters of the whole value follows the quotes:
+// "mkdir /home/me/pos…: not a directory" (120 characters). So every quoted
+// value fits on one row of a terminal 40 columns wide or wider. JSON keeps
+// the whole value, and the show commands write it whole on rows of their
+// own (Lines.Record).
+func fit(line string) string {
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		j := strings.IndexByte(line[i:], '"')
+		if j < 0 {
+			b.WriteString(line[i:])
+			break
+		}
+		b.WriteString(line[i : i+j])
+		end := quoteEnd(line, i+j)
+		b.WriteString(cut(line[i+j : end]))
+		i = end
+	}
+	return b.String()
+}
+
+// quoteEnd is the index just past the quote that closes the one at start,
+// or the end of s when none does. In quotes a backslash escapes the
+// character after it, as in the text Quote writes.
+func quoteEnd(s string, start int) int {
+	for i := start + 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
+// cut is the quoted value q as fit shows it.
+func cut(q string) string {
+	if cols(q) <= maxValue {
+		return q
+	}
+	inside := strings.TrimSuffix(q[1:], `"`)
+	n := utf8.RuneCountInString(inside)
+	if v, err := strconv.Unquote(`"` + inside + `"`); err == nil {
+		n = utf8.RuneCountInString(v)
+	}
+	mark := Marks("…")
+	toks := tokens(inside)
+	room := maxValue - 2 - cols(mark)
+	headRoom := room - room/2
+	head, used := 0, 0
+	for ; head < len(toks) && used+cols(toks[head]) <= headRoom; head++ {
+		used += cols(toks[head])
+	}
+	tail := len(toks)
+	for tail > head && used+cols(toks[tail-1]) <= room {
+		tail--
+		used += cols(toks[tail])
+	}
+	return `"` + strings.Join(toks[:head], "") + mark + strings.Join(toks[tail:], "") + `" (` + strconv.Itoa(n) + " characters)"
+}
+
+// Wrap fills text into lines of at most width columns, and at most 80. It
+// returns text as it is when it fits, and when width is 0 (not a
+// terminal). It breaks only at spaces outside double quotes and commands
+// between backticks (see wrapWords), so a quoted value stays whole; fit keeps each value short enough for a line of its
+// own. A line keeps its indent and its own spaces, and a wrapped line is
+// indented 2 columns more (only 2 when a value would not fit after the
+// indent). When the first word does not fit after the label, labelWidth
+// columns wide, or the indent, the text starts on the next line. A word
+// wider than a line stays long.
 func Wrap(text string, labelWidth, width int) string {
 	if width <= 0 {
 		return text
 	}
-	first := width - labelWidth
-	if first < 8 {
-		first = 8
-	}
-	words := strings.Fields(text)
-	if len(words) == 0 {
+	width = min(width, maxTextWidth)
+	if labelWidth+cols(text) <= width {
 		return text
 	}
+	rest := strings.TrimLeft(text, " ")
+	indent := text[:len(text)-len(rest)]
+	next := indent + "  "
+	if width-cols(next) < maxValue {
+		next = "  "
+	}
+	nextRoom := max(width-cols(next), 8)
+	var lines []string
+	line, room := "", max(width-labelWidth-cols(indent), 8)
+	for i, w := range wrapWords(rest) {
+		switch {
+		case i == 0 && labelWidth+len(indent) > 0 && cols(w.word) > room && cols(w.word) <= nextRoom:
+			lines = append(lines, "")
+			line, room = w.word, nextRoom
+		case line == "":
+			line = w.word
+		case cols(line)+cols(w.space)+cols(w.word) > room:
+			lines = append(lines, line)
+			line, room = w.word, nextRoom
+		default:
+			line += w.space + w.word
+		}
+	}
+	lines = append(lines, line)
 	var b strings.Builder
-	line, lim := "", first
-	for _, w := range words {
-		if line == "" {
-			line = w
-			continue
-		}
-		if utf8.RuneCountInString(line)+1+utf8.RuneCountInString(w) > lim {
-			if b.Len() > 0 {
-				b.WriteByte('\n')
-				b.WriteString("  ")
+	for i, l := range lines {
+		if i == 0 {
+			if l != "" {
+				b.WriteString(indent + l)
 			}
-			b.WriteString(line)
-			line, lim = w, width-2
 			continue
 		}
-		line += " " + w
+		b.WriteString("\n" + next + l)
 	}
-	if b.Len() > 0 {
-		b.WriteByte('\n')
-		b.WriteString("  ")
-	}
-	b.WriteString(line)
 	return b.String()
+}
+
+// spacedWord is a word of text and the spaces before it.
+type spacedWord struct{ space, word string }
+
+// wrapWords splits text at runs of spaces that stand outside double
+// quotes, outside a command between backticks, and outside the mark fit
+// writes after a cut value, "(120 characters)". Inside quotes a backslash
+// escapes the character after it, as in the text Quote writes. A backtick
+// outside quotes is kongkow's own: Quote escapes every one in a value.
+func wrapWords(text string) []spacedWord {
+	var words []spacedWord
+	var space, word strings.Builder
+	quoted, escaped, inMark, inCmd := false, false, false, false
+	for i, r := range text {
+		switch {
+		case escaped:
+			escaped = false
+		case quoted && r == '\\':
+			escaped = true
+		case r == '"' && !inCmd:
+			quoted = !quoted
+		case r == '`' && !quoted:
+			inCmd = !inCmd
+		case inMark && r == ')':
+			inMark = false
+		case !quoted && r == '(' && word.Len() == 0 && strings.HasSuffix(text[:i], `" `) && i+1 < len(text) && '0' <= text[i+1] && text[i+1] <= '9':
+			inMark = true
+		case !quoted && !inMark && !inCmd && r == ' ':
+			if word.Len() > 0 {
+				words = append(words, spacedWord{space.String(), word.String()})
+				space.Reset()
+				word.Reset()
+			}
+			space.WriteRune(r)
+			continue
+		}
+		word.WriteRune(r)
+	}
+	if word.Len() > 0 {
+		words = append(words, spacedWord{space.String(), word.String()})
+	}
+	return words
+}
+
+// labelled is label and text as one line of kongkow's, wrapped at width:
+// when text starts on the next line, the label stands alone.
+func labelled(label, text string, width int) string {
+	w := Wrap(text, len(label), width)
+	if strings.HasPrefix(w, "\n") {
+		return strings.TrimRight(label, " ") + w
+	}
+	return label + w
 }

@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"unicode/utf8"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
@@ -49,7 +49,7 @@ func loadImages(d *store.Dest, c Content) ([]image, error) {
 		return nil, nil
 	}
 	if len(c.Media) > maxImages {
-		return nil, fmt.Errorf("%s takes at most %d images; this post has %d", d.Kind, maxImages, len(c.Media))
+		return nil, out.Errorf("%s takes at most %d images; this post has %d", d.Kind, maxImages, len(c.Media))
 	}
 	limit := mastodonImageSize
 	if d.Kind == store.DestBluesky {
@@ -62,25 +62,25 @@ func loadImages(d *store.Dest, c Content) ([]image, error) {
 			alt = c.Alt[i]
 		}
 		if n := utf8.RuneCountInString(alt); n > maxAlt {
-			return nil, fmt.Errorf("alt text for %s has %d characters; at most %d", p, n, maxAlt)
+			return nil, out.Errorf("alt text for %s has %d characters; at most %d", p, n, maxAlt)
 		}
 		fi, err := os.Stat(p)
 		if err != nil {
-			return nil, fmt.Errorf("media %s: %w", p, err)
+			return nil, out.Errorf("media %s: %w", p, err)
 		}
 		if !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("media %s is not a regular file", p)
+			return nil, out.Errorf("media %s is not a regular file", p)
 		}
 		if fi.Size() > int64(limit) {
-			return nil, fmt.Errorf("media %s is %d bytes; %s takes at most %d", p, fi.Size(), d.Kind, limit)
+			return nil, out.Errorf("media %s is %d bytes; %s takes at most %d", p, fi.Size(), d.Kind, limit)
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {
-			return nil, fmt.Errorf("media %s: %w", p, err)
+			return nil, out.Errorf("media %s: %w", p, err)
 		}
 		typ := http.DetectContentType(data)
 		if !imageTypes[typ] {
-			return nil, fmt.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)
+			return nil, out.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)
 		}
 		imgs = append(imgs, image{Path: p, Alt: alt, Type: typ, Data: data})
 	}
@@ -110,7 +110,7 @@ func mastodonUpload(ctx context.Context, base, tok string, img image) (string, e
 		ID string `json:"id"`
 	}
 	if err := rawCall(ctx, http.MethodPost, base+"/api/v2/media", tok, w.FormDataContentType(), &buf, &res); err != nil {
-		return "", fmt.Errorf("upload %s: %w", img.Path, err)
+		return "", out.Errorf("upload %s: %w", img.Path, err)
 	}
 	return res.ID, nil
 }
@@ -121,7 +121,7 @@ func bskyUpload(ctx context.Context, jwt string, img image) (json.RawMessage, er
 		Blob json.RawMessage `json:"blob"`
 	}
 	if err := rawCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.uploadBlob", jwt, img.Type, bytes.NewReader(img.Data), &res); err != nil {
-		return nil, fmt.Errorf("upload %s: %w", img.Path, err)
+		return nil, out.Errorf("upload %s: %w", img.Path, err)
 	}
 	return res.Blob, nil
 }

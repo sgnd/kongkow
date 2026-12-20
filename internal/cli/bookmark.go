@@ -30,11 +30,22 @@ func bookmarkAddCmd() *cobra.Command {
 				return out.Usage("need --url")
 			}
 			name := args[0]
+			if err := store.CheckName("bookmark", name); err != nil {
+				return err
+			}
+			for flag, v := range map[string]string{"url": url, "title": title, "notes": notes} {
+				if err := checkText(flag, v, ""); err != nil {
+					return err
+				}
+			}
+			if err := checkTexts("tags", splitCSV(tags), nil); err != nil {
+				return err
+			}
 			now := time.Now().UTC()
 			err := store.Update(func(s *store.State) error {
 				if s.Bookmarks[name] != nil {
 					return out.Errf(out.ExitConflict, "EXISTS", "pick another name",
-						"bookmark %q already exists", name)
+						"bookmark %s already exists", out.Quote(name))
 				}
 				s.Bookmarks[name] = &store.Bookmark{
 					Name: name, URL: url, Title: title, Notes: notes, Tags: splitCSV(tags),
@@ -68,20 +79,24 @@ type bookmarkRow struct {
 	Title string `json:"title,omitempty"`
 }
 
-func (r bookmarkListResult) Text() string {
+func (r bookmarkListResult) Text(w *out.Lines) {
 	if len(r.Bookmarks) == 0 {
-		return "No bookmarks yet: kongkow bookmark add NAME --url URL\n"
+		w.Fixed("No bookmarks yet: kongkow bookmark add NAME --url URL\n")
+		return
 	}
-	var b strings.Builder
 	for _, bm := range r.Bookmarks {
-		line := bm.Name + "  " + bm.URL
-		if bm.Title != "" {
-			line += "  " + bm.Title
+		if bm.Title == "" {
+			w.Linef("%s  %s", store.ShowName(bm.Name), bm.URL)
+			continue
 		}
-		b.WriteString(line + "\n")
+		w.Linef("%s  %s  %s", store.ShowName(bm.Name), bm.URL, bm.Title)
 	}
-	return b.String()
 }
+
+// bookmarkView is a bookmark as `bookmark show` prints it (see destView).
+type bookmarkView struct{ *store.Bookmark }
+
+func (v bookmarkView) Text(w *out.Lines) { w.Record(v.Bookmark) }
 
 func bookmarkListCmd() *cobra.Command {
 	return &cobra.Command{
@@ -117,9 +132,9 @@ func bookmarkShowCmd() *cobra.Command {
 			if b == nil {
 				return out.Errf(out.ExitNotFound, "BOOKMARK_NOT_FOUND",
 					"check the name; `kongkow bookmark list` shows bookmarks",
-					"bookmark %q is not in the store", args[0])
+					"bookmark %s is not in the store", out.Quote(args[0]))
 			}
-			out.P.Print("bookmark show", b, nil)
+			out.P.Print("bookmark show", bookmarkView{b}, nil)
 			return nil
 		},
 	}
@@ -136,7 +151,7 @@ func bookmarkRmCmd() *cobra.Command {
 				if s.Bookmarks[name] == nil {
 					return out.Errf(out.ExitNotFound, "BOOKMARK_NOT_FOUND",
 						"check the name; `kongkow bookmark list` shows bookmarks",
-						"bookmark %q is not in the store", name)
+						"bookmark %s is not in the store", out.Quote(name))
 				}
 				delete(s.Bookmarks, name)
 				return nil

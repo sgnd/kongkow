@@ -29,6 +29,9 @@ var UnicodeOK = func() bool {
 	return true
 }
 
+// Mark is a mark of kongkow's own, such as a tick, as Marks writes it.
+func Mark(s Said) Said { return Said(Marks(string(s))) }
+
 func Marks(s string) string {
 	if UnicodeOK() {
 		return s

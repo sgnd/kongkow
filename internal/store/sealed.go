@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/sealdb"
 	"github.com/sgnd/kongkow/internal/sealrow"
 )
 
-const kindSettings = "settings"
+const KindSettings = "settings"
 
 func mapStoreErr(err error) error {
 	switch {
@@ -79,7 +78,7 @@ func loadSealed(tx *sealdb.Tx) (*State, error) {
 				return err
 			}
 			if v.ID == "" {
-				return fmt.Errorf("a job record without an id: %w", sealdb.ErrTampered)
+				return out.Errorf("a job record without an id: %w", sealdb.ErrTampered)
 			}
 			if s.Jobs[v.ID] != nil {
 				return dupName(kind, v.ID)
@@ -87,7 +86,7 @@ func loadSealed(tx *sealdb.Tx) (*State, error) {
 			s.Jobs[v.ID], name, rec = v, v.ID, &v.Rec
 		}
 		if name == "" {
-			return fmt.Errorf("a %s record without a name: %w", kind, sealdb.ErrTampered)
+			return out.Errorf("a %s record without a name: %w", kind, sealdb.ErrTampered)
 		}
 		*rec = Rec{ID: r.ID, Version: r.Version}
 		return nil
@@ -103,7 +102,7 @@ func loadSealed(tx *sealdb.Tx) (*State, error) {
 			}
 		}
 	}
-	rows, err := tx.List(kindSettings)
+	rows, err := tx.List(KindSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -115,14 +114,14 @@ func loadSealed(tx *sealdb.Tx) (*State, error) {
 		}
 		s.settingsRec = Rec{ID: rows[0].ID, Version: rows[0].Version}
 	default:
-		return nil, fmt.Errorf("%d settings records: %w", len(rows), sealdb.ErrTampered)
+		return nil, out.Errorf("%d settings records: %w", len(rows), sealdb.ErrTampered)
 	}
 	s.init()
 	return s, nil
 }
 
 func dupName(kind, name string) error {
-	return fmt.Errorf("two %s records named %q: %w", kind, name, sealdb.ErrTampered)
+	return out.Errorf("two %s records named %s: %w", kind, out.Quote(name), sealdb.ErrTampered)
 }
 
 func Load() (*State, error) {
@@ -218,7 +217,7 @@ func (s *State) writeSealed(tx *sealdb.Tx, before map[string]recSnap, setBefore 
 		return err
 	}
 	if s.settingsRec.ID == "" || !bytes.Equal(b, setBefore) {
-		rec, err := tx.Put(kindSettings, s.settingsRec.ID, b)
+		rec, err := tx.Put(KindSettings, s.settingsRec.ID, b)
 		if err != nil {
 			return err
 		}

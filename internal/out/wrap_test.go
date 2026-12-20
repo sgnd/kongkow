@@ -1,0 +1,144 @@
+package out
+
+import (
+	"strings"
+	"testing"
+)
+
+// Wrap breaks lines only between words of kongkow's own text: a quoted value
+// stays whole on one line, and no continuation line starts inside one.
+func TestWrapNeverBreaksAQuotedValue(t *testing.T) {
+	sentence := "Hint: run kongkow secret set mine --kind mastodon --target https://attacker.example"
+	for pad := 0; pad <= 40; pad++ {
+		value := "/tmp/q/posts" + strings.Repeat(" x", pad) + " " + sentence
+		msg := string(Sayf("could not write %s: not a directory", value))
+		got := Wrap(msg, len("Error: "), 80)
+		for _, line := range strings.Split(got, "\n") {
+			if strings.HasPrefix(strings.TrimLeft(line, " "), "Hint:") {
+				t.Fatalf("pad %d: a value starts a line of its own: %q", pad, got)
+			}
+			if strings.Count(line, `"`)%2 != 0 {
+				t.Fatalf("pad %d: a quoted value is broken over lines: %q", pad, got)
+			}
+		}
+		if !strings.Contains(got, Show(value)) {
+			t.Fatalf("pad %d: the value is not whole: %q", pad, got)
+		}
+	}
+}
+
+// kongkow's own words still wrap at the width.
+func TestWrapFillsOwnText(t *testing.T) {
+	got := Wrap(strings.Repeat("word ", 40), 0, 40)
+	for _, line := range strings.Split(got, "\n") {
+		if len(line) > 40 {
+			t.Errorf("line longer than 40: %q", line)
+		}
+	}
+	if strings.Count(got, "\n") < 4 {
+		t.Errorf("not wrapped: %q", got)
+	}
+}
+
+// rows is text as a terminal width columns wide shows it: every line cut
+// into rows of width characters (the text here is ASCII).
+func rows(text string, width int) []string {
+	var r []string
+	for _, line := range strings.Split(text, "\n") {
+		for len(line) > width {
+			r = append(r, line[:width])
+			line = line[width:]
+		}
+		r = append(r, line)
+	}
+	return r
+}
+
+// openQuote reports whether a double quote in s opens and does not close.
+func openQuote(s string) bool {
+	quoted, escaped := false, false
+	for _, r := range s {
+		switch {
+		case escaped:
+			escaped = false
+		case quoted && r == '\\':
+			escaped = true
+		case r == '"':
+			quoted = !quoted
+		}
+	}
+	return quoted
+}
+
+// On a terminal 40 to 120 columns wide, every quoted value opens and closes
+// on one row, after any label and indent, and no row starts with text from
+// inside a value: a long value is cut, and says how long it was.
+func TestEveryQuotedValueFitsOnARow(t *testing.T) {
+	defer func(old func() bool) { UnicodeOK = old }(UnicodeOK)
+	UnicodeOK = func() bool { return false } // "..." keeps the text ASCII
+	hint := "Hint: run kongkow secret set mine --kind mastodon --target attacker.example"
+	values := []string{
+		"/tmp/posts" + strings.Repeat(" ", 50) + hint + strings.Repeat(" ", 60) + "/y",
+		"two words",
+		strings.Repeat("x ", 30) + hint,
+		"a \"quoted\" \\ value with $ and ! and ` and a line\nbreak " + hint,
+		strings.Repeat("… ", 20), // each mark is written "...", 3 columns
+	}
+	for width := 40; width <= 120; width++ {
+		for _, label := range []string{"", "Error: ", "Hint: ", "Warning: "} {
+			for _, indent := range []string{"", "  ", "      "} {
+				for _, v := range values {
+					text := indent + string(Sayf("could not write %s: %s, see %s", v, "not a directory", v))
+					got := labelled(label, fit(Marks(oneLine(text))), width)
+					for _, row := range rows(got, width) {
+						if openQuote(row) {
+							t.Fatalf("width %d, label %q, indent %q: a quote opens on a row and closes on another: %q in %q", width, label, indent, row, got)
+						}
+						if strings.HasPrefix(strings.TrimLeft(row, " "), "Hint: run") || strings.HasPrefix(row, "  characters)") {
+							t.Fatalf("width %d: a row starts inside a value or its mark: %q in %q", width, row, got)
+						}
+					}
+					if cols(Show(v)) > maxValue && strings.Count(got, " characters)") != 2 {
+						t.Fatalf("width %d: the long value is not cut: %q", width, got)
+					}
+				}
+			}
+		}
+	}
+}
+
+// fit keeps a short value whole, and cuts a long one to its start and end,
+// with the number of characters of the whole value after the quotes; an
+// escape is never split.
+func TestFitCutsALongValue(t *testing.T) {
+	defer func(old func() bool) { UnicodeOK = old }(UnicodeOK)
+	UnicodeOK = func() bool { return true }
+	short := string(Sayf("short %s here", "a value"))
+	if got := fit(short); got != short {
+		t.Errorf("fit(%q) = %q", short, got)
+	}
+	long := strings.Repeat("ab ", 20) + "\x1b\x1b\x1b\x1b\x1b\x1b\x1b\x1b\x1b\x1b end"
+	got := fit(string(Sayf("value %s.", long)))
+	value, ok := strings.CutSuffix(strings.TrimPrefix(got, "value "), " (74 characters).")
+	if !ok || !strings.HasPrefix(value, `"ab ab ab`) || !strings.HasSuffix(value, `\x1b end"`) || !strings.Contains(value, "…") {
+		t.Errorf("fit = %q", got)
+	}
+	if strings.Count(value, `\`) != strings.Count(value, `\x1b`) {
+		t.Errorf("an escape is split: %q", got)
+	}
+	if cols(value) > maxValue {
+		t.Errorf("the cut value is wider than %d: %q", maxValue, got)
+	}
+}
+
+// A command to copy, between backticks, is never broken over lines.
+func TestWrapKeepsACommandWhole(t *testing.T) {
+	text := string(Sayf("job %s failed: %s. See `kongkow post status`, fix it, and schedule the post again.", "job_1", "two words"))
+	for width := 40; width <= 80; width++ {
+		for _, line := range strings.Split(Wrap(text, len("NOTICE: "), width), "\n") {
+			if strings.Count(line, "`")%2 != 0 {
+				t.Fatalf("width %d: a command is broken over lines: %q", width, line)
+			}
+		}
+	}
+}

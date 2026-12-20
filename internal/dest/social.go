@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
@@ -51,38 +51,68 @@ func CheckLength(d *store.Dest, c Content) error {
 		limit = blueskyLimit
 	}
 	if n := utf8.RuneCountInString(postText(d, c)); limit > 0 && n > limit {
-		return fmt.Errorf("%s allows %d characters; this post has %d", d.Kind, limit, n)
+		return out.Errorf("%s allows %d characters; this post has %d", d.Kind, limit, n)
 	}
 	return nil
 }
 
+// needToken resolves d's secret for the host d sends it to. The resolver
+// refuses a stored secret that was set for another kind or host, so the
+// check sits right before the value is read.
 func needToken(d *store.Dest, resolve ResolveToken, what string) (string, error) {
 	if d.Target == "" {
-		return "", fmt.Errorf("%s destination needs --target", d.Kind)
+		return "", out.Errorf("%s destination needs --target", d.Kind)
 	}
 	if d.SecretRef == "" {
-		return "", fmt.Errorf("%s destination needs --secret-ref secret:NAME for the %s", d.Kind, what)
+		return "", out.Errorf("%s destination needs --secret-ref secret:NAME for the %s", d.Kind, what)
 	}
-	tok, err := resolve(d.SecretRef)
+	host, err := SecretHost(d)
+	if err != nil {
+		return "", err
+	}
+	tok, err := resolve(d.SecretRef, d.Kind, host)
 	if err != nil {
 		return "", err
 	}
 	if tok == "" {
-		return "", fmt.Errorf("%s %s is empty", d.Kind, what)
+		return "", out.Errorf("%s %s is empty", d.Kind, what)
 	}
 	return tok, nil
 }
 
-// MastodonBase checks a Mastodon instance address: https, or http only on
-// this computer.
+// SecretHost is the host that d sends its secret to: the Bot API for
+// Telegram, the instance for Mastodon, the Bluesky service for Bluesky.
+func SecretHost(d *store.Dest) (string, error) {
+	base := ""
+	switch d.Kind {
+	case store.DestTelegram:
+		base = telegramBase
+	case store.DestBluesky:
+		base = bskyService
+	case store.DestMastodon:
+		var err error
+		if base, err = MastodonBase(d.Target); err != nil {
+			return "", err
+		}
+	default:
+		return "", out.Errorf("a %s destination sends no secret", d.Kind)
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return "", out.Errorf("kongkow cannot read the %s address", d.Kind)
+	}
+	// one name per server: lower case, and no https port
+	return strings.TrimSuffix(strings.ToLower(u.Host), ":443"), nil
+}
+
+// MastodonBase checks a Mastodon instance address: https only.
 func MastodonBase(target string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(target))
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("mastodon --target must be the instance address, like https://mastodon.social")
+		return "", out.Errorf("mastodon --target must be the instance address, like https://mastodon.social")
 	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
-	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
-		return "", fmt.Errorf("mastodon --target must use https")
+	if u.Scheme != "https" {
+		return "", out.Errorf("mastodon --target must use https")
 	}
 	return u.Scheme + "://" + u.Host, nil
 }
@@ -111,7 +141,7 @@ func publishMastodon(ctx context.Context, d *store.Dest, c Content, resolve Reso
 	for _, img := range imgs {
 		id, err := mastodonUpload(ctx, base, tok, img)
 		if err != nil {
-			return nil, fmt.Errorf("mastodon: %w", err)
+			return nil, out.Errorf("mastodon: %w", err)
 		}
 		ids = append(ids, id)
 	}
@@ -122,7 +152,7 @@ func publishMastodon(ctx context.Context, d *store.Dest, c Content, resolve Reso
 		payload["visibility"] = v
 	}
 	if err := jsonCall(ctx, http.MethodPost, base+"/api/v1/statuses", tok, payload, &res); err != nil {
-		return nil, fmt.Errorf("mastodon: %w", err)
+		return nil, out.Errorf("mastodon: %w", err)
 	}
 	link := sameHostHTTPS(base, res.URL)
 	detail := "posted"
@@ -145,7 +175,7 @@ func testMastodon(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Re
 		Acct string `json:"acct"`
 	}
 	if err := jsonCall(ctx, http.MethodGet, base+"/api/v1/accounts/verify_credentials", tok, nil, &me); err != nil {
-		return nil, fmt.Errorf("mastodon: %w", err)
+		return nil, out.Errorf("mastodon: %w", err)
 	}
 	return &Result{Dest: d.Name, Kind: d.Kind, Target: base, Detail: "account @" + me.Acct}, nil
 }
@@ -163,8 +193,8 @@ func bskyLogin(ctx context.Context, d *store.Dest, resolve ResolveToken) (*bskyS
 	}
 	var s bskySession
 	body := map[string]any{"identifier": d.Target, "password": pass}
-	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.server.createSession", "", body, &s); err != nil {
-		return nil, fmt.Errorf("bluesky: %w", hideErr(err, pass))
+	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.server.createSession", "", body, &s, pass); err != nil {
+		return nil, out.Errorf("bluesky: %w", err)
 	}
 	return &s, nil
 }
@@ -198,7 +228,7 @@ func publishBluesky(ctx context.Context, d *store.Dest, c Content, resolve Resol
 		for _, img := range imgs {
 			blob, err := bskyUpload(ctx, s.AccessJwt, img)
 			if err != nil {
-				return nil, fmt.Errorf("bluesky: %w", err)
+				return nil, out.Errorf("bluesky: %w", err)
 			}
 			embeds = append(embeds, map[string]any{"alt": img.Alt, "image": blob})
 		}
@@ -206,7 +236,7 @@ func publishBluesky(ctx context.Context, d *store.Dest, c Content, resolve Resol
 	}
 	body := map[string]any{"repo": s.DID, "collection": "app.bsky.feed.post", "record": record}
 	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.createRecord", s.AccessJwt, body, &res); err != nil {
-		return nil, fmt.Errorf("bluesky: %w", err)
+		return nil, out.Errorf("bluesky: %w", err)
 	}
 	return &Result{Dest: d.Name, Kind: d.Kind, Target: d.Target, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI}, nil
 }
@@ -220,22 +250,24 @@ func testBluesky(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Res
 }
 
 // jsonCall sends JSON (when body is set) with an optional bearer token and
-// reads a JSON answer into out. A non-2xx answer becomes an error with the
-// server's message.
-func jsonCall(ctx context.Context, method, u, bearer string, body, out any) error {
+// reads a JSON answer into dst. A non-2xx answer becomes an error with the
+// server's message, the bearer and each secret in hidden taken out.
+func jsonCall(ctx context.Context, method, u, bearer string, body, dst any, hidden ...string) error {
 	if body == nil {
-		return rawCall(ctx, method, u, bearer, "", nil, out)
+		return rawCall(ctx, method, u, bearer, "", nil, dst, hidden...)
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	return rawCall(ctx, method, u, bearer, "application/json", bytes.NewReader(b), out)
+	return rawCall(ctx, method, u, bearer, "application/json", bytes.NewReader(b), dst, hidden...)
 }
 
-// rawCall sends body as contentType and reads a JSON answer into out.
-func rawCall(ctx context.Context, method, u, bearer, contentType string, body io.Reader, out any) (err error) {
-	defer func() { err = scrubErr(err, Redact(u), bearer) }()
+// rawCall sends body as contentType and reads a JSON answer into dst. The
+// bearer and each secret in hidden are taken out of any error it returns.
+func rawCall(ctx context.Context, method, u, bearer, contentType string, body io.Reader, dst any, hidden ...string) (err error) {
+	secrets := append([]string{bearer}, hidden...)
+	defer func() { err = scrubErr(err, Redact(u), secrets...) }()
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return err
@@ -251,6 +283,9 @@ func rawCall(ctx context.Context, method, u, bearer, contentType string, body io
 		return err
 	}
 	defer resp.Body.Close()
+	if err := redirected(resp); err != nil {
+		return err
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return err
@@ -265,11 +300,11 @@ func rawCall(ctx context.Context, method, u, bearer, contentType string, body io
 		if msg == "" {
 			msg = http.StatusText(resp.StatusCode)
 		}
-		return fmt.Errorf("%s (HTTP %d)", msg, resp.StatusCode)
+		return out.Errorf("%s (HTTP %d)", hide(msg, secrets...), resp.StatusCode)
 	}
-	if out != nil {
-		if err := json.Unmarshal(raw, out); err != nil {
-			return fmt.Errorf("could not read answer (%w)", err)
+	if dst != nil {
+		if err := json.Unmarshal(raw, dst); err != nil {
+			return out.Errorf("could not read answer (%w)", err)
 		}
 	}
 	return nil

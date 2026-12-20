@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/signal"
 	"strings"
@@ -48,20 +47,26 @@ func postDraftCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			name := args[0]
+			if err := store.CheckName("post", name); err != nil {
+				return err
+			}
 			text, err := readBodyFlag(body, bodyFile)
 			if err != nil {
+				return err
+			}
+			if err := checkPostText(title, text, splitCSV(media), alt, splitCSV(tags), &store.Post{}); err != nil {
 				return err
 			}
 			now := time.Now().UTC()
 			err = store.Update(func(s *store.State) error {
 				if s.Posts[name] != nil {
-					return out.Errf(out.ExitConflict, "EXISTS", "use `kongkow post edit "+name+"` or pick another name",
-						"post %q already exists", name)
+					return out.Errf(out.ExitConflict, "EXISTS", "change it with `kongkow post edit NAME`, or pick another name",
+						"post %s already exists", out.Quote(name))
 				}
 				if collection != "" && s.Collections[collection] == nil {
 					return out.Errf(out.ExitNotFound, "COLLECTION_NOT_FOUND",
 						"check the name; `kongkow collection list` shows collections",
-						"collection %q is not in the store", collection)
+						"collection %s is not in the store", out.Quote(collection))
 				}
 				post := &store.Post{
 					Name: name, Title: title, Body: text, Collection: collection,
@@ -114,24 +119,21 @@ type postRow struct {
 	Bytes      int      `json:"bytes"`
 }
 
-func (r postListResult) Text() string {
+func (r postListResult) Text(w *out.Lines) {
 	if len(r.Posts) == 0 {
-		return "No posts yet: kongkow post draft NAME --body '...'\n"
+		w.Fixed("No posts yet: kongkow post draft NAME --body '...'\n")
+		return
 	}
-	var b strings.Builder
 	for _, p := range r.Posts {
-		line := p.Name
-		if p.Title != "" {
-			line += "  " + p.Title
-		} else {
-			line += fmt.Sprintf("  %d bytes", p.Bytes)
+		line := out.Sayf("%s  %s", store.ShowName(p.Name), p.Title)
+		if p.Title == "" {
+			line = out.Sayf("%s  %d bytes", store.ShowName(p.Name), p.Bytes)
 		}
 		if p.Collection != "" {
-			line += "  [" + p.Collection + "]"
+			line = out.Sayf("%s  [%s]", line, store.ShowName(p.Collection))
 		}
-		b.WriteString(line + "\n")
+		w.Linef("%s", line)
 	}
-	return b.String()
 }
 
 func postListCmd() *cobra.Command {
@@ -171,12 +173,46 @@ func postShowCmd() *cobra.Command {
 			if p == nil {
 				return out.Errf(out.ExitNotFound, "POST_NOT_FOUND",
 					"check the name; `kongkow post list` shows posts",
-					"post %q is not in the store", args[0])
+					"post %s is not in the store", out.Quote(args[0]))
 			}
-			out.P.Print("post show", p, nil)
+			out.P.Print("post show", postView{p}, nil)
 			return nil
 		},
 	}
+}
+
+// postView is a post as `post show` prints it: the JSON is the post as
+// stored, and the text writes the body as the person's content, every row
+// marked, so a body cannot draw a line that looks like kongkow's own. A
+// long field is written whole on marked rows too (out.Lines.Record).
+type postView struct{ *store.Post }
+
+func (v postView) Text(w *out.Lines) {
+	p := *v.Post
+	p.Body = ""
+	w.Record(&p)
+	if v.Body != "" {
+		w.Fixed("body:\n")
+		w.Content(v.Body)
+	}
+}
+
+// checkPostText refuses new text of a post that holds a control character
+// (checkText, checkBody); text equal to what p holds can be set again.
+func checkPostText(title, body string, media, alt, tags []string, p *store.Post) error {
+	if err := checkText("title", title, p.Title); err != nil {
+		return err
+	}
+	if err := checkBody(body, p.Body); err != nil {
+		return err
+	}
+	if err := checkTexts("media", media, p.Media); err != nil {
+		return err
+	}
+	if err := checkTexts("alt", alt, p.Alt); err != nil {
+		return err
+	}
+	return checkTexts("tags", tags, p.Tags)
 }
 
 func postEditCmd() *cobra.Command {
@@ -203,7 +239,10 @@ func postEditCmd() *cobra.Command {
 				if p == nil {
 					return out.Errf(out.ExitNotFound, "POST_NOT_FOUND",
 						"check the name; `kongkow post list` shows posts",
-						"post %q is not in the store", name)
+						"post %s is not in the store", out.Quote(name))
+				}
+				if err := checkPostText(title, text, splitCSV(media), alt, splitCSV(tags), p); err != nil {
+					return err
 				}
 				if setTitle {
 					p.Title = title
@@ -215,7 +254,7 @@ func postEditCmd() *cobra.Command {
 					if collection != "" && s.Collections[collection] == nil {
 						return out.Errf(out.ExitNotFound, "COLLECTION_NOT_FOUND",
 							"check the name; `kongkow collection list` shows collections",
-							"collection %q is not in the store", collection)
+							"collection %s is not in the store", out.Quote(collection))
 					}
 					p.Collection = collection
 				}
@@ -265,7 +304,7 @@ func postRmCmd() *cobra.Command {
 				if s.Posts[name] == nil {
 					return out.Errf(out.ExitNotFound, "POST_NOT_FOUND",
 						"check the name; `kongkow post list` shows posts",
-						"post %q is not in the store", name)
+						"post %s is not in the store", out.Quote(name))
 				}
 				delete(s.Posts, name)
 				return nil
@@ -300,7 +339,7 @@ func postPublishCmd() *cobra.Command {
 			if p == nil {
 				return out.Errf(out.ExitNotFound, "POST_NOT_FOUND",
 					"check the name; `kongkow post list` shows posts",
-					"post %q is not in the store", args[0])
+					"post %s is not in the store", out.Quote(args[0]))
 			}
 			content := contentOf(p)
 			// Every destination is checked before anything is sent, so a
@@ -323,13 +362,13 @@ func postPublishCmd() *cobra.Command {
 			failed := 0
 			var lastErr error
 			for _, d := range dests {
-				res, err := dest.Publish(context.Background(), d, content, vault.Resolve)
+				res, err := dest.Publish(context.Background(), d, content, vault.ResolveFor)
 				if err != nil {
 					failed++
 					lastErr = err
-					audit(st, "post publish", false, map[string]any{"name": p.Name, "dest": d.Name, "error": dest.Redact(err.Error())})
+					audit(st, "post publish", false, map[string]any{"name": p.Name, "dest": d.Name, "error": dest.Redact(out.Plain(err))})
 					rows = append(rows, map[string]any{
-						"name": p.Name, "dest": d.Name, "kind": d.Kind, "action": "failed", "error": dest.Redact(err.Error()),
+						"name": p.Name, "dest": d.Name, "kind": d.Kind, "action": "failed", "error": dest.Redact(out.Plain(err)),
 					})
 					continue
 				}
@@ -377,7 +416,8 @@ func destNames(to string) ([]string, error) {
 	return names, nil
 }
 
-// checkDests finds each destination and checks protection and length.
+// checkDests finds each destination and checks its target and secret,
+// protection and length.
 func checkDests(s *store.State, names []string, c dest.Content, doing string) ([]*store.Dest, error) {
 	var ds []*store.Dest
 	for _, n := range names {
@@ -385,7 +425,10 @@ func checkDests(s *store.State, names []string, c dest.Content, doing string) ([
 		if d == nil {
 			return nil, out.Errf(out.ExitNotFound, "DEST_NOT_FOUND",
 				"check the name; `kongkow dest list` shows destinations",
-				"destination %q is not in the store", n)
+				"destination %s is not in the store", out.Quote(n))
+		}
+		if err := validateDestKind(d.Kind, d.Target, d.SecretRef); err != nil {
+			return nil, err
 		}
 		if err := protectDest(d, doing); err != nil {
 			return nil, err
@@ -425,7 +468,7 @@ func postScheduleCmd() *cobra.Command {
 				if p == nil {
 					return out.Errf(out.ExitNotFound, "POST_NOT_FOUND",
 						"check the name; `kongkow post list` shows posts",
-						"post %q is not in the store", args[0])
+						"post %s is not in the store", out.Quote(args[0]))
 				}
 				content := contentOf(p)
 				dests, err := checkDests(s, names, content, "scheduling a publish")
@@ -463,40 +506,37 @@ type statusResult struct {
 	Pending int      `json:"pending"`
 }
 
-func (r statusResult) Text() string {
-	var b strings.Builder
+func (r statusResult) Text(w *out.Lines) {
 	if len(r.Ran) > 0 {
-		b.WriteString("Ran:\n")
+		w.Fixed("Ran:\n")
 		for _, j := range r.Ran {
-			b.WriteString("  " + jobLine(j, false))
+			w.Linef("  %s", jobLine(j, false))
 		}
 	}
 	if len(r.Jobs) == 0 {
-		b.WriteString("No jobs.\n")
-		return b.String()
+		w.Fixed("No jobs.\n")
+		return
 	}
 	for _, j := range r.Jobs {
-		b.WriteString(jobLine(j, true))
+		w.Linef("%s", jobLine(j, true))
 	}
-	return b.String()
 }
 
 // jobLine is one job for people: what it was, when, how it ended, and the
-// proof (the live link, the file, or the reason it failed). The proof can
-// come from a remote server, so control characters are dropped.
-func jobLine(j jobRow, withTime bool) string {
-	when := ""
+// proof (the live link, the file, or the reason it failed), each value
+// shown by out.Show.
+func jobLine(j jobRow, withTime bool) out.Said {
+	line := out.Sayf("%s  %s → %s  %s", j.ID, store.ShowName(j.Post), store.ShowName(j.Dest), j.Status)
 	if withTime {
-		when = j.At.Local().Format("2006-01-02 15:04") + "  "
+		line = out.Sayf("%s  %s → %s  %s  %s", j.ID, store.ShowName(j.Post), store.ShowName(j.Dest), out.Time(j.At, "2006-01-02 15:04"), j.Status)
 	}
-	line := fmt.Sprintf("%s  %s → %s  %s%s", j.ID, j.Post, j.Dest, when, j.Status)
 	switch {
 	case j.URL != "":
-		line += "  " + out.SafeText(j.URL)
+		line = out.Sayf("%s  %s", line, j.URL)
 	case j.Result != "" && j.Status != store.JobPending:
-		line += "  " + out.SafeText(dest.Redact(j.Result))
+		line = out.Sayf("%s  %s", line, dest.Redact(j.Result))
 	}
-	return line + "\n"
+	return line
 }
 
 // publishedRow is the row `post publish` prints for one destination.
@@ -515,7 +555,7 @@ func publishedRow(post string, d *store.Dest, res *dest.Result) map[string]any {
 func applyResult(j *store.Job, res *dest.Result, pubErr error, now time.Time) {
 	j.UpdatedAt = now
 	if pubErr != nil {
-		j.Status, j.Result, j.URL = store.JobFailed, dest.Redact(pubErr.Error()), ""
+		j.Status, j.Result, j.URL = store.JobFailed, dest.Redact(out.Plain(pubErr)), ""
 		return
 	}
 	j.Status, j.Result, j.URL = store.JobDone, res.Detail, res.URL
@@ -587,7 +627,7 @@ func postStatusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				printNotices(os.Stderr, ran)
+				printNotices(ran)
 			}
 			st, err := store.Load()
 			if err != nil {
@@ -634,7 +674,7 @@ func watchJobs(ctx context.Context, every time.Duration) error {
 		}
 		if len(ran) > 0 {
 			out.P.Print("post status", statusResult{Jobs: []jobRow{}, Ran: ran}, nil)
-			printNotices(os.Stderr, ran)
+			printNotices(ran)
 		}
 		select {
 		case <-ctx.Done():
@@ -687,7 +727,7 @@ func runDueJobs() ([]jobRow, error) {
 		}
 		if err := protectDest(d, "publishing"); err != nil {
 			row.Status = store.JobFailed
-			row.Result = err.Error()
+			row.Result = out.Plain(err)
 			ran = append(ran, row)
 			continue
 		}
@@ -707,7 +747,7 @@ func runDueJobs() ([]jobRow, error) {
 		if !claimed {
 			continue
 		}
-		res, pubErr := dest.Publish(context.Background(), d, contentOf(p), vault.Resolve)
+		res, pubErr := dest.Publish(context.Background(), d, contentOf(p), vault.ResolveFor)
 		_ = store.Update(func(s *store.State) error {
 			jj := s.Jobs[id]
 			if jj == nil {
@@ -718,8 +758,8 @@ func runDueJobs() ([]jobRow, error) {
 		})
 		if pubErr != nil {
 			row.Status = store.JobFailed
-			row.Result = dest.Redact(pubErr.Error())
-			audit(st, "post status --run", false, map[string]any{"id": id, "error": dest.Redact(pubErr.Error())})
+			row.Result = dest.Redact(out.Plain(pubErr))
+			audit(st, "post status --run", false, map[string]any{"id": id, "error": dest.Redact(out.Plain(pubErr))})
 		} else {
 			row.Status = store.JobDone
 			row.Result = res.Detail
@@ -757,12 +797,12 @@ func postCancelCmd() *cobra.Command {
 				if j == nil {
 					return out.Errf(out.ExitNotFound, "JOB_NOT_FOUND",
 						"check the id; `kongkow post status` shows jobs",
-						"job %q is not in the store", id)
+						"job %s is not in the store", out.Quote(id))
 				}
 				if j.Status != store.JobPending && !isStale(j) {
 					return out.Errf(out.ExitConflict, "JOB_NOT_PENDING",
 						"only a pending job, or one stuck running (see `kongkow doctor`), can be cancelled",
-						"job %q is %s", id, j.Status)
+						"job %s is %s", out.Quote(id), j.Status)
 				}
 				j.Status = store.JobCancelled
 				j.UpdatedAt = time.Now().UTC()

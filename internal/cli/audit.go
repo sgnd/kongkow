@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -62,25 +61,25 @@ type auditResult struct {
 	Entries []auditEntry `json:"entries"`
 }
 
-func (r auditResult) Text() string {
+func (r auditResult) Text(w *out.Lines) {
 	if len(r.Entries) == 0 {
-		return "No audit entries yet.\n"
+		w.Fixed("No audit entries yet.\n")
+		return
 	}
-	var b strings.Builder
 	for _, e := range r.Entries {
 		cmd, _ := e.Rec["command"].(string)
 		ok, _ := e.Rec["ok"].(bool)
+		when := out.Time(e.Time, "2006-01-02 15:04:05")
+		if msg, _ := e.Rec["error"].(string); msg != "" && !ok {
+			w.Linef("%d  %s  fail  %s  %s", e.Seq, when, cmd, dest.Redact(msg))
+			continue
+		}
 		mark := "ok"
 		if !ok {
 			mark = "fail"
 		}
-		line := fmt.Sprintf("%d  %s  %s  %s", e.Seq, e.Time.Local().Format("2006-01-02 15:04:05"), mark, out.SafeText(cmd))
-		if msg, _ := e.Rec["error"].(string); msg != "" && !ok {
-			line += "  " + out.SafeText(dest.Redact(msg))
-		}
-		b.WriteString(line + "\n")
+		w.Linef("%d  %s  %s  %s", e.Seq, when, mark, cmd)
 	}
-	return b.String()
 }
 
 func auditCmd() *cobra.Command {
@@ -216,7 +215,7 @@ func scrubAuditLog() error {
 // version saved. The command goes on: they are hidden wherever they are shown.
 func warnScrub(err error) {
 	if err != nil {
-		out.P.Warn("old entries could not be cleaned of saved tokens (" + dest.Redact(strings.ReplaceAll(err.Error(), "\n", "; ")) +
-			"); they stay hidden when shown, and the next run tries again")
+		out.P.Warnf("old entries could not be cleaned of saved tokens (%s); they stay hidden when shown, and the next run tries again",
+			dest.Redact(strings.ReplaceAll(err.Error(), "\n", "; ")))
 	}
 }

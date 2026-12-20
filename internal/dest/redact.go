@@ -13,9 +13,10 @@ import (
 func Redact(s string) string { return redact.Token(s) }
 
 // scrubErr makes the error of one API call safe to print and save. The address
-// in it, which Go copies from the request, becomes address, and secret is
-// hidden in the rest of the text. Every API call returns through it.
-func scrubErr(err error, address, secret string) error {
+// in it, which Go copies from the request, becomes address, and each secret is
+// hidden in the rest of the text. Every API call returns through it. A
+// service's own message is hidden earlier, by hide, before it is quoted.
+func scrubErr(err error, address string, secrets ...string) error {
 	var ue *url.Error
 	noAnswer := false
 	if errors.As(err, &ue) {
@@ -26,7 +27,7 @@ func scrubErr(err error, address, secret string) error {
 			noAnswer = true
 		}
 	}
-	clean := hideErr(err, secret)
+	clean := hideErr(err, secrets...)
 	if noAnswer {
 		return &unreachable{clean.Error()}
 	}
@@ -45,25 +46,40 @@ type unreachable struct{ msg string }
 func (e *unreachable) Error() string        { return e.msg }
 func (e *unreachable) Is(target error) bool { return target == ErrUnreachable }
 
-// minSecret is the shortest value hideErr hides: a shorter one is no secret,
+// redacted is an error's text with a secret taken out. It does not wrap
+// the error, which still holds the secret.
+type redacted struct{ msg string }
+
+func (e *redacted) Error() string { return e.msg }
+
+// minSecret is the shortest value hide hides: a shorter one is no secret,
 // and hiding it would spoil the message.
 const minSecret = 6
 
-// hideErr returns err, or an error with the same text minus secret when the
-// text holds it. The new error does not wrap err, which still holds it.
-func hideErr(err error, secret string) error {
-	if err == nil {
-		return nil
-	}
-	s := err.Error()
-	if len(secret) >= minSecret {
+// hide takes every secret, and any Telegram bot token, out of s. Text from
+// outside goes through it before it is quoted: a quoted secret is escaped,
+// and hiding the raw form would then miss it.
+func hide(s string, secrets ...string) string {
+	for _, secret := range secrets {
+		if len(secret) < minSecret {
+			continue
+		}
 		quoted := strconv.Quote(secret)
 		for _, form := range []string{secret, quoted[1 : len(quoted)-1], url.PathEscape(secret), (&url.URL{Path: secret}).EscapedPath()} {
 			s = strings.ReplaceAll(s, form, "<redacted>")
 		}
 	}
-	if s = Redact(s); s != err.Error() {
-		return errors.New(s)
+	return Redact(s)
+}
+
+// hideErr returns err, or an error with the same text minus the secrets when
+// the text holds one. The new error does not wrap err, which still holds it.
+func hideErr(err error, secrets ...string) error {
+	if err == nil {
+		return nil
+	}
+	if s := hide(err.Error(), secrets...); s != err.Error() {
+		return &redacted{s}
 	}
 	return err
 }

@@ -3,11 +3,9 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
+	"os"
 	"runtime"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,9 +17,9 @@ import (
 )
 
 type doctorCheck struct {
-	Name   string `json:"name"`
-	OK     bool   `json:"ok"`
-	Detail string `json:"detail"`
+	Name   out.Said `json:"name"`
+	OK     bool     `json:"ok"`
+	Detail out.Said `json:"detail"`
 }
 
 type doctorReport struct {
@@ -29,38 +27,36 @@ type doctorReport struct {
 	optional map[string]bool
 }
 
-func (r doctorReport) Text() string {
-	var b strings.Builder
+func (r doctorReport) Text(w *out.Lines) {
 	fails, warns := 0, 0
 	for _, c := range r.Checks {
-		mark := "✓"
+		var mark out.Said = "✓"
 		switch {
 		case c.OK:
-		case r.optional[c.Name]:
+		case r.optional[string(c.Name)]:
 			warns++
 			mark = "!"
 		default:
 			fails++
 			mark = "✗"
 		}
-		line := out.Marks(mark) + " " + c.Name
-		if c.Detail != "" {
-			line += ": " + c.Detail
+		if c.Detail == "" {
+			w.Linef("%s %s", out.Mark(mark), c.Name)
+			continue
 		}
-		b.WriteString(line + "\n")
+		w.Linef("%s %s: %s", out.Mark(mark), c.Name, c.Detail)
 	}
 	switch {
 	case fails == 0 && warns == 0:
-		b.WriteString("\nAll good: kongkow is ready.\n")
+		w.Fixed("\nAll good: kongkow is ready.\n")
 	default:
-		fmt.Fprintf(&b, "\n%s to fix, %s.\n", countOf(fails, "problem"), countOf(warns, "warning"))
+		w.Linef("\n%s to fix, %s.", countOf(fails, "problem"), countOf(warns, "warning"))
 	}
-	return b.String()
 }
 
 // testDest checks one destination's token without posting. Tests replace it.
 var testDest = func(ctx context.Context, d *store.Dest) (*dest.Result, error) {
-	return dest.Test(ctx, d, vault.Resolve)
+	return dest.Test(ctx, d, vault.ResolveFor)
 }
 
 const (
@@ -88,46 +84,72 @@ func tokenChecks(ctx context.Context, st *store.State, test func(context.Context
 	for _, n := range names {
 		d := st.Dests[n]
 		if d == nil {
-			checks = append(checks, doctorCheck{"token " + n, false, "a scheduled job names the destination " + out.SafeText(n) + ", which no longer exists; cancel the job with `kongkow post cancel JOB`"})
+			checks = append(checks, doctorCheck{"token " + store.ShowName(n), false, out.Sayf("a scheduled job names the destination %s, which no longer exists; cancel the job with `kongkow post cancel JOB`", store.ShowName(n))})
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, tokenTestTimeout)
 		res, err := test(cctx, d)
 		cancel()
 		if err != nil {
-			hint := ": fix the token with `kongkow secret set`, then run doctor again"
+			var hint out.Said = "fix the token with `kongkow secret set`, then run doctor again"
 			if errors.Is(err, dest.ErrUnreachable) {
-				hint = ": the service gave no answer, so the token was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
+				hint = "the service gave no answer, so the token was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
 			}
-			checks = append(checks, doctorCheck{"token " + n, false, out.SafeText(dest.Redact(err.Error())) + hint})
+			checks = append(checks, doctorCheck{"token " + store.ShowName(n), false, out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})
 			continue
 		}
-		checks = append(checks, doctorCheck{"token " + n, true, out.SafeText(res.Detail)})
+		checks = append(checks, doctorCheck{"token " + store.ShowName(n), true, out.Sayf("%s", res.Detail)})
 	}
 	return checks
+}
+
+// secretsCheck lists the secrets tied to no host (stored by kongkow v0.2.0
+// and not tied by the upgrade): kongkow sends them nowhere until a person
+// sets them again.
+func secretsCheck() doctorCheck {
+	list, err := vault.List()
+	if err != nil {
+		return doctorCheck{"secrets", false, out.Sayf("%s", err)}
+	}
+	return looseSecretsCheck(list)
+}
+
+// looseSecretsCheck is the secrets check of list.
+func looseSecretsCheck(list []vault.Info) doctorCheck {
+	var loose []out.Said
+	for _, s := range list {
+		if s.Kind == "" {
+			loose = append(loose, store.ShowName(s.Name))
+		}
+	}
+	if len(loose) == 0 {
+		return doctorCheck{"secrets", true, out.Sayf("%s, each tied to its host", emptyOrCount(len(list), "secret"))}
+	}
+	return doctorCheck{"secrets", false, out.Sayf("%s tied to no host, so kongkow sends %s nowhere: %s; a person who knows each value sets it again with `kongkow secret set NAME` and %s",
+		countOf(len(loose), "secret"), map[bool]string{true: "it", false: "them"}[len(loose) == 1], out.Join(loose, ", "), secretHelp)}
 }
 
 // failedJobsCheck lists the jobs that failed in the last week, so a failure
 // seen only in a loop's log is still there when the person looks.
 func failedJobsCheck(st *store.State, now time.Time) doctorCheck {
-	var failed []string
+	var failed []out.Said
 	for _, j := range st.SortedJobs() {
 		if j.Status == store.JobFailed && now.Sub(j.UpdatedAt) < failedJobsWindow {
-			failed = append(failed, j.ID+" ("+out.SafeText(dest.Redact(j.Result))+")")
+			failed = append(failed, out.Sayf("%s (%s)", j.ID, dest.Redact(j.Result)))
 		}
 	}
 	if len(failed) == 0 {
 		return doctorCheck{"failed jobs", true, "none in the last 7 days"}
 	}
-	return doctorCheck{"failed jobs", false, fmt.Sprintf("%s failed in the last 7 days: %s; see `kongkow post status`", countOf(len(failed), "job"), strings.Join(failed, ", "))}
+	return doctorCheck{"failed jobs", false, out.Sayf("%s failed in the last 7 days: %s; see `kongkow post status`", countOf(len(failed), "job"), out.Join(failed, ", "))}
 }
 
-// printNotices writes one line to w for every job that failed in a run.
-func printNotices(w io.Writer, ran []jobRow) {
+// printNotices writes one line to stderr for every job that failed in a run.
+func printNotices(ran []jobRow) {
 	for _, j := range ran {
 		if j.Status == store.JobFailed {
-			fmt.Fprintf(w, "NOTICE: job %s (%s to %s) failed: %s. See `kongkow post status`, fix it, and schedule the post again.\n",
-				j.ID, out.SafeText(j.Post), out.SafeText(j.Dest), out.SafeText(dest.Redact(j.Result)))
+			out.Notef(os.Stderr, "NOTICE: job %s (%s to %s) failed: %s. See `kongkow post status`, fix it, and schedule the post again.",
+				j.ID, store.ShowName(j.Post), store.ShowName(j.Dest), dest.Redact(j.Result))
 		}
 	}
 }
@@ -137,36 +159,36 @@ func doctorCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check kongkow's setup, store and the tokens of scheduled posts",
-		Long:  `Check kongkow's setup and store, and test the token of every destination that has a scheduled post, so a dead token shows up before the post is due. The token test asks each destination's service, so it needs the network; --offline skips it. A job that failed in the last 7 days is listed too.`,
+		Long:  `Check kongkow's setup and store, name each secret that is tied to no host (kongkow sends it nowhere until a person sets it again), and test the token of every destination that has a scheduled post, so a dead token shows up before the post is due. The token test asks each destination's service, so it needs the network; --offline skips it. A job that failed in the last 7 days is listed too.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := doctorReport{optional: map[string]bool{
-				"posts": true, "dests": true, "collections": true, "bookmarks": true, "jobs": true, "failed jobs": true,
+				"secrets": true, "posts": true, "dests": true, "collections": true, "bookmarks": true, "jobs": true, "failed jobs": true,
 			}}
-			add := func(name string, ok bool, detail string) {
+			add := func(name out.Said, ok bool, detail out.Said) {
 				r.Checks = append(r.Checks, doctorCheck{name, ok, detail})
 			}
 			scrubSavedResults()
 			st, err := store.Load()
-			add("state", err == nil, store.Home())
+			add("state", err == nil, out.Sayf("%s", store.Home()))
 			if err != nil {
 				out.P.Print("doctor", r, toErr(err))
 				return exitCode(1)
 			}
 			if _, err := store.DB(true); err != nil {
-				add("store", false, err.Error())
+				add("store", false, out.Sayf("%s", err))
 				out.P.Print("doctor", r, nil)
 				return exitCode(1)
 			}
-			add("store", true, store.Path(store.StoreFile))
+			add("store", true, out.Sayf("%s", store.Path(store.StoreFile)))
 			str, err := vault.Check()
 			switch {
 			case err != nil:
-				add("vault", false, err.Error())
+				add("vault", false, out.Sayf("%s", err))
 			case str.NoVaultYet:
 				add("vault", true, "no secrets yet")
 			default:
-				detail := "mode " + str.Mode
+				detail := out.Sayf("mode %s", str.Mode)
 				ok := true
 				if str.ShortPass && str.Mode == "passphrase" {
 					detail += " (passphrase shorter than 15 characters)"
@@ -175,18 +197,20 @@ func doctorCmd() *cobra.Command {
 				}
 				add("vault", ok, detail)
 			}
+			sc := secretsCheck()
+			add(sc.Name, sc.OK, sc.Detail)
 			add("posts", true, emptyOrCount(len(st.Posts), "post"))
 			add("dests", true, emptyOrCount(len(st.Dests), "destination"))
 			add("collections", true, emptyOrCount(len(st.Collections), "collection"))
 			add("bookmarks", true, emptyOrCount(len(st.Bookmarks), "bookmark"))
 			if stale := staleJobs(st); len(stale) > 0 {
-				add("jobs", false, fmt.Sprintf("%s stuck running (%s): a run stopped mid-publish; "+
+				add("jobs", false, out.Sayf("%s stuck running (%s): a run stopped mid-publish; "+
 					"check the destination, then `kongkow post cancel JOB` and schedule again if it was not sent",
-					countOf(len(stale), "job"), strings.Join(stale, ", ")))
+					countOf(len(stale), "job"), out.List(stale)))
 			} else {
 				add("jobs", true, "none stuck")
 			}
-			add("platform", true, runtime.GOOS+"/"+runtime.GOARCH)
+			add("platform", true, out.Sayf("%s/%s", runtime.GOOS, runtime.GOARCH))
 			fc := failedJobsCheck(st, time.Now())
 			add(fc.Name, fc.OK, fc.Detail)
 			if offline {
@@ -198,7 +222,7 @@ func doctorCmd() *cobra.Command {
 			}
 			fails := 0
 			for _, c := range r.Checks {
-				if !c.OK && !r.optional[c.Name] {
+				if !c.OK && !r.optional[string(c.Name)] {
 					fails++
 				}
 			}
@@ -213,7 +237,7 @@ func doctorCmd() *cobra.Command {
 	return c
 }
 
-func emptyOrCount(n int, singular string) string {
+func emptyOrCount(n int, singular string) out.Said {
 	if n == 0 {
 		return "none yet"
 	}

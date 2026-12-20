@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -29,20 +28,18 @@ type skillResult struct {
 	Files []skillFile `json:"files"`
 }
 
-func (r skillResult) Text() string {
-	var b strings.Builder
+func (r skillResult) Text(w *out.Lines) {
 	changed := false
 	for _, f := range r.Files {
-		b.WriteString(f.Action + "  " + out.SafeText(f.Path) + "\n")
+		w.Linef("%s  %s", f.Action, f.Path)
 		if f.Backup != "" {
-			b.WriteString("  old version kept as " + out.SafeText(f.Backup) + "\n")
+			w.Linef("  old version kept as %s", f.Backup)
 		}
 		changed = changed || f.Action != "unchanged"
 	}
 	if changed && !g.dryRun {
-		b.WriteString("Restart your AI agent so it sees the skill.\n")
+		w.Fixed("Restart your AI agent so it sees the skill.\n")
 	}
-	return b.String()
 }
 
 func guideInstallCmd() *cobra.Command {
@@ -143,7 +140,7 @@ func backupName(path string, now time.Time) string {
 func writeAtomic(path string, b []byte, mode os.FileMode, replace bool) error {
 	if !replace {
 		if _, err := os.Lstat(path); err == nil {
-			return fmt.Errorf("%s appeared while kongkow wrote it; nothing was changed, run it again", path)
+			return out.Errorf("%s appeared while kongkow wrote it; nothing was changed, run it again", path)
 		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
@@ -172,7 +169,7 @@ func noLinksUnder(base string, paths []string) error {
 	for _, p := range paths {
 		rel, err := filepath.Rel(base, p)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("%s is not in %s", p, base)
+			return out.Errorf("%s is not in %s", p, base)
 		}
 		cur := base
 		for _, part := range strings.Split(rel, string(filepath.Separator)) {
@@ -185,7 +182,7 @@ func noLinksUnder(base string, paths []string) error {
 				return err
 			}
 			if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // Irregular: a Windows junction
-				return fmt.Errorf("%s is a link, and kongkow does not follow links in a project folder; nothing was changed", cur)
+				return out.Errorf("%s is a link, and kongkow does not follow links in a project folder; nothing was changed", cur)
 			}
 		}
 	}

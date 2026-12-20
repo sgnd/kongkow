@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -26,6 +27,12 @@ type sealedEntry struct {
 	Nonce     []byte    `json:"nonce"`
 	Data      []byte    `json:"data"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Kind      string    `json:"kind,omitempty"`
+	Host      string    `json:"host,omitempty"`
+}
+
+func (e *entry) sealed(name string) sealedEntry {
+	return sealedEntry{Name: name, Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, Host: e.Host}
 }
 
 func loadSealedTx(tx *sealdb.Tx) (*file, error) {
@@ -42,7 +49,7 @@ func loadSealedTx(tx *sealdb.Tx) (*file, error) {
 		if e.Name == "" || f.Entries[e.Name] != nil {
 			return nil, sealdb.ErrTampered
 		}
-		f.Entries[e.Name] = &entry{Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, id: r.ID}
+		f.Entries[e.Name] = &entry{Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, Host: e.Host, id: r.ID}
 	}
 	return f, nil
 }
@@ -61,7 +68,16 @@ func loadSealed() (*file, error) {
 		f, err = loadSealedTx(tx)
 		return err
 	})
-	return f, err
+	if err != nil {
+		return nil, err
+	}
+	// a dry run before the upgrade sees the hosts the upgrade would tie
+	for name, b := range preview() {
+		if e := f.Entries[name]; e != nil && e.Kind == "" {
+			e.Kind, e.Host = b.kind, b.host
+		}
+	}
+	return f, nil
 }
 
 func changeSealed(fn func(f *file) error) error {
@@ -84,7 +100,7 @@ func changeSealed(fn func(f *file) error) error {
 		kept := map[string]bool{}
 		for name, e := range f.Entries {
 			old, had := before[e.id]
-			if had && e.id != "" && !kept[e.id] && string(old.Nonce) == string(e.Nonce) && string(old.Data) == string(e.Data) && old.UpdatedAt.Equal(e.UpdatedAt) {
+			if had && e.id != "" && !kept[e.id] && sameEntry(&old, e) {
 				kept[e.id] = true
 				continue
 			}
@@ -92,7 +108,7 @@ func changeSealed(fn func(f *file) error) error {
 			if kept[id] {
 				id = ""
 			}
-			b, err := json.Marshal(sealedEntry{Name: name, Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt})
+			b, err := json.Marshal(e.sealed(name))
 			if err != nil {
 				return err
 			}
@@ -114,12 +130,21 @@ func changeSealed(fn func(f *file) error) error {
 	})
 }
 
+func sameEntry(a, b *entry) bool {
+	return bytes.Equal(a.Nonce, b.Nonce) && bytes.Equal(a.Data, b.Data) && a.UpdatedAt.Equal(b.UpdatedAt) && a.Kind == b.Kind && a.Host == b.Host
+}
+
 func sealedAEAD() (cipher.AEAD, error) {
 	m, err := store.MasterKey()
 	if err != nil {
 		return nil, err
 	}
 	defer clear(m)
+	return masterAEAD(m)
+}
+
+// masterAEAD is the vault's cipher under the store's master key m.
+func masterAEAD(m []byte) (cipher.AEAD, error) {
 	k, err := hkdf.Key(sha256.New, m, nil, vaultHKDFLabel, 32)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package dest
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,7 @@ import (
 // fakeToken has the shape of a Telegram bot token and is not one.
 const fakeToken = "123456789:AAFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE_-x"
 
-func tokenResolverFake(string) (string, error) { return fakeToken, nil }
+func tokenResolverFake(string, string, string) (string, error) { return fakeToken, nil }
 
 func TestRedact(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -66,7 +67,8 @@ func TestTelegramNetworkErrorHasNoToken(t *testing.T) {
 }
 
 func TestOtherDestinationErrorsHaveNoToken(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	trustTestServer(t, srv)
 	base := srv.URL
 	srv.Close()
 	old := bskyService
@@ -99,7 +101,7 @@ func TestMastodonURLMustBeHTTPSOnTheDestinationsHost(t *testing.T) {
 	for _, c := range cases {
 		replies := map[string]string{}
 		f := newFakeAPI(t, replies)
-		host := strings.TrimPrefix(f.srv.URL, "http://")
+		host := strings.TrimPrefix(f.srv.URL, "https://")
 		url := strings.ReplaceAll(c.url, "HOST", host)
 		replies["/api/v1/statuses"] = `{"url":"` + url + `"}`
 		d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
@@ -138,7 +140,7 @@ func TestTelegramErrorsHoldNoPartOfTheToken(t *testing.T) {
 		"backslash":         fakeToken + `\TAIL`,
 	}
 	for name, tok := range tokens {
-		resolve := func(string) (string, error) { return tok, nil }
+		resolve := func(string, string, string) (string, error) { return tok, nil }
 		_, pubErr := Publish(t.Context(), tgDest(), Content{Name: "n", Body: "x"}, resolve)
 		_, testErr := Test(t.Context(), tgDest(), resolve)
 		for call, err := range map[string]error{"publish": pubErr, "test": testErr} {
@@ -161,11 +163,12 @@ func TestTelegramErrorsHoldNoPartOfTheToken(t *testing.T) {
 // A server's own message is shown, without the secret it may repeat.
 func TestServerMessagesHoldNoSecret(t *testing.T) {
 	msg := "refused " + fakeToken + " today"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"ok":false,"description":"` + msg + `","message":"` + msg + `"}`))
 	}))
 	t.Cleanup(srv.Close)
+	trustTestServer(t, srv)
 	oldTG, oldBsky := telegramBase, bskyService
 	telegramBase, bskyService = srv.URL, srv.URL
 	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
@@ -237,5 +240,60 @@ func TestSameHostIgnoresLetterCase(t *testing.T) {
 	}
 	if got := sameHostHTTPS("https://mastodon.social", "https://mastodon.social.evil.example/@me/1"); got != "" {
 		t.Errorf("another host kept its link: %q", got)
+	}
+}
+
+// echoSecrets holds secrets with every character that quoting escapes. The
+// first fits a header and a URL path; the second, with a line break, only a
+// request body.
+var echoSecrets = []string{
+	"Pa$$w0rd!q`k\"z\\SECRETTAIL",
+	"Pa$$w0rd!q`k\"z\\SECRET\nTAIL",
+}
+
+// secretParts are pieces of every form of the secrets above, raw or escaped.
+var secretParts = []string{"w0rd", "SECRET", "TAIL"}
+
+// A service that echoes the secret in its error gets it back hidden, never
+// in an escaped form: the secret is taken out before the text is quoted.
+func TestEchoedSecretIsHiddenBeforeQuoting(t *testing.T) {
+	for _, secret := range echoSecrets {
+		echo, _ := json.Marshal("bad secret " + secret + "\nretry")
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"ok":false,"description":` + string(echo) + `,"message":` + string(echo) + `}`))
+		}))
+		trustTestServer(t, srv)
+		oldTG, oldBsky := telegramBase, bskyService
+		telegramBase, bskyService = srv.URL, srv.URL
+		resolve := func(string, string, string) (string, error) { return secret, nil }
+
+		for _, d := range []*store.Dest{
+			tgDest(),
+			{Name: "m", Kind: store.DestMastodon, Target: srv.URL, SecretRef: "secret:m"},
+			{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+		} {
+			_, testErr := Test(t.Context(), d, resolve)
+			_, pubErr := Publish(t.Context(), d, Content{Body: "x"}, resolve)
+			for call, err := range map[string]error{"test": testErr, "publish": pubErr} {
+				if err == nil {
+					t.Errorf("%s %s %q: want an error", d.Kind, call, secret)
+					continue
+				}
+				js, _ := json.Marshal(err.Error())
+				for _, text := range []string{err.Error(), string(js)} {
+					for _, part := range secretParts {
+						if strings.Contains(text, part) {
+							t.Errorf("%s %s: the error shows the secret: %s", d.Kind, call, text)
+						}
+					}
+				}
+				if strings.Contains(err.Error(), "bad secret") && !strings.Contains(err.Error(), "bad secret <redacted>") {
+					t.Errorf("%s %s: the echo lost its redaction mark: %s", d.Kind, call, err)
+				}
+			}
+		}
+		telegramBase, bskyService = oldTG, oldBsky
+		srv.Close()
 	}
 }

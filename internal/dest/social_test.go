@@ -11,17 +11,20 @@ import (
 )
 
 // fakeAPI answers each path with a fixed JSON reply and records the
-// requests it got, keyed by path.
+// requests it got, keyed by path. It speaks https, as every network does;
+// trustTestServer lets this package's client accept its certificate.
 type fakeAPI struct {
-	srv  *httptest.Server
-	got  map[string]map[string]any
-	auth map[string]string
+	srv   *httptest.Server
+	got   map[string]map[string]any
+	auth  map[string]string
+	hosts []string
 }
 
 func newFakeAPI(t *testing.T, replies map[string]string) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{got: map[string]map[string]any{}, auth: map[string]string{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.hosts = append(f.hosts, r.Host)
 		reply, ok := replies[r.URL.Path]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -39,15 +42,102 @@ func newFakeAPI(t *testing.T, replies map[string]string) *fakeAPI {
 		_, _ = w.Write([]byte(reply))
 	}))
 	t.Cleanup(f.srv.Close)
+	trustTestServer(t, f.srv)
 	return f
 }
 
-func secretResolver(ref string) (string, error) { return "SECRET", nil }
+// trustTestServer lets this package's HTTP client accept srv's
+// certificate, and changes nothing else of the client (its timeout and its
+// redirect rule stay). Only tests can: a released binary has no way to
+// change the client, and its Mastodon addresses must be https.
+func trustTestServer(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	old := httpClient
+	c := *old
+	c.Transport = srv.Client().Transport
+	httpClient = &c
+	t.Cleanup(func() { httpClient = old })
+}
+
+func secretResolver(ref, kind, host string) (string, error) { return "SECRET", nil }
+
+// Every network asks the resolver for its token with the host the token is
+// then sent to, so the vault can refuse a secret set for another host.
+func TestTheResolverIsAskedForTheHostTheTokenGoesTo(t *testing.T) {
+	f := newFakeAPI(t, map[string]string{
+		"/botSECRET/getMe":                       `{"ok":true,"result":{"username":"bot"}}`,
+		"/botSECRET/sendMessage":                 `{"ok":true,"result":{}}`,
+		"/api/v1/accounts/verify_credentials":    `{"acct":"me"}`,
+		"/api/v1/statuses":                       `{"url":""}`,
+		"/xrpc/com.atproto.server.createSession": `{"accessJwt":"JWT","did":"did:plc:me","handle":"me.bsky.social"}`,
+		"/xrpc/com.atproto.repo.createRecord":    `{"uri":"at://did:plc:me/app.bsky.feed.post/1"}`,
+	})
+	oldTG, oldBsky := telegramBase, bskyService
+	telegramBase, bskyService = f.srv.URL, f.srv.URL
+	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
+	host := strings.TrimPrefix(f.srv.URL, "https://")
+
+	for _, d := range []*store.Dest{
+		{Name: "t", Kind: store.DestTelegram, Target: "42", SecretRef: "secret:t"},
+		{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"},
+		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+	} {
+		var asked []string
+		resolve := func(ref, kind, h string) (string, error) {
+			asked = append(asked, ref+" "+kind+" "+h)
+			return "SECRET", nil
+		}
+		f.hosts = nil
+		if _, err := Test(t.Context(), d, resolve); err != nil {
+			t.Fatalf("%s test: %v", d.Kind, err)
+		}
+		if _, err := Publish(t.Context(), d, Content{Body: "x"}, resolve); err != nil {
+			t.Fatalf("%s publish: %v", d.Kind, err)
+		}
+		want := d.SecretRef + " " + d.Kind + " " + host
+		if len(asked) != 2 || asked[0] != want || asked[1] != want {
+			t.Errorf("%s: resolver asked %q, want %q twice", d.Kind, asked, want)
+		}
+		for _, h := range f.hosts {
+			if h != host {
+				t.Errorf("%s: a request went to %s, not %s", d.Kind, h, host)
+			}
+		}
+	}
+}
+
+func TestSecretHost(t *testing.T) {
+	cases := []struct {
+		d    store.Dest
+		want string
+	}{
+		{store.Dest{Kind: store.DestTelegram}, "api.telegram.org"},
+		{store.Dest{Kind: store.DestBluesky, Target: "me.example"}, "bsky.social"},
+		{store.Dest{Kind: store.DestMastodon, Target: "https://Mastodon.Social/"}, "mastodon.social"},
+		{store.Dest{Kind: store.DestMastodon, Target: "https://mastodon.social:443/@me"}, "mastodon.social"},
+		{store.Dest{Kind: store.DestMastodon, Target: "https://m.example:8443"}, "m.example:8443"},
+	}
+	for _, c := range cases {
+		if got, err := SecretHost(&c.d); err != nil || got != c.want {
+			t.Errorf("%s %q: got %q %v, want %q", c.d.Kind, c.d.Target, got, err, c.want)
+		}
+	}
+	for _, d := range []store.Dest{
+		{Kind: store.DestMastodon, Target: "http://127.0.0.1:8080"},
+		{Kind: store.DestMastodon, Target: "http://localhost:8080"},
+		{Kind: store.DestMastodon, Target: "mastodon.social"},
+		{Kind: store.DestFile, Target: "/tmp"},
+	} {
+		if got, err := SecretHost(&d); err == nil {
+			t.Errorf("%s %q: want an error, got %q", d.Kind, d.Target, got)
+		}
+	}
+}
 
 func TestMastodonPublish(t *testing.T) {
 	replies := map[string]string{}
 	f := newFakeAPI(t, replies)
-	link := "https://" + strings.TrimPrefix(f.srv.URL, "http://") + "/@me/1"
+	link := f.srv.URL + "/@me/1"
 	replies["/api/v1/statuses"] = `{"url":"` + link + `"}`
 	d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
 	r, err := Publish(t.Context(), d, Content{Title: "Hi", Body: "world"}, secretResolver)
@@ -79,7 +169,7 @@ func TestMastodonTestAndError(t *testing.T) {
 }
 
 func TestMastodonNeedsHTTPS(t *testing.T) {
-	for _, target := range []string{"http://mastodon.social", "mastodon.social", ""} {
+	for _, target := range []string{"http://mastodon.social", "http://127.0.0.1:8080", "http://localhost:8080", "mastodon.social", ""} {
 		if _, err := MastodonBase(target); err == nil {
 			t.Fatalf("%q should be refused", target)
 		}
@@ -145,5 +235,40 @@ func TestLengthLimits(t *testing.T) {
 	if _, err := Publish(t.Context(), &store.Dest{Kind: store.DestBluesky, Target: "x", SecretRef: "secret:b"},
 		Content{Body: long}, secretResolver); err == nil || !strings.Contains(err.Error(), "allows 300") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// No call follows a redirect: the token, the password or the session
+// would go with it to wherever the answer points.
+func TestNoRedirectIsFollowed(t *testing.T) {
+	var followed []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			followed = append(followed, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"username":"bot"},"acct":"me","accessJwt":"JWT","did":"d","handle":"h"}`))
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+	trustTestServer(t, srv)
+	oldTG, oldBsky := telegramBase, bskyService
+	telegramBase, bskyService = srv.URL, srv.URL
+	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
+	for _, d := range []*store.Dest{
+		{Name: "t", Kind: store.DestTelegram, Target: "42", SecretRef: "secret:t"},
+		{Name: "m", Kind: store.DestMastodon, Target: srv.URL, SecretRef: "secret:m"},
+		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+	} {
+		_, err := Test(t.Context(), d, secretResolver)
+		if err == nil || !strings.Contains(err.Error(), "redirect") {
+			t.Errorf("%s: want a refused redirect, got %v", d.Kind, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("%s: the error holds the secret: %v", d.Kind, err)
+		}
+	}
+	if len(followed) > 0 {
+		t.Fatalf("a redirect was followed %d times", len(followed))
 	}
 }

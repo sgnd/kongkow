@@ -28,7 +28,7 @@ Comments, direct messages and more networks are in "Comes next".
 
 ## Works today
 
-As of v0.2.0.
+As of v0.3.0.
 
 | Area | What you can do |
 |---|---|
@@ -38,8 +38,8 @@ As of v0.2.0.
 | Proof | `post publish` prints the live link of each destination: a link for Mastodon, Bluesky and a public Telegram channel, the file path for a folder. A scheduled post keeps its link, and `post status` shows it. |
 | Schedule | Schedule a post for a time (`post schedule`), or give each destination daily slots and take the next free one (`post queue`). Cancel a job that has not run. |
 | Scheduler | `post status --run --every 1m` sends due posts on your own machine. [self-host.md](self-host.md) runs it under launchd or systemd. |
-| Health | `doctor` checks the store and the vault, tests the token of every destination with a scheduled post, and lists jobs that failed in the last 7 days. A failed job writes a `NOTICE` line. |
-| Vault | Tokens are stored with AES-256-GCM in `~/.kongkow` (`secret set`, typed at a prompt). A destination refers to its token by name. |
+| Health | `doctor` checks the store and the vault, names each secret tied to no host, tests the token of every destination with a scheduled post, and lists jobs that failed in the last 7 days. A failed job writes a `NOTICE` line. |
+| Vault | Tokens are stored with AES-256-GCM in `~/.kongkow` (`secret set`, typed at a prompt). A destination refers to its token by name. Each token is set for one host and sent to that host only. |
 | Record | `audit` lists what was published or changed, and by whom. |
 | Agents | `guide install` writes the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's kongkow refuses to use another data folder. |
 | Install | One file for macOS, Linux and Windows (amd64 and arm64), from `install.sh` (macOS, Linux) or the release page (Windows). |
@@ -51,7 +51,7 @@ paid plan.
 
 | Step | What it adds |
 |---|---|
-| v0.3.0: one command structure | The same grammar as komando: `kongkow channel PROVIDER VERB NAME` for the networks you connect, `kongkow NOUN VERB` for kongkow's own things (posts, schedules, credentials, groups, bookmarks). A `schema` command that lists every command, `status`, `import` and `export`. One clean cut with a migration of `~/.kongkow`; the skill, AGENTS.md and README change in the same release. Spec: [design/command-structure-v1.md](design/command-structure-v1.md). The `agent mcp` commands in that spec ship with the step "Agents over MCP" below. |
+| v0.4.0: one command structure | The same grammar as komando: `kongkow channel PROVIDER VERB NAME` for the networks you connect, `kongkow NOUN VERB` for kongkow's own things (posts, schedules, credentials, groups, bookmarks). A `schema` command that lists every command, `status`, `import` and `export`. One clean cut with a migration of `~/.kongkow`; the skill, AGENTS.md and README change in the same release. Spec: [design/command-structure-v1.md](design/command-structure-v1.md). The `agent mcp` commands in that spec ship with the step "Agents over MCP" below. |
 | Comments and direct messages | Read and answer the comments on your posts and your direct messages, on Mastodon and Bluesky first, then Telegram. Saved replies that kongkow sends by itself while your computer is on. A first comment under your own post right after it is published. |
 | Agents over MCP | A local MCP server over the same commands. Tokens never go to the agent, and a protected destination still needs a person. |
 | Posts that go out with the laptop closed, for free | Mastodon posts handed to the Mastodon server's own schedule. |
