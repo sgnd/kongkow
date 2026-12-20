@@ -59,6 +59,10 @@ kongkow
 Planned providers, not in v0.3.0: `threads`, `x`, `linkedin`. Each arrives
 as a new provider with the same eight verbs and its own typed flags.
 
+Also not in v0.3.0: `agent mcp start` and `agent mcp stop`. They keep their
+place in the tree and ship with the roadmap step "Agents over MCP"
+([plan.md](../plan.md)).
+
 Not in the CLI, by design: sync, the hosted scheduler, approval from a
 phone, teams, accounts and billing. They belong to the paid apps and cloud.
 
@@ -286,8 +290,8 @@ publish person only.
 |---|---|---|
 | `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|all` (default `all`), `--project` | Writes the skill for the agent. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
 | `agent skill uninstall` | the same flags | Removes what `install` wrote, and nothing else. |
-| `agent mcp start` | | Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
-| `agent mcp stop` | | Stops a running MCP server. |
+| `agent mcp start` | | Ships after v0.3.0, with the roadmap step "Agents over MCP" ([plan.md](../plan.md)). Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
+| `agent mcp stop` | | Ships with `agent mcp start`. Stops a running MCP server. |
 | `audit list` | `--limit N` (default 20, 0 is all), `--since TIME` | Newest entries: who, what command, on what, the result. |
 | `audit check` | | Checks the audit chain was not changed. Exit 1 with the first bad entry when it was. |
 | `audit export` | `--file PATH`, `--since TIME` | Saves the audit log as JSON lines. Person only. |
