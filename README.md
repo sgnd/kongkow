@@ -99,7 +99,8 @@ Run it under launchd or systemd on your own machine:
 [docs/self-host.md](docs/self-host.md).
 
 `post publish` prints the proof of each post: the live link (Mastodon,
-Bluesky, a public Telegram channel) or the file path. A scheduled post
+Bluesky, a public Telegram channel), the file path, or the message number
+for a private Telegram chat. A scheduled post
 keeps its proof, and `post status` shows it. A job
 that fails writes a `NOTICE` line to stderr, and `kongkow doctor` lists
 failures of the last 7 days and tests the token of every destination that

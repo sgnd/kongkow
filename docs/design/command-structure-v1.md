@@ -280,7 +280,7 @@ publish person only.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `status` | | Whether the scheduler runs and when its last round was, the next due items, failed items not yet looked at, and whether the MCP server runs. It only shows. |
+| `status` | | Whether the scheduler runs and when its last round was, the next due items, failed items not yet looked at. From the step "Agents over MCP" on, also whether the MCP server runs. It only shows. |
 | `export` | `--file PATH` (required) | Saves channels, credentials, posts, groups, bookmarks, scheduled items and settings to one file, sealed with a generated 256-bit key that is shown once. Person only. |
 | `import` | `--file PATH` (required) | Loads a file made by `export`; asks for its key hidden. Refuses when a name already exists, unless `--yes`. Person only. |
 
@@ -465,7 +465,7 @@ first time a v0.3.0 command that writes is run.
 
 | Test | Fails when |
 |---|---|
-| Tree | a command exists that this spec does not list, or the other way round (read from `schema`) |
+| Tree | a command exists that this spec does not list, or the other way round (read from `schema`). The two `agent mcp` commands are left out until the step "Agents over MCP" ships them |
 | Person-only table | a command path has no row in section 6, or an agent run of a "refused" row does anything but `NEEDS_PERSON` |
 | No old names | any help text, output field, error code or doc holds `dest`, `secret`, `collection`, `guide`, `--kind`, `--target`, `--secret-ref`, `--reveal` as a command, flag or field |
 | No value out | a credential value, set in a test, appears in any output, error, log, audit entry, export header or process argument |
@@ -486,5 +486,7 @@ first time a v0.3.0 command that writes is run.
 
 - `post create --file` for many posts at once, and recycling a post.
 - Providers `threads`, `x`, `linkedin`.
+- `agent mcp start` and `agent mcp stop`: they ship with the roadmap step
+  "Agents over MCP".
 - `credential store` (secrets kept in an outside manager).
 - Everything paid: sync, hosted scheduler, approval, teams.
