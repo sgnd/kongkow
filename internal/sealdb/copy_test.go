@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -48,7 +49,8 @@ func TestCopyToInsideAWriteStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	// Windows has no permission bits: Go shows every writable file as 0666
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("copy mode %v", fi.Mode())
 	}
 	c := openTest(t, cp)

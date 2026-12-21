@@ -153,8 +153,12 @@ func TestAServiceErrorIsSavedUnquoted(t *testing.T) {
 		if !strings.Contains(text, `"mastodon: bad sec`) {
 			t.Errorf("%v does not show the result quoted once: %q", args, text)
 		}
-		if strings.Contains(text, `\"`) || strings.Contains(text, `\\`) {
-			t.Errorf("%v shows the result quoted twice: %q", args, text)
+		// only the lines that show the result: on Windows a path on
+		// another line is quoted with its backslashes escaped
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, "mastodon: bad") && (strings.Contains(line, `\"`) || strings.Contains(line, `\\`)) {
+				t.Errorf("%v shows the result quoted twice: %q", args, text)
+			}
 		}
 	}
 }

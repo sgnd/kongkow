@@ -382,10 +382,10 @@ func placeKept(tmp string) (kept string, placed bool, err error) {
 		old, err := os.ReadFile(path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			if err := os.Rename(tmp, path); err != nil {
+			if err := placeFile(tmp, path); err != nil {
 				return "", false, err
 			}
-			return path, true, syncDir(filepath.Dir(path))
+			return path, true, nil
 		case err != nil:
 			return "", false, err
 		case bytes.Equal(old, b):
@@ -437,15 +437,6 @@ func readBack(tx *sealdb.Tx, kept string, master []byte, plan map[string]binding
 		}
 	}
 	return nil
-}
-
-func syncDir(dir string) error {
-	f, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return f.Sync()
 }
 
 func openFile(path string, master []byte) (*sealdb.DB, error) {
