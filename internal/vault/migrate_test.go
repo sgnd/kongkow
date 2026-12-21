@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -225,7 +226,8 @@ func TestOldSecretsAreBoundOnlyWhenTheValueProvesItsKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	// Windows has no permission bits: Go shows every writable file as 0666
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("kept store mode %v", fi.Mode())
 	}
 	sameAsFixture(t, kept)
