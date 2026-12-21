@@ -269,8 +269,6 @@ func ApprovalFlag(e *Error) string {
 		return ""
 	}
 	switch e.Code {
-	case "POLICY_BLOCKED":
-		return "--allow-dangerous"
 	case "PROTECTED_CHANNEL", "SAFETY_SETTING", "CONFIRM_REQUIRED":
 		return "--yes"
 	}
