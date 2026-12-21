@@ -367,4 +367,4 @@ case ":$PATH:" in
     echo "Add $dir to PATH, then run: kongkow version"
     ;;
 esac
-echo "Next: kongkow guide"
+echo "Next: kongkow agent skill install"
