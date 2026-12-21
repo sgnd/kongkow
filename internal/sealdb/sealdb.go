@@ -4,13 +4,12 @@
 // Readable columns are only a random ID, the type, the version, the change
 // time and the deletion marker. Everything else, names included, is sealed.
 //
-// Several processes (the CLI, its background processes, the desktop app)
-// share the file through SQLite's own locking: a write takes the write
+// Several processes (the CLI and its scheduler) share the file through SQLite's own locking: a write takes the write
 // lock at its start (BEGIN IMMEDIATE) and waits up to BusyTimeout when
 // another writer holds it. The rollback journal keeps the store one file,
 // and every commit is flushed fully to disk (F_FULLFSYNC on macOS).
-// Freed space is zeroed (secure_delete), so a deleted record or one sealed
-// under an old key leaves no copy in the file.
+// Freed space is zeroed (secure_delete), so a deleted or replaced record
+// leaves no copy in the file.
 //
 // The deletion marker and the change time are also inside the seal, so
 // editing those columns makes the row fail to open. Audit entries are bound
@@ -18,14 +17,15 @@
 //
 // A row replaced with an older sealed copy of itself, a whole row removed,
 // or the last audit entries cut off are caught by the index kept in the
-// generation record (index.go, audit.go). An old copy of the whole store
-// is caught by the generation number also kept in the OS keychain
-// (section 16).
+// generation record (index.go, audit.go). An old copy of the whole store,
+// put back by a program that runs as the same user, is not caught: nothing
+// outside the file remembers its generation.
 //
-// Every step first checks that its key still opens the store: another
-// process may have changed the key (Rekey) since this one opened it, and a
-// write sealed with the old key would make the store unreadable. Such a
-// step stops with ErrKeyChanged; the caller opens the store again.
+// Every step first checks that its key still opens the store: the file may
+// have been replaced with one sealed under another key since this handle
+// opened it, and a write sealed with the old key would make the store
+// unreadable. Such a step stops with ErrKeyChanged; the caller opens the
+// store again.
 //
 // A View or Update called from inside another step, on the same goroutine,
 // joins that step: a write runs in a savepoint of it, so it is kept or
@@ -128,9 +128,6 @@ type DB struct {
 	depth  int // savepoints inside it
 	opened bool
 
-	// OnGeneration, when set, is told the new generation after each write
-	// step that changed a record (the store keeps it in the keychain).
-	OnGeneration func(uint64)
 	// NoWrites, when set, is the error every write step fails with: the
 	// store could not be checked, so it is read but never changed.
 	NoWrites error
@@ -175,9 +172,8 @@ func Open(ctx context.Context, path string, key *sealrow.Key) (*DB, error) {
 		"synchronous(FULL)",
 		"fullfsync(ON)",
 		"foreign_keys(ON)",
-		// a deleted record, or one sealed again under a new key, is
-		// overwritten with zeros, not left in free space where the old
-		// key (a leaked key file, the reason for a new one) opens it
+		// a deleted or replaced record is overwritten with zeros, not
+		// left in free space where a copy of the key opens it
 		"secure_delete(ON)",
 	} {
 		q.Add("_pragma", p)
@@ -360,9 +356,8 @@ func (d *DB) run(ctx context.Context, write bool, fn func(*Tx) error) (err error
 	if err := fn(tx); err != nil {
 		return err
 	}
-	var gen uint64
 	if tx.changed {
-		if gen, err = tx.bumpGeneration(); err != nil {
+		if _, err := tx.bumpGeneration(); err != nil {
 			return err
 		}
 	}
@@ -370,9 +365,6 @@ func (d *DB) run(ctx context.Context, write bool, fn func(*Tx) error) (err error
 		return err
 	}
 	done = true
-	if gen > 0 && d.OnGeneration != nil {
-		d.OnGeneration(gen)
-	}
 	return nil
 }
 

@@ -3,8 +3,9 @@ package sealdb
 import "context"
 
 // generationID is the record that counts the store's changes. Sealed like
-// any record, so it cannot be set back without the key; a whole old copy
-// of the file carries its old number, which the keychain catches.
+// any record, so it cannot be set back without the key. A whole old copy
+// of the file carries its old number, and nothing outside the file holds
+// the newer one, so such a copy is not caught.
 const generationID, generationType = "generation", "generation"
 
 func (t *Tx) generation() (uint64, error) {
