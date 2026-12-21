@@ -142,3 +142,27 @@ func TestWrapKeepsACommandWhole(t *testing.T) {
 		}
 	}
 }
+
+// A cut value and the note after it, "(N characters)", stay on one row
+// where the two fit on one, from 60 columns: a row never ends with the
+// value and starts the next with its note. Narrower, each keeps a row.
+func TestWrapKeepsACutValueWithItsNote(t *testing.T) {
+	long := strings.Repeat("a long value ", 10)
+	for _, pre := range []string{"", "x", "word ", "two words here "} {
+		text := fit(string(Sayf(pre+"failed: %s, and more words after it to wrap.", long)))
+		for width := 40; width < 60; width++ {
+			for _, row := range strings.Split(labelled("NOTICE: ", text, width), "\n") {
+				if cols(row) > width {
+					t.Fatalf("width %d: a row is wider than the terminal: %q", width, row)
+				}
+			}
+		}
+		for width := 60; width <= 120; width++ {
+			for _, row := range strings.Split(labelled("NOTICE: ", text, width), "\n") {
+				if strings.HasSuffix(row, `"`) || strings.HasPrefix(strings.TrimLeft(row, " "), "(") {
+					t.Fatalf("width %d: the note is on another row than its value: %q", width, labelled("NOTICE: ", text, width))
+				}
+			}
+		}
+	}
+}

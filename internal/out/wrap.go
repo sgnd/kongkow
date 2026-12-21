@@ -178,7 +178,7 @@ func Wrap(text string, labelWidth, width int) string {
 	nextRoom := max(width-cols(next), 8)
 	var lines []string
 	line, room := "", max(width-labelWidth-cols(indent), 8)
-	for i, w := range wrapWords(rest) {
+	for i, w := range fitNotes(wrapWords(rest), nextRoom) {
 		switch {
 		case i == 0 && labelWidth+len(indent) > 0 && cols(w.word) > room && cols(w.word) <= nextRoom:
 			lines = append(lines, "")
@@ -210,10 +210,12 @@ func Wrap(text string, labelWidth, width int) string {
 type spacedWord struct{ space, word string }
 
 // wrapWords splits text at runs of spaces that stand outside double
-// quotes, outside a command between backticks, and outside the mark fit
-// writes after a cut value, "(120 characters)". Inside quotes a backslash
-// escapes the character after it, as in the text Quote writes. A backtick
-// outside quotes is kongkow's own: Quote escapes every one in a value.
+// quotes, outside a command between backticks, and outside the note cut
+// writes after a cut value, " (120 characters)", the space before it
+// included, so the note stays on the row of its value. Inside quotes a
+// backslash escapes the character after it, as in the text Quote writes. A
+// backtick outside quotes is kongkow's own: Quote escapes every one in a
+// value.
 func wrapWords(text string) []spacedWord {
 	var words []spacedWord
 	var space, word strings.Builder
@@ -230,7 +232,8 @@ func wrapWords(text string) []spacedWord {
 			inCmd = !inCmd
 		case inMark && r == ')':
 			inMark = false
-		case !quoted && r == '(' && word.Len() == 0 && strings.HasSuffix(text[:i], `" `) && i+1 < len(text) && '0' <= text[i+1] && text[i+1] <= '9':
+		case !quoted && !inMark && !inCmd && r == ' ' && strings.HasSuffix(word.String(), `"`) && cutNote(text[i+1:]):
+			// the space between a cut value and its note stays in the word
 			inMark = true
 		case !quoted && !inMark && !inCmd && r == ' ':
 			if word.Len() > 0 {
@@ -247,6 +250,29 @@ func wrapWords(text string) []spacedWord {
 		words = append(words, spacedWord{space.String(), word.String()})
 	}
 	return words
+}
+
+// fitNotes splits again a cut value from its note where the two do not fit
+// on one row together, so each still fits on a row of its own.
+func fitNotes(words []spacedWord, room int) []spacedWord {
+	var res []spacedWord
+	for _, w := range words {
+		i := strings.LastIndex(w.word, `" (`)
+		if cols(w.word) <= room || i < 0 || !cutNote(w.word[i+2:]) {
+			res = append(res, w)
+			continue
+		}
+		res = append(res, spacedWord{w.space, w.word[:i+1]}, spacedWord{" ", w.word[i+2:]})
+	}
+	return res
+}
+
+// cutNote reports whether s starts with the note cut writes after a value,
+// "(120 characters)".
+func cutNote(s string) bool {
+	n, ok := strings.CutPrefix(s, "(")
+	i := strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' })
+	return ok && i > 0 && strings.HasPrefix(n[i:], " characters)")
 }
 
 // labelled is label and text as one line of kongkow's, wrapped at width:

@@ -1,5 +1,5 @@
-// Command kongkow manages local content drafts and publish destinations,
-// for people and AI agents.
+// Command kongkow keeps posts and the channels they go to on this
+// computer, for people and AI agents.
 package main
 
 import (

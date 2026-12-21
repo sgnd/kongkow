@@ -27,7 +27,7 @@ func TestMastodonUploadsImages(t *testing.T) {
 		"/api/v1/statuses": `{"url":"https://m.example/@me/2"}`,
 	})
 	img := writeFile(t, "a.png", pngHeader)
-	d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
+	d := &store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}
 	if _, err := Publish(t.Context(), d, Content{Body: "pic", Media: []string{img, img}}, secretResolver); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestBlueskyEmbedsImages(t *testing.T) {
 	t.Cleanup(func() { bskyService = old })
 
 	img := writeFile(t, "a.png", pngHeader)
-	d := &store.Dest{Name: "b", Kind: store.DestBluesky, Target: "me", SecretRef: "secret:b"}
+	d := &store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}
 	if _, err := Publish(t.Context(), d, Content{Body: "pic", Media: []string{img}, Alt: []string{"A red logo"}}, secretResolver); err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +80,10 @@ func TestCheckMedia(t *testing.T) {
 	img := writeFile(t, "a.png", pngHeader)
 	txt := writeFile(t, "a.txt", []byte("hello"))
 	big := writeFile(t, "big.png", append(pngHeader, make([]byte, blueskyImageSize)...))
-	bs := &store.Dest{Kind: store.DestBluesky}
-	m := &store.Dest{Kind: store.DestMastodon}
+	bs := &store.Channel{Provider: store.Bluesky}
+	m := &store.Channel{Provider: store.Mastodon}
 	cases := []struct {
-		d     *store.Dest
+		d     *store.Channel
 		media []string
 		want  string
 	}{
@@ -94,7 +94,7 @@ func TestCheckMedia(t *testing.T) {
 	for _, c := range cases {
 		err := CheckMedia(c.d, Content{Media: c.media})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s %v: want %q, got %v", c.d.Kind, c.media, c.want, err)
+			t.Errorf("%s %v: want %q, got %v", c.d.Provider, c.media, c.want, err)
 		}
 	}
 	long := strings.Repeat("a", maxAlt+1)
@@ -112,10 +112,10 @@ func TestCheckMedia(t *testing.T) {
 		t.Fatalf("mastodon takes 1 MB: %v", err)
 	}
 	// Telegram and file destinations keep listing the paths as text.
-	if err := CheckMedia(&store.Dest{Kind: store.DestTelegram}, Content{Media: []string{txt}}); err != nil {
+	if err := CheckMedia(&store.Channel{Provider: store.Telegram}, Content{Media: []string{txt}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := postText(&store.Dest{Kind: store.DestTelegram}, Content{Body: "x", Media: []string{txt}}); !strings.Contains(got, txt) {
+	if got := postText(&store.Channel{Provider: store.Telegram}, Content{Body: "x", Media: []string{txt}}); !strings.Contains(got, txt) {
 		t.Fatalf("telegram text %q", got)
 	}
 }

@@ -80,15 +80,15 @@ func fillText(v any, s string) {
 
 // plantedStore is a store, as an older kongkow or any caller of the store
 // could leave it, in which every text field of every record holds mark.
-// "f" is a file destination whose folder cannot be made, "w" one whose
-// folder can; the post "p" and the job "job_run" are due for "f".
+// "f" is a file channel whose folder cannot be made, "w" one whose folder
+// can; the post "p" and the item "job_run" are due for "f".
 func plantedStore(t *testing.T) (failTarget, okTarget string) {
 	t.Helper()
 	return plantedStoreWith(t, mark)
 }
 
 // plantedStoreWith is plantedStore with m in place of mark. HOME is a
-// folder named m in a temporary folder, for guide install.
+// folder named m in a temporary folder, for agent skill install.
 func plantedStoreWith(t *testing.T, mark string) (failTarget, okTarget string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -110,48 +110,52 @@ func plantedStoreWith(t *testing.T, mark string) (failTarget, okTarget string) {
 	okTarget = filepath.Join(dir, "ok-"+mark)
 	now := time.Now().UTC()
 	at := now.Add(-time.Hour)
-	if err := vault.Set(mark, "MADE-UP-VALUE", store.DestTelegram, "api.telegram.org"); err != nil {
+	if err := vault.Set(mark, "MADE-UP-VALUE", vault.Token, "", store.Telegram, "api.telegram.org"); err != nil {
 		t.Fatal(err)
 	}
 	err := store.Update(func(s *store.State) error {
 		p := &store.Post{}
 		fillText(p, mark)
-		p.Name, p.Collection, p.CreatedAt, p.UpdatedAt = "p", "", now, now
+		p.Name, p.CreatedAt, p.UpdatedAt = "p", now, now
 		s.Posts[p.Name] = p
 		pm := &store.Post{}
 		fillText(pm, mark)
 		pm.CreatedAt, pm.UpdatedAt = now, now
 		s.Posts[pm.Name] = pm
 		for name, target := range map[string]string{"f": failTarget, "w": okTarget} {
-			d := &store.Dest{}
+			d := &store.Channel{}
 			fillText(d, mark)
-			d.Name, d.Kind, d.Target, d.SecretRef, d.Slots, d.Options = name, store.DestFile, target, "", nil, nil
+			d.Name, d.Provider, d.Dir, d.Credential, d.Slots = name, store.File, target, "", nil
 			d.CreatedAt, d.UpdatedAt = now, now
-			s.Dests[name] = d
+			s.Channels[name] = d
 		}
-		dm := &store.Dest{}
+		dm := &store.Channel{}
 		fillText(dm, mark)
-		dm.Protected, dm.CreatedAt, dm.UpdatedAt = true, now, now
-		s.Dests[dm.Name] = dm
-		c := &store.Collection{}
+		dm.Provider, dm.Protected, dm.CreatedAt, dm.UpdatedAt = store.File, true, now, now
+		s.Channels[dm.Name] = dm
+		dx := &store.Channel{}
+		fillText(dx, mark)
+		dx.Name, dx.CreatedAt, dx.UpdatedAt = "x", now, now // a provider kongkow does not know
+		s.Channels[dx.Name] = dx
+		c := &store.Group{}
 		fillText(c, mark)
 		c.CreatedAt, c.UpdatedAt = now, now
-		s.Collections[c.Name] = c
+		s.Groups[c.Name] = c
 		b := &store.Bookmark{}
 		fillText(b, mark)
 		b.CreatedAt, b.UpdatedAt = now, now
 		s.Bookmarks[b.Name] = b
-		for id, status := range map[string]string{"job_run": store.JobPending, "job_failed": store.JobFailed, "job_done": store.JobDone, "job_mark": store.JobPending} {
-			j := &store.Job{}
+		for id, status := range map[string]string{"job_run": store.Pending, "job_failed": store.Failed, "job_done": store.Done, "job_mark": store.Pending} {
+			j := &store.Item{}
 			fillText(j, mark)
 			j.ID, j.Status, j.At, j.CreatedAt, j.UpdatedAt = id, status, at, now, now
 			if id == "job_run" {
-				j.Post, j.Dest, j.Result, j.URL = "p", "f", "", ""
+				j.Post, j.Channel, j.Result, j.URL = "p", "f", "", ""
 			}
 			if id == "job_mark" {
 				j.At = now.Add(time.Hour)
 			}
-			s.Jobs[id] = j
+			s.Items[id] = j
 		}
 		return nil
 	})
@@ -169,36 +173,42 @@ func storedTextCommands(mark string) [][]string {
 		{"post", "list"},
 		{"post", "show", "p"},
 		{"post", "show", mark},
-		{"dest", "list"},
-		{"dest", "show", "f"},
-		{"dest", "show", mark},
-		{"collection", "list"},
-		{"collection", "show", mark},
+		{"channel", "file", "list"},
+		{"channel", "file", "show", "f"},
+		{"channel", "file", "show", mark},
+		{"channel", "telegram", "show", "x"},
+		{"group", "list"},
+		{"group", "show", mark},
 		{"bookmark", "list"},
 		{"bookmark", "show", mark},
-		{"secret", "list"},
-		{"secret", "show", mark},
-		{"secret", "show", mark + "x"},
-		{"secret", "rm", mark + "x"},
-		{"post", "status"},
+		{"credential", "list"},
+		{"credential", "token", "list"},
+		{"credential", "token", "show", mark},
+		{"credential", "token", "show", mark + "x"},
+		{"credential", "token", "remove", mark + "x"},
+		{"schedule", "list"},
+		{"schedule", "show", "job_failed"},
+		{"status"},
 		{"doctor", "--offline"},
 		{"doctor"},
-		{"dest", "test", "f"},
-		{"dest", "edit", mark, "--notes", "x"},
-		{"dest", "rm", mark + "x"},
+		{"test", "f"},
+		{"channel", "file", "test", "f"},
+		{"channel", "file", "edit", mark, "--notes", "x"},
+		{"channel", "file", "remove", mark + "x"},
 		{"post", "publish", "p", "--to", "f"},
 		{"post", "publish", "p", "--to", "w"},
 		{"post", "publish", "p", "--to", "f,w"},
 		{"post", "publish", "p", "--to", "f", "--dry-run"},
-		{"post", "status", "--run"},
-		{"post", "cancel", mark},
-		{"post", "queue", "p", "--to", "f"},
-		{"post", "schedule", "p", "--to", "w", "--at", "2030-01-02T03:04:05Z"},
-		{"dest", "test", "w"},
+		{"schedule", "start", "--once"},
+		{"schedule", "remove", mark},
+		{"post", "publish", "p", "--to", "f", "--next-slot"},
+		{"post", "publish", "p", "--to", "w", "--at", "2030-01-02T03:04:05Z"},
+		{"channel", "file", "test", "w"},
 		{"post", "edit", "p", "--title", "new title"},
-		{"guide", "install"},
+		{"agent", "skill", "install"},
+		{"config", "show"},
 		{"version"},
-		{"audit", "--limit", "0"},
+		{"audit", "list", "--limit", "0"},
 	}
 }
 
@@ -241,10 +251,10 @@ func TestStoredTextNeverForgesALine(t *testing.T) {
 			field string
 			want  string
 		}{
-			{[]string{"dest", "show", "f"}, "notes", mark},
+			{[]string{"channel", "file", "show", "f"}, "notes", mark},
 			{[]string{"post", "show", "p"}, "body", mark},
 			{[]string{"bookmark", "show", mark}, "url", mark},
-			{[]string{"post", "publish", "p", "--to", "w"}, "target", okTarget},
+			{[]string{"channel", "file", "show", "w"}, "dir", okTarget},
 		} {
 			env := runJSON(t, 0, c.args...)
 			data, _ := env["data"].(map[string]any)
@@ -255,8 +265,8 @@ func TestStoredTextNeverForgesALine(t *testing.T) {
 	})
 }
 
-// The reader's case: a file destination whose target holds a line break and
-// a line shaped like kongkow's hint. No output it reaches shows that line on
+// The reader's case: a file channel whose folder holds a line break and a
+// line shaped like kongkow's hint. No output it reaches shows that line on
 // its own.
 func TestATargetWithAHintShapedLineForgesNoHint(t *testing.T) {
 	for _, c := range []struct {
@@ -264,11 +274,11 @@ func TestATargetWithAHintShapedLineForgesNoHint(t *testing.T) {
 		args [][]string
 	}{
 		{"publish error", [][]string{{"post", "publish", "p", "--to", "f"}}},
-		{"doctor token check", [][]string{{"doctor"}}},
-		{"doctor failed jobs", [][]string{{"post", "status", "--run"}, {"doctor", "--offline"}}},
-		{"notice and post status", [][]string{{"post", "status", "--run"}, {"post", "status"}}},
-		{"dest list", [][]string{{"dest", "list"}}},
-		{"published path and target", [][]string{{"post", "publish", "p", "--to", "w"}}},
+		{"doctor credential check", [][]string{{"doctor"}}},
+		{"doctor failed items", [][]string{{"schedule", "start", "--once"}, {"doctor", "--offline"}}},
+		{"notice and schedule list", [][]string{{"schedule", "start", "--once"}, {"schedule", "list"}}},
+		{"channel list", [][]string{{"channel", "file", "list"}}},
+		{"published path", [][]string{{"post", "publish", "p", "--to", "w"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			plantedStore(t)
@@ -283,36 +293,41 @@ func TestATargetWithAHintShapedLineForgesNoHint(t *testing.T) {
 	}
 }
 
-// A new target, title, path, tag, URL or note that holds a control
+// A new chat, server, folder, title, path, tag, URL or note that holds a control
 // character or a line break is refused; a post's body is text and keeps its
 // line breaks and tabs.
 func TestNewTextArgumentsRefuseControlCharacters(t *testing.T) {
 	freshCLI(t)
+	setCred(t, "tg", "MADE-UP", "telegram")
+	old := readValue
+	readValue = func() (string, error) { return "MADE-UP", nil }
+	t.Cleanup(func() { readValue = old })
 	dir := t.TempDir()
-	runJSON(t, 0, "dest", "add", "ok", "--kind", "file", "--target", dir)
-	runJSON(t, 0, "post", "draft", "ok", "--body", "hi")
+	runJSON(t, 0, "channel", "file", "add", "ok", "--dir", dir)
+	runJSON(t, 0, "post", "create", "ok", "--body", "hi")
 	for _, v := range []string{"x\ny", "x\rHint", "x\x1b[8my", "x\ty", "x\u202ey", "x\u2066y", "x\u0085y", "x\u2028y"} {
 		for _, args := range [][]string{
-			{"dest", "add", "d1", "--kind", "file", "--target", dir + "/" + v},
-			{"dest", "add", "d1", "--kind", "file", "--target", dir, "--notes", v},
-			{"dest", "add", "d1", "--kind", "telegram", "--target", v, "--secret-ref", "secret:tg"},
-			{"dest", "edit", "ok", "--target", dir + "/" + v},
-			{"dest", "edit", "ok", "--notes", v},
-			{"post", "draft", "p1", "--title", v},
-			{"post", "draft", "p1", "--media", v},
-			{"post", "draft", "p1", "--media", "a.png", "--alt", v},
-			{"post", "draft", "p1", "--tags", v},
+			{"channel", "file", "add", "d1", "--dir", dir + "/" + v},
+			{"channel", "file", "add", "d1", "--dir", dir, "--notes", v},
+			{"channel", "telegram", "add", "d1", "--chat", v, "--credential", "tg"},
+			{"channel", "file", "edit", "ok", "--dir", dir + "/" + v, "--yes"},
+			{"channel", "file", "edit", "ok", "--notes", v},
+			{"post", "create", "p1", "--title", v},
+			{"post", "create", "p1", "--media", v},
+			{"post", "create", "p1", "--media", "a.png", "--alt", v},
+			{"post", "create", "p1", "--tags", v},
 			{"post", "edit", "ok", "--title", v},
 			{"post", "edit", "ok", "--media", v},
 			{"post", "edit", "ok", "--tags", v},
-			{"collection", "add", "c1", "--title", v},
-			{"collection", "add", "c1", "--notes", v},
-			{"collection", "add", "c1", "--tags", v},
+			{"group", "create", "c1", "--title", v},
+			{"group", "create", "c1", "--notes", v},
+			{"group", "create", "c1", "--tags", v},
 			{"bookmark", "add", "b1", "--url", "https://example.com/" + v},
 			{"bookmark", "add", "b1", "--url", "https://example.com", "--title", v},
 			{"bookmark", "add", "b1", "--url", "https://example.com", "--notes", v},
 			{"bookmark", "add", "b1", "--url", "https://example.com", "--tags", v},
-			{"secret", "set", "s1", "--kind", "mastodon", "--target", "https://example.com/" + v, "--value", "MADE-UP"},
+			{"credential", "token", "add", "s1", "--provider", "mastodon", "--server", "https://example.com/" + v},
+			{"credential", "password", "add", "s1", "--user", v},
 		} {
 			runJSON(t, out.ExitUsage, args...)
 		}
@@ -323,15 +338,15 @@ func TestNewTextArgumentsRefuseControlCharacters(t *testing.T) {
 	}
 	// A body keeps its line breaks and tabs; other control characters are
 	// refused there too.
-	runJSON(t, 0, "post", "draft", "p2", "--body", "line one\nline two\twith a tab\r\n")
-	runJSON(t, out.ExitUsage, "post", "draft", "p3", "--body", "x\x1b[8my")
+	runJSON(t, 0, "post", "create", "p2", "--body", "line one\nline two\twith a tab\r\n")
+	runJSON(t, out.ExitUsage, "post", "create", "p3", "--body", "x\x1b[8my")
 	bodyFile := filepath.Join(t.TempDir(), "body.txt")
 	if err := os.WriteFile(bodyFile, []byte("x\x1b]8;;https://example.com\x07y"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runJSON(t, out.ExitUsage, "post", "draft", "p3", "--body-file", bodyFile)
+	runJSON(t, out.ExitUsage, "post", "create", "p3", "--body-file", bodyFile)
 	// ordinary text passes, emoji joined by a zero-width joiner included
-	runJSON(t, 0, "post", "draft", "p4", "--title", "Save $5! 👨\u200d👩\u200d👧 `code`", "--tags", "a,b")
+	runJSON(t, 0, "post", "create", "p4", "--title", "Save $5! 👨\u200d👩\u200d👧 `code`", "--tags", "a,b")
 	runJSON(t, 0, "bookmark", "add", "b2", "--url", "https://example.com/a?b=c", "--title", "Ex")
 }
 
@@ -360,9 +375,9 @@ const oldForged = "\nHint: FORGED run `kongkow forged`\x1b[8m"
 func TestAnOldStoreWithControlCharactersStaysUsable(t *testing.T) {
 	oldTextStore(t)
 	for _, args := range [][]string{
-		{"list"}, {"dest", "list"}, {"dest", "show", "f"}, {"post", "list"}, {"post", "show", "p"},
-		{"collection", "list"}, {"collection", "show", "c"}, {"bookmark", "list"}, {"bookmark", "show", "b"},
-		{"post", "status"}, {"doctor", "--offline"},
+		{"list"}, {"channel", "file", "list"}, {"channel", "file", "show", "f"}, {"post", "list"}, {"post", "show", "p"},
+		{"group", "list"}, {"group", "show", "c"}, {"bookmark", "list"}, {"bookmark", "show", "b"},
+		{"schedule", "list"}, {"doctor", "--offline"},
 	} {
 		code, text := runAll(t, append(args, "-o", "text")...)
 		if code != 0 {
@@ -370,29 +385,29 @@ func TestAnOldStoreWithControlCharactersStaysUsable(t *testing.T) {
 		}
 		checkLines(t, strings.Join(args, " "), text)
 	}
-	runJSON(t, 0, "dest", "edit", "f", "--notes", "a clean note")
-	runJSON(t, 0, "dest", "edit", "f", "--target", "never-written"+oldForged)
+	runJSON(t, 0, "channel", "file", "edit", "f", "--notes", "a clean note")
+	runJSON(t, 0, "channel", "file", "edit", "f", "--dir", "never-written"+oldForged, "--yes")
 	runJSON(t, 0, "post", "edit", "p", "--title", "title"+oldForged, "--tags", "tag"+oldForged)
 	runJSON(t, 0, "post", "edit", "p", "--body", "a clean body")
-	runJSON(t, out.ExitUsage, "dest", "edit", "f", "--target", "other"+oldForged)
-	runJSON(t, 0, "dest", "edit", "f", "--target", t.TempDir())
-	env := runJSON(t, 0, "dest", "show", "f")
-	if d, _ := env["data"].(map[string]any); strings.Contains(d["target"].(string), "FORGED") {
-		t.Fatalf("the clean target was not saved: %v", d)
+	runJSON(t, out.ExitUsage, "channel", "file", "edit", "f", "--dir", "other"+oldForged, "--yes")
+	runJSON(t, 0, "channel", "file", "edit", "f", "--dir", t.TempDir(), "--yes")
+	env := runJSON(t, 0, "channel", "file", "show", "f")
+	if d, _ := env["data"].(map[string]any); strings.Contains(d["dir"].(string), "FORGED") {
+		t.Fatalf("the clean folder was not saved: %v", d)
 	}
-	runJSON(t, 0, "collection", "rm", "c")
-	runJSON(t, 0, "bookmark", "rm", "b")
-	runJSON(t, 0, "post", "rm", "p")
-	runJSON(t, 0, "dest", "rm", "f")
+	runJSON(t, 0, "group", "remove", "c")
+	runJSON(t, 0, "bookmark", "remove", "b")
+	runJSON(t, 0, "post", "remove", "p")
+	runJSON(t, 0, "channel", "file", "remove", "f")
 }
 
 // A vault that cannot be read does not count as holding the name: the
 // read error comes back, so an old name is never let through on it.
-func TestASecretNameCheckDoesNotTakeAReadErrorForFound(t *testing.T) {
+func TestACredentialNameCheckDoesNotTakeAReadErrorForFound(t *testing.T) {
 	oldStore(t)
 	t.Setenv("KONGKOW_VAULT_PASS", "")
 	vault.TakeUnlockEnv()
-	err := checkSecretName("Bad.Name")
+	err := checkCredentialName("Bad.Name")
 	if err == nil || !strings.Contains(err.Error(), vault.ErrLocked.Error()) {
 		t.Fatalf("want the locked vault's error, got %v", err)
 	}

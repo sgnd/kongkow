@@ -1,0 +1,663 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sgnd/kongkow/internal/dest"
+	"github.com/sgnd/kongkow/internal/out"
+	"github.com/sgnd/kongkow/internal/store"
+)
+
+func scheduleCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "schedule",
+		Short: "Look after scheduled items and run the scheduler",
+		Long: `A scheduled item is one post going to one channel at one time; ` + "`kongkow post publish`" + ` makes
+them. The scheduler runs on this computer and sends what is due.`,
+	}
+	c.AddCommand(scheduleListCmd(), scheduleShowCmd(), scheduleEditCmd(), scheduleRemoveCmd(), scheduleStartCmd(), scheduleStopCmd())
+	return c
+}
+
+// parseSlots turns "13:00, 9:00" into sorted, unique ["09:00","13:00"].
+func parseSlots(s string) ([]string, error) {
+	seen := map[string]bool{}
+	var slots []string
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		t, err := time.Parse("15:04", p)
+		if err != nil {
+			return nil, out.Usage("slot %s is not a time like 09:00", out.Quote(p))
+		}
+		v := t.Format("15:04")
+		if !seen[v] {
+			seen[v] = true
+			slots = append(slots, v)
+		}
+	}
+	sort.Strings(slots)
+	return slots, nil
+}
+
+// nextFreeSlot is the first slot of c after now that no pending or running
+// item of c already uses, inside the setting schedule.horizon-days.
+func nextFreeSlot(s *store.State, c *store.Channel, now time.Time) (time.Time, error) {
+	if len(c.Slots) == 0 {
+		return time.Time{}, out.Errf(out.ExitUsage, "NO_SLOTS",
+			"set times with `kongkow channel PROVIDER edit NAME --slots 09:00,13:00`, NAME being the channel's name",
+			"channel %s has no slots", store.ShowName(c.Name))
+	}
+	taken := map[time.Time]bool{}
+	for _, it := range s.Items {
+		if it.Channel == c.Name && (it.Status == store.Pending || it.Status == store.Running) {
+			taken[it.At.UTC()] = true
+		}
+	}
+	days := s.Settings.HorizonDays
+	local := now.Local()
+	for day := 0; day <= days; day++ {
+		date := local.AddDate(0, 0, day)
+		for _, slot := range c.Slots {
+			t, _ := time.Parse("15:04", slot)
+			at := time.Date(date.Year(), date.Month(), date.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+			if at.After(now) && !taken[at.UTC()] {
+				return at, nil
+			}
+		}
+	}
+	return time.Time{}, out.Errf(out.ExitConflict, "QUEUE_FULL",
+		"add slots, remove scheduled items, or look further ahead with `kongkow config set schedule.horizon-days N`",
+		"every slot of %s in the next %d days is taken", store.ShowName(c.Name), days)
+}
+
+func newItemID() (string, error) {
+	id, err := storeNewID()
+	if err != nil {
+		return "", err
+	}
+	if len(id) > 12 {
+		id = id[:12]
+	}
+	return "sch_" + id, nil
+}
+
+// addItems adds one pending item per channel, at the time at gives it.
+func addItems(s *store.State, post string, chs []*store.Channel, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
+	var rows []publishRow
+	now := time.Now().UTC()
+	for _, c := range chs {
+		when, err := at(c)
+		if err != nil {
+			return nil, err
+		}
+		id, err := newItemID()
+		if err != nil {
+			return nil, err
+		}
+		s.Items[id] = &store.Item{
+			ID: id, Post: post, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
+			CreatedAt: now, UpdatedAt: now,
+		}
+		status := "scheduled"
+		if g.dryRun {
+			status = "would_schedule"
+		}
+		rows = append(rows, publishRow{Channel: c.Name, Provider: c.Provider, Status: status, ID: id, At: when.UTC()})
+	}
+	return rows, nil
+}
+
+type itemListResult struct {
+	Items []*store.Item `json:"items"`
+}
+
+func (r itemListResult) Text(w *out.Lines) {
+	if len(r.Items) == 0 {
+		w.Fixed("No scheduled items. Make one with `kongkow post publish NAME --to CHANNEL --at TIME`.\n")
+		return
+	}
+	for _, it := range r.Items {
+		w.Linef("%s", itemLine(it))
+	}
+}
+
+// itemLine is one item for people: what it was, when, how it ended, and the
+// proof (the live link, the file, or the reason it failed).
+func itemLine(it *store.Item) out.Said {
+	line := out.Sayf("%s  %s → %s  %s  %s", it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), out.Time(it.At, "2006-01-02 15:04"), it.Status)
+	switch {
+	case it.URL != "":
+		line = out.Sayf("%s  %s", line, it.URL)
+	case it.Result != "" && it.Status != store.Pending:
+		line = out.Sayf("%s  %s", line, dest.Redact(it.Result))
+	}
+	return line
+}
+
+// shown is it as output gives it: the result with tokens taken out.
+func shown(it *store.Item) *store.Item {
+	c := *it
+	c.Result = dest.Redact(c.Result)
+	return &c
+}
+
+func scheduleListCmd() *cobra.Command {
+	var status, channel, post string
+	c := &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List scheduled items, soonest first",
+		Args:    cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			switch status {
+			case "", store.Pending, store.Running, store.Done, store.Failed, store.Cancelled:
+			default:
+				return out.Usage("--status is pending, running, done, failed or cancelled, not %s", out.Quote(status))
+			}
+			scrubSavedResults()
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			r := itemListResult{Items: []*store.Item{}}
+			for _, it := range st.SortedItems() {
+				if (status != "" && it.Status != status) || (channel != "" && it.Channel != channel) || (post != "" && it.Post != post) {
+					continue
+				}
+				r.Items = append(r.Items, shown(it))
+			}
+			out.P.Print("schedule list", r, nil)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&status, "status", "", "only items in this state: pending, running, done, failed or cancelled")
+	c.Flags().StringVar(&channel, "channel", "", "only the items of this channel")
+	c.Flags().StringVar(&post, "post", "", "only the items of this post")
+	return c
+}
+
+type itemView struct{ *store.Item }
+
+func (v itemView) Text(w *out.Lines) { w.Record(v.Item) }
+
+func scheduleShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show ID",
+		Short: "Show one scheduled item: post, channel, time, state, result and the live link",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			it := st.Items[args[0]]
+			if it == nil {
+				return itemNotFound(args[0])
+			}
+			out.P.Print("schedule show", itemView{shown(it)}, nil)
+			return nil
+		},
+	}
+}
+
+func scheduleEditCmd() *cobra.Command {
+	var at string
+	var nextSlot bool
+	c := &cobra.Command{
+		Use:   "edit ID",
+		Short: "Move a pending item to --at TIME or to its channel's --next-slot",
+		Long:  "Moves a pending item. An item of a protected channel needs a person's --yes, and an AI agent cannot move one.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if (at == "") == !nextSlot {
+				return out.Usage("give one of --at TIME and --next-slot")
+			}
+			var when time.Time
+			if at != "" {
+				var err error
+				if when, err = parseTime(at); err != nil {
+					return err
+				}
+				if !when.After(time.Now()) {
+					return out.Usage("--at %s is in the past", out.Quote(at))
+				}
+			}
+			id := args[0]
+			err := store.Update(func(s *store.State) error {
+				it := s.Items[id]
+				if it == nil {
+					return itemNotFound(id)
+				}
+				if it.Status != store.Pending {
+					return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
+						"only a pending item can be moved; publish the post again with `kongkow post publish NAME`",
+						"scheduled item %s is %s", it.ID, it.Status)
+				}
+				c := s.Channels[it.Channel]
+				if err := protectChannel(cmd, c, "moving a post to it"); err != nil {
+					return err
+				}
+				if nextSlot {
+					if c == nil {
+						return channelNotFound(it.Channel)
+					}
+					it.Status = store.Cancelled // its own slot is free for it
+					t, err := nextFreeSlot(s, c, time.Now())
+					it.Status = store.Pending
+					if err != nil {
+						return err
+					}
+					when = t
+				}
+				it.At, it.UpdatedAt = when.UTC(), time.Now().UTC()
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("schedule edit", true, map[string]any{"id": id, "at": when.UTC()})
+			out.P.Print("schedule edit", map[string]any{"id": id, "at": when.UTC(), "action": "moved"}, nil)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&at, "at", "", "the new time (RFC 3339 or 2006-01-02 15:04, local)")
+	c.Flags().BoolVar(&nextSlot, "next-slot", false, "the next free slot of the item's channel")
+	return depends(c)
+}
+
+// staleAfter is how long an item may stay running before it counts as
+// stuck. A publish takes seconds; this leaves room for a slow network.
+const staleAfter = 10 * time.Minute
+
+func isStale(it *store.Item) bool {
+	return it.Status == store.Running && time.Since(it.UpdatedAt) > staleAfter
+}
+
+func staleItems(st *store.State) []string {
+	var ids []string
+	for _, it := range st.SortedItems() {
+		if isStale(it) {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
+}
+
+func scheduleRemoveCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:     "remove ID",
+		Aliases: []string{"rm"},
+		Short:   "Cancel a pending or stuck item; a done item stays as history",
+		Long:    "Cancels a pending or stuck item. An item of a protected channel needs a person's --yes, and an AI agent cannot cancel one.",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := args[0]
+			err := store.Update(func(s *store.State) error {
+				it := s.Items[id]
+				if it == nil {
+					return itemNotFound(id)
+				}
+				if it.Status != store.Pending && !isStale(it) {
+					return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
+						"only a pending item, or one stuck running (see `kongkow doctor`), can be cancelled",
+						"scheduled item %s is %s", it.ID, it.Status)
+				}
+				if err := protectChannel(cmd, s.Channels[it.Channel], "cancelling a post to it"); err != nil {
+					return err
+				}
+				it.Status, it.UpdatedAt = store.Cancelled, time.Now().UTC()
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("schedule remove", true, map[string]any{"id": id})
+			out.P.Print("schedule remove", map[string]any{"id": id, "action": "cancelled"}, nil)
+			return nil
+		},
+	}
+	return depends(c)
+}
+
+// stopFile asks a running scheduler to finish its round and exit;
+// lastRoundFile holds the time of its last round.
+const (
+	stopFile      = ".scheduler.stop"
+	lastRoundFile = ".scheduler.last"
+)
+
+// minEvery keeps the scheduler from hammering the store; tests lower it.
+var minEvery = 10 * time.Second
+
+// stopPoll is how often a waiting scheduler looks for a stop request.
+var stopPoll = time.Second
+
+type roundResult struct {
+	Ran     []*store.Item `json:"ran"`
+	Pending int           `json:"pending"`
+}
+
+func (r roundResult) Text(w *out.Lines) {
+	if len(r.Ran) == 0 {
+		w.Linef("nothing was due; %s pending", countOf(r.Pending, "item"))
+		return
+	}
+	for _, it := range r.Ran {
+		w.Linef("%s", itemLine(it))
+	}
+}
+
+func scheduleStartCmd() *cobra.Command {
+	var every time.Duration
+	var once bool
+	c := &cobra.Command{
+		Use:   "start",
+		Short: "Run the scheduler in the foreground: send what is due, then wait",
+		Long: `Runs the scheduler: it sends what is due, waits --every, and goes on
+until ` + "`kongkow schedule stop`" + ` or Ctrl-C. --once runs one round and exits, for
+cron or launchd. One scheduler runs per data folder. Before each round it
+tests the credential of every channel with a due item; a bad one fails
+those items without sending. A failed item writes a NOTICE line and is
+never retried by itself.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !once && every < minEvery {
+				return out.Usage("--every must be at least %s", minEvery)
+			}
+			if !once && g.dryRun {
+				return out.Usage("--dry-run goes with --once")
+			}
+			scrubSavedResults()
+			if _, err := store.Load(); err != nil {
+				return err
+			}
+			if g.dryRun {
+				return dryRound()
+			}
+			unlock, ok, err := store.TryLock(store.SchedulerLock)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return out.Errf(out.ExitConflict, "SCHEDULER_RUNNING",
+					"one scheduler runs per data folder; `kongkow status` shows it, `kongkow schedule stop` stops it",
+					"a scheduler runs on this data folder already")
+			}
+			defer unlock()
+			_ = os.Remove(store.Path(stopFile))
+			if once {
+				return oneRound(cmd.Context(), true)
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return runScheduler(ctx, every)
+		},
+	}
+	c.Flags().DurationVar(&every, "every", time.Minute, "how long to wait between rounds")
+	c.Flags().BoolVar(&once, "once", false, "run one round and exit")
+	return c
+}
+
+// dryRound says what a round would send now, and sends nothing.
+func dryRound() error {
+	st, err := store.Load()
+	if err != nil {
+		return err
+	}
+	r := roundResult{Ran: []*store.Item{}}
+	now := time.Now()
+	for _, it := range st.SortedItems() {
+		if it.Status == store.Pending {
+			if !it.At.After(now) {
+				r.Ran = append(r.Ran, shown(it))
+			} else {
+				r.Pending++
+			}
+		}
+	}
+	out.P.Print("schedule start", r, nil)
+	return nil
+}
+
+// runScheduler runs rounds every interval until ctx ends or a stop is
+// asked for. It prints one envelope per round in which an item ran; a
+// failed item does not stop it, a broken store does.
+func runScheduler(ctx context.Context, every time.Duration) error {
+	last := time.Time{}
+	tick := time.NewTicker(stopPoll)
+	defer tick.Stop()
+	for {
+		if _, err := os.Stat(store.Path(stopFile)); err == nil {
+			_ = os.Remove(store.Path(stopFile))
+			return nil
+		}
+		if time.Since(last) >= every {
+			last = time.Now()
+			if err := oneRound(ctx, false); err != nil {
+				var ec exitCode
+				if !errors.As(err, &ec) {
+					return err
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// oneRound sends what is due. With always it prints its result even when
+// nothing ran; it exits 1 when an item failed.
+func oneRound(ctx context.Context, always bool) error {
+	ran, err := runDue(ctx)
+	_ = store.WriteFileAtomic(store.Path(lastRoundFile), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
+	if err != nil {
+		return err
+	}
+	st, err := store.Load()
+	if err != nil {
+		return err
+	}
+	r := roundResult{Ran: ran}
+	for _, it := range st.Items {
+		if it.Status == store.Pending {
+			r.Pending++
+		}
+	}
+	if always || len(ran) > 0 {
+		out.P.Print("schedule start", r, nil)
+	}
+	printNotices(ran)
+	for _, it := range ran {
+		if it.Status == store.Failed {
+			return exitCode(1) // the envelope above lists which item failed and why
+		}
+	}
+	return nil
+}
+
+// runDue sends every pending item whose time has come. The credential of
+// each channel with a due item is tested first, once; a bad one fails the
+// items of that channel without sending.
+func runDue(ctx context.Context) ([]*store.Item, error) {
+	st, err := store.Load()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	var due []string
+	bad := map[string]error{}
+	tested := map[string]bool{}
+	for _, it := range st.SortedItems() {
+		if it.Status != store.Pending || it.At.After(now) {
+			continue
+		}
+		due = append(due, it.ID)
+		c := st.Channels[it.Channel]
+		if c == nil || tested[c.Name] {
+			continue
+		}
+		tested[c.Name] = true
+		if err := checkChannel(c); err != nil {
+			bad[c.Name] = err
+			continue
+		}
+		tctx, cancel := context.WithTimeout(ctx, tokenTestTimeout)
+		_, err := testChannel(tctx, c)
+		cancel()
+		if err != nil {
+			bad[c.Name] = err
+		}
+	}
+	ran := []*store.Item{}
+	for _, id := range due {
+		it, err := runItem(ctx, id, bad)
+		if err != nil {
+			return ran, err
+		}
+		if it != nil {
+			ran = append(ran, it)
+		}
+	}
+	return ran, nil
+}
+
+// runItem claims item id, sends it and records how it ended. nil: another
+// scheduler took it first.
+func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item, error) {
+	var it store.Item
+	var c *store.Channel
+	var p *store.Post
+	claimed := false
+	err := store.Update(func(s *store.State) error {
+		cur := s.Items[id]
+		if cur == nil || cur.Status != store.Pending {
+			return nil
+		}
+		now := time.Now().UTC()
+		claimed = true
+		c, p = s.Channels[cur.Channel], s.Posts[cur.Post]
+		var fail error
+		switch {
+		case p == nil || c == nil:
+			fail = out.Errorf("the post or the channel is no longer there")
+		case bad[c.Name] != nil:
+			fail = bad[c.Name] // the test before the round failed: nothing is sent
+		case c.Protected && (!g.yes || isAgent()):
+			fail = out.Errorf("channel %s is protected, and the scheduler runs without a person's --yes", store.ShowName(c.Name))
+		}
+		if fail != nil {
+			applyResult(cur, nil, fail, now)
+		} else {
+			cur.Status, cur.UpdatedAt = store.Running, now
+		}
+		it = *cur
+		return nil
+	})
+	if err != nil || !claimed {
+		return nil, err
+	}
+	if it.Status == store.Failed {
+		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
+		return shown(&it), nil
+	}
+	res, pubErr := publish(ctx, c, contentOf(p))
+	err = store.Update(func(s *store.State) error {
+		if cur := s.Items[id]; cur != nil {
+			applyResult(cur, res, pubErr, time.Now().UTC())
+			it = *cur
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if pubErr != nil {
+		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
+	} else {
+		audit("schedule start", true, map[string]any{"id": id, "channel": it.Channel})
+	}
+	return shown(&it), nil
+}
+
+// applyResult records how a publish attempt ended on its item.
+func applyResult(it *store.Item, res *dest.Result, pubErr error, now time.Time) {
+	it.UpdatedAt = now
+	if pubErr != nil {
+		it.Status, it.Result, it.URL = store.Failed, dest.Redact(out.Plain(pubErr)), ""
+		return
+	}
+	it.Status, it.Result, it.URL = store.Done, res.Detail, res.URL
+	if res.Path != "" {
+		it.Result = res.Path
+	}
+}
+
+func scheduleStopCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop",
+		Short: "Tell the running scheduler to finish its round and exit",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			unlock, free, err := store.TryLock(store.SchedulerLock)
+			if err != nil {
+				return err
+			}
+			if free {
+				unlock()
+				out.P.Print("schedule stop", map[string]any{"action": "none_running"}, nil)
+				return nil
+			}
+			if !g.dryRun {
+				if err := store.WriteFileAtomic(store.Path(stopFile), []byte("stop\n"), 0o600); err != nil {
+					return err
+				}
+			}
+			out.P.Print("schedule stop", map[string]any{"action": "asked_to_stop"}, nil)
+			return nil
+		},
+	}
+}
+
+// scrubSavedResults removes bot tokens from the results that an earlier
+// version saved on failed items (it put the request URL in the error text)
+// and from the audit log.
+func scrubSavedResults() {
+	warnScrub(errors.Join(scrubAuditLog(), scrubItemResults()))
+}
+
+func scrubItemResults() error {
+	st, err := store.Load()
+	if err != nil {
+		return nil // the command loads the store too, and reports it
+	}
+	dirty := false
+	for _, it := range st.Items {
+		if dest.Redact(it.Result) != it.Result {
+			dirty = true
+		}
+	}
+	if !dirty || g.dryRun {
+		return nil
+	}
+	return store.Update(func(s *store.State) error {
+		for _, it := range s.Items {
+			it.Result = dest.Redact(it.Result)
+		}
+		return nil
+	})
+}

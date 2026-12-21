@@ -9,7 +9,7 @@ first pull request is merged, please sign the
 sentence in the pull request description (every commit author signs), and a
 check looks for it. You keep the copyright of what you wrote.
 
-kongkow is a local-first CLI for drafts and publish destinations, for people and
+kongkow is a local-first CLI for posts and publish channels, for people and
 their AI agents. It stays simple on purpose: one static binary, no menus or
 windows, safe by default.
 
@@ -21,7 +21,7 @@ Open a GitHub issue. For a security problem, see [SECURITY.md](SECURITY.md) inst
 
 A change fits when all of these are true:
 
-- It is about local content, publish destinations or the local vault, not SSH,
+- It is about local posts, publish channels or the local vault, not SSH,
   servers or DevOps (that is [komando](https://github.com/sgnd/komando)).
 - It works as a command, for a person and for an AI agent.
 - It is safe by default: it only reads unless the user says otherwise.

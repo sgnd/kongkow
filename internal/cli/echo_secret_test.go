@@ -51,42 +51,43 @@ func echoingServices(t *testing.T, secret string) {
 }
 
 // A service that repeats the secret in its error never gets it shown, raw or
-// escaped: not in the error, the job result, doctor or the NOTICE line, in
-// text or JSON. JSON holds the service's message with the secret hidden;
+// escaped: not in the error, the item's result, doctor or the NOTICE line,
+// in text or JSON. JSON holds the service's message with the secret hidden;
 // text shows its start, as the value is long.
 func TestEchoedSecretShowsNowhere(t *testing.T) {
-	for _, kind := range []string{store.DestTelegram, store.DestMastodon, store.DestBluesky} {
-		t.Run(kind, func(t *testing.T) {
+	for _, provider := range []string{store.Telegram, store.Mastodon, store.Bluesky} {
+		t.Run(provider, func(t *testing.T) {
 			freshCLI(t)
 			echoingServices(t, echoSecret)
-			add := []string{"dest", "add", "d", "--kind", kind, "--secret-ref", "secret:s"}
-			host := map[string]string{store.DestTelegram: "api.telegram.org", store.DestMastodon: "mastodon.example", store.DestBluesky: "bsky.social"}[kind]
-			switch kind {
-			case store.DestTelegram:
-				add = append(add, "--target", "42")
-			case store.DestMastodon:
-				add = append(add, "--target", "https://mastodon.example")
-			case store.DestBluesky:
-				add = append(add, "--target", "me.bsky.social")
+			add := []string{"channel", provider, "add", "d", "--credential", "s"}
+			host := map[string]string{store.Telegram: "api.telegram.org", store.Mastodon: "mastodon.example", store.Bluesky: "bsky.social"}[provider]
+			user := ""
+			switch provider {
+			case store.Telegram:
+				add = append(add, "--chat", "42")
+			case store.Mastodon:
+				add = append(add, "--server", "https://mastodon.example")
+			case store.Bluesky:
+				user = "me.bsky.social"
 			}
-			if err := vault.Set("s", echoSecret, kind, host); err != nil {
+			if err := vault.Set("s", echoSecret, vault.KindFor(provider), user, provider, host); err != nil {
 				t.Fatal(err)
 			}
 			runJSON(t, 0, add...)
-			runJSON(t, 0, "post", "draft", "p", "--body", "hi")
-			past := time.Now().Add(-time.Hour).Format(time.RFC3339)
+			runJSON(t, 0, "post", "create", "p", "--body", "hi")
 			future := time.Now().Add(time.Hour).Format(time.RFC3339)
-			runJSON(t, 0, "post", "schedule", "p", "--to", "d", "--at", past)
-			runJSON(t, 0, "post", "schedule", "p", "--to", "d", "--at", future)
+			addDue(t, "p", "d")
+			runJSON(t, 0, "post", "publish", "p", "--to", "d", "--at", future)
 
 			for _, format := range []string{"text", "json"} {
 				for _, args := range [][]string{
 					{"post", "publish", "p", "--to", "d"},
-					{"dest", "test", "d"},
-					{"post", "status", "--run"},
-					{"post", "status"},
+					{"channel", provider, "test", "d"},
+					{"test"},
+					{"schedule", "start", "--once"},
+					{"schedule", "list"},
 					{"doctor"},
-					{"audit", "--limit", "0"},
+					{"audit", "list", "--limit", "0"},
 				} {
 					_, text := runAll(t, append(args, "-o", format)...)
 					for _, part := range echoSecretParts {
@@ -94,6 +95,9 @@ func TestEchoedSecretShowsNowhere(t *testing.T) {
 							t.Errorf("%v -o %s shows the secret: %s", args, format, text)
 							break
 						}
+					}
+					if format == "json" && args[0] == "schedule" && args[1] == "start" {
+						continue // the text run before sent the due item
 					}
 					// text output shows a long value cut, its start kept
 					shown := map[string]string{"json": "bad secret <redacted>", "text": "bad sec"}[format]
@@ -106,9 +110,9 @@ func TestEchoedSecretShowsNowhere(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, j := range st.Jobs {
-				if j.Status == store.JobFailed && !strings.Contains(j.Result, "bad secret <redacted>") {
-					t.Errorf("the saved job result lost the server's message: %q", j.Result)
+			for _, it := range st.Items {
+				if it.Status == store.Failed && !strings.Contains(it.Result, "bad secret <redacted>") {
+					t.Errorf("the saved result lost the server's message: %q", it.Result)
 				}
 			}
 		})
@@ -116,39 +120,40 @@ func TestEchoedSecretShowsNowhere(t *testing.T) {
 }
 
 // A service's error is saved as its own text, the secret taken out and not
-// quoted, so the job result in JSON is that text, and text output quotes it
-// once: no escaped quote, no escaped backslash.
+// quoted, so an item's result in JSON is that text, and text output quotes
+// it once: no escaped quote, no escaped backslash.
 func TestAServiceErrorIsSavedUnquoted(t *testing.T) {
 	freshCLI(t)
 	echoingServices(t, echoSecret)
-	if err := vault.Set("s", echoSecret, store.DestMastodon, "mastodon.example"); err != nil {
+	if err := vault.Set("s", echoSecret, vault.Token, "", store.Mastodon, "mastodon.example"); err != nil {
 		t.Fatal(err)
 	}
-	runJSON(t, 0, "dest", "add", "d", "--kind", store.DestMastodon, "--target", "https://mastodon.example", "--secret-ref", "secret:s")
-	runJSON(t, 0, "dest", "add", "f", "--kind", store.DestFile, "--target", t.TempDir())
-	runJSON(t, 0, "post", "draft", "p", "--body", "hi")
-	runJSON(t, 0, "post", "schedule", "p", "--to", "d", "--at", time.Now().Add(-time.Hour).Format(time.RFC3339))
+	runJSON(t, 0, "channel", "mastodon", "add", "d", "--server", "https://mastodon.example", "--credential", "s")
+	runJSON(t, 0, "channel", "file", "add", "f", "--dir", t.TempDir())
+	runJSON(t, 0, "post", "create", "p", "--body", "hi")
+	addDue(t, "p", "d")
 	const want = "mastodon: bad secret <redacted>\nretry (HTTP 401)"
-	runAll(t, "post", "status", "--run", "-o", "json")
+	runAll(t, "schedule", "start", "--once", "-o", "json")
 	_, published := runAll(t, "post", "publish", "p", "--to", "d,f", "-o", "json")
-	env := runJSON(t, 0, "post", "status")
-	data, _ := env["data"].(map[string]any)
-	jobs, _ := data["jobs"].([]any)
-	if len(jobs) != 1 {
-		t.Fatalf("want one job: %v", data)
+	env := runJSON(t, 0, "schedule", "list", "--status", "failed")
+	items, _ := env["data"].(map[string]any)["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("want two failed items, the scheduled one and the one sent now: %v", env["data"])
 	}
-	if got, _ := jobs[0].(map[string]any)["result"].(string); got != want {
-		t.Errorf("the saved result is %q, want %q", got, want)
+	for _, it := range items {
+		if got, _ := it.(map[string]any)["result"].(string); !strings.HasPrefix(got, want) {
+			t.Errorf("the saved result is %q, want it to start with %q", got, want)
+		}
 	}
-	env = runJSON(t, 0, "audit", "--limit", "0")
+	env = runJSON(t, 0, "audit", "list", "--limit", "0")
 	b, _ := json.Marshal(env["data"])
-	if strings.Count(string(b), `"error":"mastodon: bad secret \u003credacted\u003e\nretry (HTTP 401)"`)+strings.Count(string(b), `"error":"mastodon: bad secret <redacted>\nretry (HTTP 401)"`) != 2 {
-		t.Errorf("the audit log does not hold the service's text twice: %s", b)
+	if n := strings.Count(string(b), `bad secret \u003credacted\u003e\nretry (HTTP 401)"`) + strings.Count(string(b), `bad secret <redacted>\nretry (HTTP 401)"`); n != 2 {
+		t.Errorf("the audit log does not hold the service's text twice (%d): %s", n, b)
 	}
 	if !strings.Contains(published, `"error":"mastodon: bad secret <redacted>\nretry (HTTP 401)"`) {
 		t.Errorf("the publish row does not hold the service's text: %s", published)
 	}
-	for _, args := range [][]string{{"post", "status"}, {"doctor", "--offline"}, {"audit", "--limit", "0"}} {
+	for _, args := range [][]string{{"schedule", "list"}, {"doctor", "--offline"}, {"audit", "list", "--limit", "0"}} {
 		_, text := runAll(t, append(args, "-o", "text")...)
 		if !strings.Contains(text, `"mastodon: bad sec`) {
 			t.Errorf("%v does not show the result quoted once: %q", args, text)
@@ -156,7 +161,7 @@ func TestAServiceErrorIsSavedUnquoted(t *testing.T) {
 		// only the lines that show the result: on Windows a path on
 		// another line is quoted with its backslashes escaped
 		for _, line := range strings.Split(text, "\n") {
-			if strings.Contains(line, "mastodon: bad") && (strings.Contains(line, `\"`) || strings.Contains(line, `\\`)) {
+			if strings.Contains(line, "bad") && (strings.Contains(line, `\"`) || strings.Contains(line, `\\`)) {
 				t.Errorf("%v shows the result quoted twice: %q", args, text)
 			}
 		}

@@ -25,10 +25,10 @@ func TestAgentStoppedInOtherHome(t *testing.T) {
 	store.Close()
 	t.Cleanup(store.Close)
 	run(t, out.ExitPolicy, "list")
-	run(t, out.ExitPolicy, "post", "draft", "x", "--body", "y", "--dry-run")
-	run(t, out.ExitPolicy, "post", "draft", "x", "--body", "y", "--yes")
+	run(t, out.ExitPolicy, "post", "create", "x", "--body", "y", "--dry-run")
+	run(t, out.ExitPolicy, "post", "create", "x", "--body", "y", "--yes")
 	run(t, 0, "version")
-	run(t, 0, "guide")
+	run(t, 0, "schema")
 }
 
 func TestAgentStoppedWhenHomeMoves(t *testing.T) {

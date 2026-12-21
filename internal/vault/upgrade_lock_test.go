@@ -115,7 +115,7 @@ func TestUpgradeLosesNoWriteOfAnotherProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the audit chain does not verify: %v", err)
 	}
-	if err := CheckFor("secret:tg-bot", "telegram", "api.telegram.org"); err != nil && !strings.Contains(err.Error(), "not tied to a host") {
+	if err := CheckFor("credential:tg-bot", "telegram", "api.telegram.org"); err != nil && !strings.Contains(err.Error(), "not tied to a host") {
 		t.Fatalf("the upgrade did not run: %v", err)
 	}
 }

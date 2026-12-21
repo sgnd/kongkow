@@ -97,8 +97,9 @@ func TestCopyToRefuses(t *testing.T) {
 	}
 }
 
-// RaiseFormat marks a store of an older format with this kongkow's format
-// in the step's own commit, so an older kongkow refuses it.
+// RaiseFormat marks a store of an older format with the format asked for,
+// in the step's own commit, so an older kongkow refuses it; it never lowers
+// a format and never goes past this kongkow's own.
 func TestRaiseFormat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.db")
 	d := openTest(t, path)
@@ -110,8 +111,14 @@ func TestRaiseFormat(t *testing.T) {
 		}
 	}
 	setFormat("1")
-	if err := d.Update(ctx, func(tx *Tx) error { return tx.RaiseFormat() }); err != nil {
+	if err := d.Update(ctx, func(tx *Tx) error { return tx.RaiseFormat(2) }); err != nil {
 		t.Fatal(err)
+	}
+	if err := d.Update(ctx, func(tx *Tx) error { return tx.RaiseFormat(1) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Update(ctx, func(tx *Tx) error { return tx.RaiseFormat(Format + 1) }); err == nil {
+		t.Error("raised past this kongkow's format")
 	}
 	d.Close()
 	m, err := Peek(ctx, path)
@@ -120,7 +127,15 @@ func TestRaiseFormat(t *testing.T) {
 	}
 	d = openTest(t, path)
 	defer d.Close()
-	if err := d.View(ctx, func(tx *Tx) error { return tx.RaiseFormat() }); !errors.Is(err, ErrReadOnly) {
+	if err := d.View(ctx, func(tx *Tx) error {
+		if n, err := tx.Format(); err != nil || n != 2 {
+			t.Errorf("Format %d %v", n, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.View(ctx, func(tx *Tx) error { return tx.RaiseFormat(3) }); !errors.Is(err, ErrReadOnly) {
 		t.Errorf("raised in a read step: %v", err)
 	}
 }
@@ -130,7 +145,7 @@ func TestNewStoreHasThisFormat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.db")
 	openTest(t, path).Close()
 	m, err := Peek(context.Background(), path)
-	if err != nil || m["format"] != "2" {
+	if err != nil || m["format"] != "3" {
 		t.Fatalf("format %q %v", m["format"], err)
 	}
 }

@@ -4,7 +4,7 @@
 set -eu
 
 bin=$1
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/kongkow-smoke.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export KONGKOW_HOME="$work/home" KONGKOW_OUTPUT=json
 
@@ -17,22 +17,28 @@ step() {
 # a tiny PNG header is enough for the image checks
 printf '\211PNG\r\n\032\n\000\000\000\rIHDR' >"$work/pic.png"
 mkdir -p "$work/out"
-past=$(date -u -d '-1 hour' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-1H '+%Y-%m-%dT%H:%M:%SZ')
 
 step version
-"$bin" guide >/dev/null && echo "== kongkow guide: ok" && echo
+"$bin" schema >/dev/null && echo "== kongkow schema: ok" && echo
 step doctor
-step dest add out --kind file --target "$work/out" --slots 09:00,18:00
-step dest list
-step dest test out
-step post draft hello --title Hi --body 'Hello from the smoke test' --media "$work/pic.png" --alt 'A test image'
+step channel file add out --dir "$work/out" --slots 09:00,18:00
+step channel file list
+step channel file test out
+step post create hello --title Hi --body 'Hello from the smoke test' --media "$work/pic.png" --alt 'A test image'
 step post edit hello --body 'Hello again'
 step post publish hello --to out --dry-run
 step post publish hello --to out
-step post queue hello --to out
-step post schedule hello --to out --at "$past"
-step post status --run
-step audit --limit 3
+step post publish hello --to out --next-slot
+# taken right before its one step, with room for a slow runner; the
+# scheduler then waits until it has passed
+soon=$(date -u -d '+15 seconds' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v+15S '+%Y-%m-%dT%H:%M:%SZ')
+step post publish hello --to out --at "$soon"
+sleep 16
+step schedule start --once
+step schedule list
+step status
+step audit list --limit 3
+step audit check
 
 test "$(ls "$work/out" | wc -l)" -eq 2 || { echo "want 2 published files in $work/out"; exit 1; }
 echo "smoke: all commands ran"

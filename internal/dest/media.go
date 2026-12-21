@@ -33,26 +33,26 @@ type image struct {
 
 // uploadsMedia reports whether d's network gets real image uploads; the
 // others list the media paths in the text.
-func uploadsMedia(d *store.Dest) bool {
-	return d.Kind == store.DestMastodon || d.Kind == store.DestBluesky
+func uploadsMedia(d *store.Channel) bool {
+	return d.Provider == store.Mastodon || d.Provider == store.Bluesky
 }
 
 // CheckMedia says whether every media file of c can go to d's network,
 // so nothing is uploaded or sent when one of them cannot.
-func CheckMedia(d *store.Dest, c Content) error {
+func CheckMedia(d *store.Channel, c Content) error {
 	_, err := loadImages(d, c)
 	return err
 }
 
-func loadImages(d *store.Dest, c Content) ([]image, error) {
+func loadImages(d *store.Channel, c Content) ([]image, error) {
 	if !uploadsMedia(d) || len(c.Media) == 0 {
 		return nil, nil
 	}
 	if len(c.Media) > maxImages {
-		return nil, out.Errorf("%s takes at most %d images; this post has %d", d.Kind, maxImages, len(c.Media))
+		return nil, out.Errorf("%s takes at most %d images; this post has %d", d.Provider, maxImages, len(c.Media))
 	}
 	limit := mastodonImageSize
-	if d.Kind == store.DestBluesky {
+	if d.Provider == store.Bluesky {
 		limit = blueskyImageSize
 	}
 	var imgs []image
@@ -72,7 +72,7 @@ func loadImages(d *store.Dest, c Content) ([]image, error) {
 			return nil, out.Errorf("media %s is not a regular file", p)
 		}
 		if fi.Size() > int64(limit) {
-			return nil, out.Errorf("media %s is %d bytes; %s takes at most %d", p, fi.Size(), d.Kind, limit)
+			return nil, out.Errorf("media %s is %d bytes; %s takes at most %d", p, fi.Size(), d.Provider, limit)
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {

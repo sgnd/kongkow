@@ -15,7 +15,9 @@ import (
 // fakeToken has the shape of a Telegram bot token and is not one.
 const fakeToken = "123456789:AAFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE_-x"
 
-func tokenResolverFake(string, string, string) (string, error) { return fakeToken, nil }
+func tokenResolverFake(string, string, string) (Login, error) {
+	return Login{User: "me.bsky.social", Value: fakeToken}, nil
+}
 
 func TestRedact(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -75,16 +77,16 @@ func TestOtherDestinationErrorsHaveNoToken(t *testing.T) {
 	bskyService = base
 	t.Cleanup(func() { bskyService = old })
 
-	for _, d := range []*store.Dest{
-		{Name: "m", Kind: store.DestMastodon, Target: base, SecretRef: "secret:m"},
-		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+	for _, d := range []*store.Channel{
+		{Name: "m", Provider: store.Mastodon, Server: base, Credential: "credential:m"},
+		{Name: "b", Provider: store.Bluesky, Credential: "credential:b"},
 	} {
 		_, err := Publish(t.Context(), d, Content{Body: "x"}, tokenResolverFake)
 		if err == nil {
-			t.Fatalf("%s: a closed server must fail", d.Kind)
+			t.Fatalf("%s: a closed server must fail", d.Provider)
 		}
 		if strings.Contains(err.Error(), "AAFAKE") {
-			t.Errorf("%s error holds the token: %v", d.Kind, err)
+			t.Errorf("%s error holds the token: %v", d.Provider, err)
 		}
 	}
 }
@@ -104,7 +106,7 @@ func TestMastodonURLMustBeHTTPSOnTheDestinationsHost(t *testing.T) {
 		host := strings.TrimPrefix(f.srv.URL, "https://")
 		url := strings.ReplaceAll(c.url, "HOST", host)
 		replies["/api/v1/statuses"] = `{"url":"` + url + `"}`
-		d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
+		d := &store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}
 		r, err := Publish(t.Context(), d, Content{Body: "x"}, secretResolver)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -140,7 +142,7 @@ func TestTelegramErrorsHoldNoPartOfTheToken(t *testing.T) {
 		"backslash":         fakeToken + `\TAIL`,
 	}
 	for name, tok := range tokens {
-		resolve := func(string, string, string) (string, error) { return tok, nil }
+		resolve := func(string, string, string) (Login, error) { return Login{User: "me.bsky.social", Value: tok}, nil }
 		_, pubErr := Publish(t.Context(), tgDest(), Content{Name: "n", Body: "x"}, resolve)
 		_, testErr := Test(t.Context(), tgDest(), resolve)
 		for call, err := range map[string]error{"publish": pubErr, "test": testErr} {
@@ -173,20 +175,20 @@ func TestServerMessagesHoldNoSecret(t *testing.T) {
 	telegramBase, bskyService = srv.URL, srv.URL
 	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
 
-	for _, d := range []*store.Dest{
+	for _, d := range []*store.Channel{
 		tgDest(),
-		{Name: "m", Kind: store.DestMastodon, Target: srv.URL, SecretRef: "secret:m"},
-		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+		{Name: "m", Provider: store.Mastodon, Server: srv.URL, Credential: "credential:m"},
+		{Name: "b", Provider: store.Bluesky, Credential: "credential:b"},
 	} {
 		_, err := Test(t.Context(), d, tokenResolverFake)
 		if err == nil {
-			t.Fatalf("%s: want an error", d.Kind)
+			t.Fatalf("%s: want an error", d.Provider)
 		}
 		if strings.Contains(err.Error(), "AAFAKE") {
-			t.Errorf("%s error holds the secret: %v", d.Kind, err)
+			t.Errorf("%s error holds the secret: %v", d.Provider, err)
 		}
 		if !strings.Contains(err.Error(), "refused <redacted> today") {
-			t.Errorf("%s error lost the server's message: %v", d.Kind, err)
+			t.Errorf("%s error lost the server's message: %v", d.Provider, err)
 		}
 	}
 }
@@ -196,7 +198,7 @@ func TestOtherDestinationBuildErrorIsScrubbed(t *testing.T) {
 	old := bskyService
 	bskyService = "http://127.0.0.1/\x7f/bot" + fakeToken
 	t.Cleanup(func() { bskyService = old })
-	d := &store.Dest{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"}
+	d := &store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}
 	_, err := Test(t.Context(), d, tokenResolverFake)
 	if err == nil || strings.Contains(err.Error(), "AAFAKE") {
 		t.Fatalf("error: %v", err)
@@ -266,30 +268,30 @@ func TestEchoedSecretIsHiddenBeforeQuoting(t *testing.T) {
 		trustTestServer(t, srv)
 		oldTG, oldBsky := telegramBase, bskyService
 		telegramBase, bskyService = srv.URL, srv.URL
-		resolve := func(string, string, string) (string, error) { return secret, nil }
+		resolve := func(string, string, string) (Login, error) { return Login{User: "me.bsky.social", Value: secret}, nil }
 
-		for _, d := range []*store.Dest{
+		for _, d := range []*store.Channel{
 			tgDest(),
-			{Name: "m", Kind: store.DestMastodon, Target: srv.URL, SecretRef: "secret:m"},
-			{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+			{Name: "m", Provider: store.Mastodon, Server: srv.URL, Credential: "credential:m"},
+			{Name: "b", Provider: store.Bluesky, Credential: "credential:b"},
 		} {
 			_, testErr := Test(t.Context(), d, resolve)
 			_, pubErr := Publish(t.Context(), d, Content{Body: "x"}, resolve)
 			for call, err := range map[string]error{"test": testErr, "publish": pubErr} {
 				if err == nil {
-					t.Errorf("%s %s %q: want an error", d.Kind, call, secret)
+					t.Errorf("%s %s %q: want an error", d.Provider, call, secret)
 					continue
 				}
 				js, _ := json.Marshal(err.Error())
 				for _, text := range []string{err.Error(), string(js)} {
 					for _, part := range secretParts {
 						if strings.Contains(text, part) {
-							t.Errorf("%s %s: the error shows the secret: %s", d.Kind, call, text)
+							t.Errorf("%s %s: the error shows the secret: %s", d.Provider, call, text)
 						}
 					}
 				}
 				if strings.Contains(err.Error(), "bad secret") && !strings.Contains(err.Error(), "bad secret <redacted>") {
-					t.Errorf("%s %s: the echo lost its redaction mark: %s", d.Kind, call, err)
+					t.Errorf("%s %s: the echo lost its redaction mark: %s", d.Provider, call, err)
 				}
 			}
 		}

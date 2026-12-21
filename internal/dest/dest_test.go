@@ -10,7 +10,7 @@ import (
 
 func TestPublishFile(t *testing.T) {
 	dir := t.TempDir()
-	d := &store.Dest{Name: "out", Kind: store.DestFile, Target: dir}
+	d := &store.Channel{Name: "out", Provider: store.File, Dir: dir}
 	r, err := Publish(t.Context(), d, Content{Name: "hello", Title: "Hi", Body: "world"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func contains(s, sub string) bool {
 
 func TestPublishFileNeverOverwrites(t *testing.T) {
 	dir := t.TempDir()
-	d := &store.Dest{Name: "out", Kind: store.DestFile, Target: dir}
+	d := &store.Channel{Name: "out", Provider: store.File, Dir: dir}
 	// Three publishes in the same second used to land on one file name.
 	seen := map[string]bool{}
 	for i := 0; i < 3; i++ {

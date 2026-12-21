@@ -7,16 +7,39 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/spf13/cobra"
+
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
-func protectDest(d *store.Dest, action string) error {
-	if d == nil || !d.Protected || g.yes {
+// protectChannel stops doing to a protected channel without a person's
+// yes. An AI agent is refused whatever it adds: --yes from an agent is not
+// a person's yes.
+func protectChannel(cmd *cobra.Command, c *store.Channel, doing out.Said) error {
+	if c == nil || !c.Protected {
 		return nil
 	}
-	return out.Errf(out.ExitPolicy, "PROTECTED_TARGET", "add --yes after the person agrees, or run the command at their terminal",
-		"destination %s is protected; %s needs a person's yes", store.ShowName(d.Name), action)
+	if isAgent() {
+		return needsPerson(cmd, out.Sayf("channel %s is protected", store.ShowName(c.Name)))
+	}
+	if g.yes {
+		return nil
+	}
+	return out.Errf(out.ExitPolicy, "PROTECTED_CHANNEL", "add --yes after the person agrees",
+		"channel %s is protected; %s needs a person's yes", store.ShowName(c.Name), doing)
+}
+
+// confirm stops a change that always needs a person's yes. An AI agent is
+// refused whatever it adds.
+func confirm(cmd *cobra.Command, what out.Said) error {
+	if isAgent() {
+		return needsPerson(cmd, what)
+	}
+	if g.yes {
+		return nil
+	}
+	return out.Errf(out.ExitPolicy, "CONFIRM_REQUIRED", "add --yes after the person agrees", "%s needs a person's yes", what)
 }
 
 // checkText refuses a new value of the flag that holds a line break, a tab,

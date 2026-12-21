@@ -59,6 +59,10 @@ func executeArgs(args []string) int {
 	if errors.As(err, &ec) {
 		return int(ec)
 	}
+	var oe *out.Error
+	if !errors.As(err, &oe) && strings.HasPrefix(err.Error(), "unknown command") {
+		err = out.Usage("%v", err) // a command that is not in the tree, a removed one included
+	}
 	name := "kongkow"
 	if cmd != nil {
 		name = envelopeName(cmd)
@@ -100,46 +104,105 @@ func newRoot() *cobra.Command {
 			out.P.Version = Version
 			out.P.DryRun = g.dryRun
 			store.DryRun = g.dryRun
+			fromSetting := false
 			switch {
 			case g.output != "":
-				out.P.Format = g.output
+				f, ok := outputFormat(g.output)
+				if !ok {
+					return out.Usage("-o is json or text, not %s", out.Quote(g.output))
+				}
+				out.P.Format = f
 			default:
 				if f, ok := outputFormat(os.Getenv("KONGKOW_OUTPUT")); ok {
 					out.P.Format = f
-				} else if term.IsTerminal(int(os.Stdout.Fd())) {
-					out.P.Format = "text"
 				} else {
-					out.P.Format = "json"
+					fromSetting = true
+					if term.IsTerminal(int(os.Stdout.Fd())) {
+						out.P.Format = "text"
+					} else {
+						out.P.Format = "json"
+					}
 				}
 			}
 			out.P.Pretty = g.pretty
-			return guardHome(cmd)
+			if err := guardHome(cmd); err != nil {
+				return err
+			}
+			if err := guardPerson(cmd); err != nil {
+				return err
+			}
+			if fromSetting && !readsNoData(cmd) {
+				applyOutputSetting()
+			}
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
 	}
+	// the tree is the spec's (docs/design/command-structure-v1.md)
+	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return out.Usage("%v", err)
 	})
 	root.PersistentFlags().StringVarP(&g.output, "output", "o", "", "json|text (default: text at a terminal, json when piped)")
 	root.PersistentFlags().BoolVar(&g.pretty, "pretty", false, "indent JSON")
-	root.PersistentFlags().BoolVar(&g.dryRun, "dry-run", false, "show what would change without writing")
-	root.PersistentFlags().BoolVar(&g.yes, "yes", false, "confirm a change that needs a person's yes")
+	root.PersistentFlags().BoolVar(&g.dryRun, "dry-run", false, "show what would change or be sent; write and send nothing")
+	root.PersistentFlags().BoolVar(&g.yes, "yes", false, "a person confirmed an action that needs one")
 
 	root.AddCommand(
-		versionCmd(),
-		doctorCmd(),
 		listCmd(),
-		guideCmd(),
-		secretCmd(),
-		destCmd(),
+		testCmd(),
+		configCmd(),
+		versionCmd(),
+		schemaCmd(),
+		channelCmd(),
 		postCmd(),
-		collectionCmd(),
+		scheduleCmd(),
+		credentialCmd(),
+		groupCmd(),
 		bookmarkCmd(),
+		statusCmd(),
+		agentCmd(),
 		auditCmd(),
+		doctorCmd(),
 	)
+	nouns(root)
 	return root
+}
+
+// nouns gives every command that holds others, below root, a run that
+// refuses words it does not know: `kongkow post bogus` is a usage error, not
+// the help of post with exit 0. With no words it prints its help.
+func nouns(c *cobra.Command) {
+	for _, sub := range c.Commands() {
+		if sub.HasSubCommands() {
+			sub.Args = cobra.ArbitraryArgs
+			sub.RunE = func(cmd *cobra.Command, args []string) error {
+				if len(args) > 0 {
+					return out.Usage("unknown command %s for %s", out.Quote(args[0]), commandLine(cmd))
+				}
+				return cmd.Help()
+			}
+			nouns(sub)
+		}
+	}
+}
+
+// applyOutputSetting takes the format from the setting `output`, when the
+// store is there and has one. A store that cannot be read is left to the
+// command, which says why.
+func applyOutputSetting() {
+	if _, err := os.Stat(store.DBPath()); err != nil {
+		return
+	}
+	st, err := store.Load()
+	if err != nil {
+		return
+	}
+	if f, ok := outputFormat(st.Settings.Output); ok {
+		out.P.Format = f
+	}
 }
 
 // toErr is what every failed command prints, as text and as JSON. It hides

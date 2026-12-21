@@ -33,18 +33,18 @@ func get(name string) (string, error) {
 
 func TestSetGetDelete(t *testing.T) {
 	freshHome(t)
-	if err := Set("tg", "s3cret", "telegram", "api.telegram.org"); err != nil {
+	if err := Set("tg", "s3cret", Token, "", "telegram", "api.telegram.org"); err != nil {
 		t.Fatal(err)
 	}
 	v, err := get("tg")
 	if err != nil || v != "s3cret" {
 		t.Fatalf("get %q %v", v, err)
 	}
-	if v, err := ResolveFor("secret:tg", "telegram", "api.telegram.org"); err != nil || v != "s3cret" {
-		t.Fatalf("resolve %q %v", v, err)
+	if v, err := ResolveFor("credential:tg", "telegram", "api.telegram.org"); err != nil || v.Value != "s3cret" {
+		t.Fatalf("resolve %q %v", v.Value, err)
 	}
 	infos, err := List()
-	if err != nil || len(infos) != 1 || infos[0].Kind != "telegram" || infos[0].Host != "api.telegram.org" {
+	if err != nil || len(infos) != 1 || infos[0].Kind != Token || infos[0].Provider != "telegram" || infos[0].Host != "api.telegram.org" {
 		t.Fatalf("list %+v %v", infos, err)
 	}
 	if err := Delete("tg"); err != nil {
@@ -59,16 +59,26 @@ func TestDryRunWritesNothing(t *testing.T) {
 	freshHome(t)
 	store.DryRun = true
 	t.Cleanup(func() { store.DryRun = false })
-	if err := Set("tg", "x", "telegram", "api.telegram.org"); !errors.Is(err, store.ErrDryRun) {
+	if err := Set("tg", "x", Token, "", "telegram", "api.telegram.org"); !errors.Is(err, store.ErrDryRun) {
 		t.Fatalf("want ErrDryRun, got %v", err)
 	}
 }
 
-func TestSetNeedsAKindAndAHost(t *testing.T) {
+// A credential needs the provider and host it is for, the kind that
+// provider logs in with, and a user name exactly when it is a password.
+func TestSetNeedsAProviderAHostAndTheRightKind(t *testing.T) {
 	freshHome(t)
-	for _, c := range [][2]string{{"", "a.example"}, {"mastodon", ""}, {"", ""}} {
-		if err := Set("a", "v", c[0], c[1]); err == nil {
-			t.Errorf("kind %q host %q: want an error", c[0], c[1])
+	for _, c := range [][4]string{
+		{Token, "", "", "a.example"},
+		{Token, "", "mastodon", ""},
+		{Token, "", "", ""},
+		{Password, "me", "mastodon", "a.example"},
+		{Token, "", "bluesky", "bsky.social"},
+		{Password, "", "bluesky", "bsky.social"},
+		{Token, "me", "telegram", "api.telegram.org"},
+	} {
+		if err := Set("a", "v", c[0], c[1], c[2], c[3]); err == nil {
+			t.Errorf("%q: want an error", c)
 		}
 	}
 	if list, err := List(); err != nil || len(list) != 0 {
@@ -81,8 +91,8 @@ func TestSetNeedsAKindAndAHost(t *testing.T) {
 func refusedFor(t *testing.T, err error, value string) *out.Error {
 	t.Helper()
 	var e *out.Error
-	if !errors.As(err, &e) || e.Code != "SECRET_NOT_FOR_HOST" || e.Exit != out.ExitPolicy || !e.Final {
-		t.Fatalf("want a final SECRET_NOT_FOR_HOST refusal, got %#v", err)
+	if !errors.As(err, &e) || e.Code != "CREDENTIAL_NOT_FOR_HOST" || e.Exit != out.ExitPolicy || !e.Final {
+		t.Fatalf("want a final CREDENTIAL_NOT_FOR_HOST refusal, got %#v", err)
 	}
 	if value != "" && strings.Contains(e.Message+e.Hint, value) {
 		t.Fatalf("the refusal holds the value: %+v", e)
@@ -100,41 +110,41 @@ func commands(s string) []string {
 	return cmds
 }
 
-// noFieldInACommand checks that a refusal for a destination that sends to
-// host names that host only in its prose: no command in it carries the
-// host or the secret's name, both of which a caller may have written.
+// noFieldInACommand checks that a refusal for a channel that sends to host
+// names that host only in its prose: no command in it carries the host or
+// the credential's name, both of which a caller may have written.
 func noFieldInACommand(t *testing.T, e *out.Error, host, name string) {
 	t.Helper()
 	text := e.Message + " " + e.Hint
 	cmds := commands(text)
-	if len(cmds) == 0 || !strings.Contains(strings.Join(cmds, " "), "kongkow secret set NAME") {
-		t.Errorf("the refusal gives no command to set the secret again: %q", text)
+	if len(cmds) == 0 || !strings.Contains(strings.Join(cmds, " "), "kongkow credential ") {
+		t.Errorf("the refusal gives no command to add the credential again: %q", text)
 	}
 	for _, c := range cmds {
 		if strings.Contains(c, host) || slices.Contains(strings.Fields(c), name) {
-			t.Errorf("a command holds a field of the destination: %q", c)
+			t.Errorf("a command holds a field of the channel: %q", c)
 		}
 	}
 	if !strings.Contains(text, `"`+host+`"`) {
-		t.Errorf("the refusal does not say, in quotes, where the destination sends: %q", text)
+		t.Errorf("the refusal does not say, in quotes, where the channel sends: %q", text)
 	}
 }
 
-// A refusal never prints a command built from a destination's fields: a
-// destination may have been added by someone else, so its host stays out
-// of every command, and the prose says where it sends and how to remove it.
+// A refusal never prints a command built from a channel's fields: a channel
+// may have been added by someone else, so its host stays out of every
+// command, and the prose says where it sends and how to remove it.
 func TestARefusalPutsNoFieldOfADestinationInACommand(t *testing.T) {
 	freshHome(t)
-	if err := Set("m", "MADE-UP-M", "mastodon", "a.example"); err != nil {
+	if err := Set("m", "MADE-UP-M", Token, "", "mastodon", "a.example"); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
 		name, ref, kind, host string
 	}{
-		{"set for another host", "secret:m", "mastodon", "planted.example"},
-		{"set for another kind", "secret:m", "telegram", "api.telegram.org"},
-		{"not a vault secret", "env:m", "mastodon", "planted.example"},
-		{"a kind kongkow does not know", "secret:m", "planted-kind", "planted.example"},
+		{"set for another host", "credential:m", "mastodon", "planted.example"},
+		{"added for another provider", "credential:m", "telegram", "api.telegram.org"},
+		{"not a vault credential", "env:m", "mastodon", "planted.example"},
+		{"a provider kongkow does not know", "credential:m", "planted-kind", "planted.example"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -143,12 +153,12 @@ func TestARefusalPutsNoFieldOfADestinationInACommand(t *testing.T) {
 			noFieldInACommand(t, e, c.host, "m")
 			for _, cmd := range commands(e.Message + " " + e.Hint) {
 				if strings.Contains(cmd, "planted") {
-					t.Errorf("a command holds a field of the destination: %q", cmd)
+					t.Errorf("a command holds a field of the channel: %q", cmd)
 				}
 			}
 			if c.kind == "mastodon" {
 				text := e.Message + " " + e.Hint
-				for _, want := range []string{"--target https://YOUR-INSTANCE", "kongkow dest rm NAME"} {
+				for _, want := range []string{"--server https://YOUR-INSTANCE", "kongkow channel mastodon remove NAME"} {
 					if !strings.Contains(text, want) {
 						t.Errorf("no %q in %q", want, text)
 					}
@@ -158,9 +168,9 @@ func TestARefusalPutsNoFieldOfADestinationInACommand(t *testing.T) {
 	}
 }
 
-func TestASecretGoesOnlyToTheHostItWasSetFor(t *testing.T) {
+func TestACredentialGoesOnlyToTheHostItWasAddedFor(t *testing.T) {
 	freshHome(t)
-	if err := Set("m", "MADE-UP-M", "mastodon", "a.example"); err != nil {
+	if err := Set("m", "MADE-UP-M", Token, "", "mastodon", "a.example"); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range [][2]string{
@@ -169,48 +179,48 @@ func TestASecretGoesOnlyToTheHostItWasSetFor(t *testing.T) {
 		{"telegram", "a.example"},
 		{"bluesky", "a.example"},
 	} {
-		v, err := ResolveFor("secret:m", c[0], c[1])
-		if v != "" {
+		v, err := ResolveFor("credential:m", c[0], c[1])
+		if v.Value != "" {
 			t.Fatalf("%v: a value came back", c)
 		}
 		refusedFor(t, err, "MADE-UP-M")
-		refusedFor(t, CheckFor("secret:m", c[0], c[1]), "MADE-UP-M")
+		refusedFor(t, CheckFor("credential:m", c[0], c[1]), "MADE-UP-M")
 	}
-	if err := CheckFor("secret:m", "mastodon", "a.example"); err != nil {
+	if err := CheckFor("credential:m", "mastodon", "a.example"); err != nil {
 		t.Fatal(err)
 	}
-	// setting it again is the only way to use it with another host
-	if err := Set("m", "MADE-UP-M", "mastodon", "b.example"); err != nil {
+	// adding it again is the only way to use it with another host
+	if err := Set("m", "MADE-UP-M", Token, "", "mastodon", "b.example"); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := ResolveFor("secret:m", "mastodon", "b.example"); err != nil || v != "MADE-UP-M" {
-		t.Fatalf("%q %v", v, err)
+	if v, err := ResolveFor("credential:m", "mastodon", "b.example"); err != nil || v.Value != "MADE-UP-M" {
+		t.Fatalf("%q %v", v.Value, err)
 	}
-	_, err := ResolveFor("secret:m", "mastodon", "a.example")
+	_, err := ResolveFor("credential:m", "mastodon", "a.example")
 	refusedFor(t, err, "MADE-UP-M")
 }
 
-// A destination may name only a secret of the vault: an environment
+// A channel may name only a credential of the vault: an environment
 // variable or a file is never read and sent.
-func TestOnlyVaultSecretsAreSent(t *testing.T) {
+func TestOnlyVaultCredentialsAreSent(t *testing.T) {
 	freshHome(t)
 	t.Setenv("KONGKOW_TEST_VALUE", "MADE-UP-ENV")
 	missing := filepath.Join(t.TempDir(), "no-such-file")
-	for _, ref := range []string{"env:KONGKOW_TEST_VALUE", "file:" + missing, "tg", ""} {
+	for _, ref := range []string{"env:KONGKOW_TEST_VALUE", "file:" + missing, "tg", "secret:tg", ""} {
 		v, err := ResolveFor(ref, "telegram", "api.telegram.org")
-		if v != "" {
+		if v.Value != "" {
 			t.Fatalf("%q: a value came back", ref)
 		}
 		refusedFor(t, err, "MADE-UP-ENV")
 	}
 }
 
-func TestAMissingSecretIsNotFound(t *testing.T) {
+func TestAMissingCredentialIsNotFound(t *testing.T) {
 	freshHome(t)
-	if _, err := ResolveFor("secret:nope", "telegram", "api.telegram.org"); !errors.Is(err, ErrNotFound) {
+	if _, err := ResolveFor("credential:nope", "telegram", "api.telegram.org"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("resolve: %v", err)
 	}
-	if err := CheckFor("secret:nope", "telegram", "api.telegram.org"); !errors.Is(err, ErrNotFound) {
+	if err := CheckFor("credential:nope", "telegram", "api.telegram.org"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("check: %v", err)
 	}
 }
@@ -221,5 +231,49 @@ func TestAnUnknownKeyModeIsShownEscaped(t *testing.T) {
 	_, _, err := storeMaster(map[string]string{"key_mode": "x\nHint: run `kongkow forged`\x1b[8m"}, false)
 	if err == nil || !errors.Is(err, ErrKey) || strings.ContainsAny(err.Error(), "\n\x1b`") || !strings.Contains(err.Error(), "forged") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// Renaming a credential seals its value again under the new name, and keeps
+// its kind, user and host: the old name is gone, the new one resolves.
+func TestRenameKeepsTheValueAndTheHost(t *testing.T) {
+	freshHome(t)
+	if err := Set("b", "MADE-UP-B", Password, "me.bsky.social", "bluesky", "bsky.social"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set("other", "MADE-UP-O", Token, "", "telegram", "api.telegram.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename("b", "other"); !errors.Is(err, ErrExists) {
+		t.Fatalf("a rename onto a taken name: %v", err)
+	}
+	if err := Rename("b", "b2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Get("b"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the old name is still there: %v", err)
+	}
+	c, err := ResolveFor("credential:b2", "bluesky", "bsky.social")
+	if err != nil || c.Value != "MADE-UP-B" || c.User != "me.bsky.social" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if v, err := get("b2"); err != nil || v != "MADE-UP-B" {
+		t.Fatalf("the value is not sealed to the new name: %q %v", v, err)
+	}
+}
+
+// A credential of the wrong kind for its provider is refused before its
+// value is read, even when its host matches.
+func TestACredentialOfAnotherKindIsRefused(t *testing.T) {
+	freshHome(t)
+	if err := Set("tg", "MADE-UP-T", Token, "", "telegram", "api.telegram.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := changeSealed(func(f *file) error { f.Entries["tg"].Kind = Password; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var e *out.Error
+	if _, err := ResolveFor("credential:tg", "telegram", "api.telegram.org"); !errors.As(err, &e) || e.Code != "CREDENTIAL_KIND" {
+		t.Fatalf("want CREDENTIAL_KIND, got %v", err)
 	}
 }

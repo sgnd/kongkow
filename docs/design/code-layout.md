@@ -9,8 +9,8 @@
 | internal/cli | commands, flags, audit, print |
 | internal/store | sealed inventory under KONGKOW_HOME |
 | internal/sealdb / sealrow | sealed SQLite rows |
-| internal/vault | secrets, encrypted with a key on this computer |
-| internal/dest | Telegram + file publish |
+| internal/vault | credentials, encrypted with a key on this computer; the moves of an older store |
+| internal/dest | publishing to the channels of Telegram, Mastodon, Bluesky and folders |
 | internal/out | JSON envelope + text |
 
 Packages are one short lower-case word. Port patterns from komando; do not

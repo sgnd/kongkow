@@ -13,7 +13,7 @@ func TestMastodonResultHasURL(t *testing.T) {
 	f := newFakeAPI(t, replies)
 	want := f.srv.URL + "/@me/1"
 	replies["/api/v1/statuses"] = `{"url":"` + want + `"}`
-	d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
+	d := &store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}
 	r, err := Publish(t.Context(), d, Content{Body: "x"}, secretResolver)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestBlueskyResultHasURL(t *testing.T) {
 	old := bskyService
 	bskyService = f.srv.URL
 	t.Cleanup(func() { bskyService = old })
-	d := &store.Dest{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"}
+	d := &store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}
 	r, err := Publish(t.Context(), d, Content{Body: "x"}, secretResolver)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestTelegramResultURLOnlyForPublicChannels(t *testing.T) {
 }
 
 func TestFileResultHasNoURLButAPath(t *testing.T) {
-	d := &store.Dest{Name: "f", Kind: store.DestFile, Target: t.TempDir()}
+	d := &store.Channel{Name: "f", Provider: store.File, Dir: t.TempDir()}
 	r, err := Publish(t.Context(), d, Content{Name: "n", Body: "x"}, tokenResolver)
 	if err != nil {
 		t.Fatal(err)

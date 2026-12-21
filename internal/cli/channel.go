@@ -1,0 +1,645 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sgnd/kongkow/internal/dest"
+	"github.com/sgnd/kongkow/internal/out"
+	"github.com/sgnd/kongkow/internal/store"
+	"github.com/sgnd/kongkow/internal/vault"
+)
+
+// provider describes one provider of a channel: its own field, and what
+// help says about it.
+type provider struct {
+	name  string
+	short string
+	field string // chat | server | dir: the flag and the field of where posts go
+	usage string // what --field holds
+}
+
+var providers = []provider{
+	{store.Telegram, "Telegram chats and channels, sent by a bot", "chat", "the chat ID the bot posts to"},
+	{store.Mastodon, "Mastodon accounts", "server", "the instance, like https://mastodon.social (https only)"},
+	{store.Bluesky, "Bluesky accounts on bsky.social", "", ""},
+	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to"},
+}
+
+func channelCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "channel",
+		Short: "Connect the networks and folders posts go to",
+	}
+	for _, p := range providers {
+		c.AddCommand(providerCmd(p))
+	}
+	return c
+}
+
+func providerCmd(p provider) *cobra.Command {
+	c := &cobra.Command{
+		Use:   p.name,
+		Short: "Channels of " + p.short,
+	}
+	c.AddCommand(channelAddCmd(p), channelListCmd(p), channelShowCmd(p), channelTestCmd(p),
+		channelEditCmd(p), channelRenameCmd(p), channelRemoveCmd(p))
+	if p.name != store.File {
+		c.AddCommand(channelInfoCmd(p))
+	}
+	return c
+}
+
+// channelFlags are the flags of `add` and `edit`.
+type channelFlags struct {
+	where, credential, slots, notes, tags string
+	protected                             bool
+}
+
+func (f *channelFlags) bind(c *cobra.Command, p provider, edit bool) {
+	if p.field != "" {
+		c.Flags().StringVar(&f.where, p.field, "", p.usage)
+	}
+	if p.name != store.File {
+		c.Flags().StringVar(&f.credential, "credential", "", "the name of the "+vault.KindFor(p.name)+" credential the channel logs in with")
+	}
+	slots := "daily post times for --next-slot, local, like 09:00,13:00"
+	if edit {
+		slots += "; empty clears them"
+	}
+	c.Flags().StringVar(&f.slots, "slots", "", slots)
+	c.Flags().BoolVar(&f.protected, "protected", false, "edits, removal and publishing need a person")
+	c.Flags().StringVar(&f.notes, "notes", "", "free text")
+	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
+}
+
+// set puts where posts go on c.
+func setWhere(c *store.Channel, where string) {
+	switch c.Provider {
+	case store.Telegram:
+		c.Chat = where
+	case store.Mastodon:
+		c.Server = where
+	case store.File:
+		c.Dir = where
+	}
+}
+
+// whereOf is where c sends posts: its chat, server or folder.
+func whereOf(c *store.Channel) string {
+	switch c.Provider {
+	case store.Telegram:
+		return c.Chat
+	case store.Mastodon:
+		return c.Server
+	case store.File:
+		return c.Dir
+	}
+	return ""
+}
+
+// checkChannel checks a channel before it is saved, and a saved one before
+// a post goes to it: where it sends, and that its credential is in the
+// vault, of the kind its provider needs and added for its host.
+func checkChannel(c *store.Channel) error {
+	if p := providerOf(c.Provider); p.field != "" && strings.TrimSpace(whereOf(c)) == "" {
+		return out.Usage("a %s channel needs --%s", c.Provider, p.field)
+	}
+	if c.Provider == store.File {
+		return nil
+	}
+	host, err := dest.CredentialHost(c)
+	if err != nil {
+		return out.Usage("%v", err)
+	}
+	name, ok := vault.RefName(c.Credential)
+	if !ok {
+		return out.Usage("a %s channel needs --credential NAME", c.Provider)
+	}
+	// the host first: a credential added for another host is refused
+	// whatever its kind
+	err = vault.CheckFor(c.Credential, c.Provider, host)
+	if errors.Is(err, vault.ErrNotFound) {
+		return credentialNotFound(name)
+	}
+	return err
+}
+
+// checkCredentialName refuses a --credential name that breaks the name
+// rule, unless a credential of that name is in the vault already: a name
+// stored by kongkow v0.2.0 or older keeps working where a person names an
+// existing one.
+func checkCredentialName(name string) error {
+	err := store.CheckName("credential", name)
+	if err == nil {
+		return nil
+	}
+	if _, gerr := vault.Get(name); gerr == nil {
+		return nil
+	} else if !errors.Is(gerr, vault.ErrNotFound) {
+		return gerr
+	}
+	return err
+}
+
+func providerOf(name string) provider {
+	for _, p := range providers {
+		if p.name == name {
+			return p
+		}
+	}
+	return provider{name: name}
+}
+
+// findChannel is the channel name of provider p in s.
+func findChannel(s *store.State, p, name string) (*store.Channel, error) {
+	c := s.Channels[name]
+	if c == nil {
+		return nil, channelNotFound(name)
+	}
+	if c.Provider != p {
+		return nil, out.Errf(out.ExitNotFound, "CHANNEL_NOT_FOUND",
+			"use `kongkow channel PROVIDER` with the provider the message names",
+			"channel %s is a %s channel, not a %s one", store.ShowName(name), c.Provider, p)
+	}
+	return c, nil
+}
+
+func channelAddCmd(p provider) *cobra.Command {
+	var f channelFlags
+	c := &cobra.Command{
+		Use:   "add NAME",
+		Short: "Add a " + p.name + " channel",
+		Long:  "Saves the channel after checking its flags. It does not call the network: `test` does.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			if err := store.CheckName("channel", name); err != nil {
+				return err
+			}
+			for flag, v := range map[string]string{p.field: f.where, "notes": f.notes} {
+				if err := checkText(flag, v, ""); err != nil {
+					return err
+				}
+			}
+			tags := splitCSV(f.tags)
+			if err := checkTexts("tags", tags, nil); err != nil {
+				return err
+			}
+			slots, err := parseSlots(f.slots)
+			if err != nil {
+				return err
+			}
+			now := time.Now().UTC()
+			ch := &store.Channel{
+				Name: name, Provider: p.name, Protected: f.protected, Slots: slots,
+				Tags: tags, Notes: f.notes, CreatedAt: now, UpdatedAt: now,
+			}
+			setWhere(ch, f.where)
+			if f.credential != "" {
+				if err := checkCredentialName(f.credential); err != nil {
+					return err
+				}
+				ch.Credential = vault.Ref(f.credential)
+			}
+			if err := checkChannel(ch); err != nil {
+				return err
+			}
+			err = store.Update(func(s *store.State) error {
+				if s.Channels[name] != nil {
+					return exists("channel", name, "change it with `kongkow channel PROVIDER edit NAME`, or pick another name")
+				}
+				s.Channels[name] = ch
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("channel "+p.name+" add", true, map[string]any{"name": name})
+			out.P.Print("channel "+p.name+" add", map[string]any{"name": name, "provider": p.name, "action": "added"}, nil)
+			return nil
+		},
+	}
+	f.bind(c, p, false)
+	if p.name != store.File {
+		personOnly(c)
+	}
+	return c
+}
+
+type channelListResult struct {
+	Channels []*store.Channel `json:"channels"`
+}
+
+func (r channelListResult) Text(w *out.Lines) {
+	if len(r.Channels) == 0 {
+		w.Fixed("No channels yet. Add one with `kongkow channel PROVIDER add NAME`.\n")
+		return
+	}
+	for _, c := range r.Channels {
+		line := out.Sayf("%s  %s", store.ShowName(c.Name), c.Provider)
+		if w := whereOf(c); w != "" {
+			line = out.Sayf("%s  %s", line, w)
+		}
+		if c.Protected {
+			line += "  protected"
+		}
+		w.Linef("%s", line)
+	}
+}
+
+func channelListCmd(p provider) *cobra.Command {
+	return &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List the " + p.name + " channels",
+		Args:    cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			r := channelListResult{Channels: []*store.Channel{}}
+			for _, c := range st.SortedChannels() {
+				if c.Provider == p.name {
+					r.Channels = append(r.Channels, c)
+				}
+			}
+			out.P.Print("channel "+p.name+" list", r, nil)
+			return nil
+		},
+	}
+}
+
+// channelView is a channel as `show` prints it: the JSON is the channel as
+// stored with the groups that hold it, and the text writes a long field
+// whole, on rows of its own that each start with "  | " (out.Lines.Record).
+type channelView struct {
+	*store.Channel
+	Groups []string `json:"groups,omitempty"`
+}
+
+func (v channelView) Text(w *out.Lines) { w.Record(v) }
+
+func channelShowCmd(p provider) *cobra.Command {
+	short := "Show one " + p.name + " channel; its credential by name, never a value"
+	if p.name == store.File {
+		short = "Show one file channel"
+	}
+	return &cobra.Command{
+		Use:   "show NAME",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			c, err := findChannel(st, p.name, args[0])
+			if err != nil {
+				return err
+			}
+			out.P.Print("channel "+p.name+" show", channelView{c, st.GroupsOf(store.KindChannel, c.Name)}, nil)
+			return nil
+		},
+	}
+}
+
+func channelTestCmd(p provider) *cobra.Command {
+	short := "Check that the network answers and lets kongkow in; publishes nothing"
+	if p.name == store.File {
+		short = "Check that the folder is there and kongkow may write in it"
+	}
+	return &cobra.Command{
+		Use:   "test NAME",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			c, err := findChannel(st, p.name, args[0])
+			if err != nil {
+				return err
+			}
+			if err := checkChannel(c); err != nil {
+				return err
+			}
+			if g.dryRun {
+				out.P.Print("channel "+p.name+" test", map[string]any{"channel": c.Name, "provider": c.Provider, "action": "would_test"}, nil)
+				return nil
+			}
+			res, err := testChannel(cmd.Context(), c)
+			if err != nil {
+				return err
+			}
+			out.P.Print("channel "+p.name+" test", testRow{Channel: c.Name, Provider: c.Provider, OK: true, To: res.To, Detail: res.Detail}, nil)
+			return nil
+		},
+	}
+}
+
+// testRow is the result of testing one channel.
+type testRow struct {
+	Channel  string `json:"channel"`
+	Provider string `json:"provider"`
+	OK       bool   `json:"ok"`
+	To       string `json:"to,omitempty"` // the chat, the server or the folder it checked
+	Detail   string `json:"detail,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Code     string `json:"code,omitempty"`
+}
+
+func (r testRow) Text(w *out.Lines) {
+	switch {
+	case g.dryRun:
+		w.Linef("%s  would be tested", store.ShowName(r.Channel))
+	case r.OK:
+		w.Linef("%s  ok  %s", store.ShowName(r.Channel), r.Detail)
+		if r.To != "" {
+			w.Linef("  to %s", r.To)
+		}
+	default:
+		w.Linef("%s  failed  %s", store.ShowName(r.Channel), r.Error)
+	}
+}
+
+// testOne tests the channel c, or says it would in a dry run.
+func testOne(ctx context.Context, c *store.Channel) testRow {
+	r := testRow{Channel: c.Name, Provider: c.Provider}
+	err := checkChannel(c)
+	if err == nil && g.dryRun {
+		r.OK, r.Detail = true, "would be tested"
+		return r
+	}
+	var res *dest.Result
+	if err == nil {
+		res, err = testChannel(ctx, c)
+	}
+	if err != nil {
+		r.Error, r.Code = dest.Redact(out.Plain(err)), toErr(err).Code
+		return r
+	}
+	r.OK, r.Detail, r.To = true, res.Detail, res.To
+	return r
+}
+
+// testChannel checks one channel without posting. Tests replace it.
+var testChannel = func(ctx context.Context, c *store.Channel) (*dest.Result, error) {
+	return dest.Test(ctx, c, vault.ResolveFor)
+}
+
+func channelEditCmd(p provider) *cobra.Command {
+	var f channelFlags
+	c := &cobra.Command{
+		Use:   "edit NAME",
+		Short: "Change some fields of a " + p.name + " channel",
+		Long: "Changes the fields given. Changing where posts go, the credential or --protected needs a person and --yes, " +
+			"and an AI agent cannot do it; the other fields of a protected channel need --yes.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			changed := cmd.Flags().Changed
+			slots, err := parseSlots(f.slots)
+			if err != nil {
+				return err
+			}
+			guarded := (p.field != "" && changed(p.field)) || changed("credential") || changed("protected")
+			if guarded {
+				if err := confirm(cmd, "changing where a channel sends posts, its credential or its protection"); err != nil {
+					return err
+				}
+			}
+			err = store.Update(func(s *store.State) error {
+				ch, err := findChannel(s, p.name, name)
+				if err != nil {
+					return err
+				}
+				if !guarded {
+					if err := protectChannel(cmd, ch, "editing it"); err != nil {
+						return err
+					}
+				}
+				if p.field != "" && changed(p.field) {
+					if err := checkText(p.field, f.where, whereOf(ch)); err != nil {
+						return err
+					}
+					setWhere(ch, f.where)
+				}
+				if changed("credential") {
+					ch.Credential = ""
+					if f.credential != "" {
+						if err := checkCredentialName(f.credential); err != nil {
+							return err
+						}
+						ch.Credential = vault.Ref(f.credential)
+					}
+				}
+				if changed("notes") {
+					if err := checkText("notes", f.notes, ch.Notes); err != nil {
+						return err
+					}
+					ch.Notes = f.notes
+				}
+				if changed("tags") {
+					tags := splitCSV(f.tags)
+					if err := checkTexts("tags", tags, ch.Tags); err != nil {
+						return err
+					}
+					ch.Tags = tags
+				}
+				if changed("protected") {
+					ch.Protected = f.protected
+				}
+				if changed("slots") {
+					ch.Slots = slots
+				}
+				if err := checkChannel(ch); err != nil {
+					return err
+				}
+				ch.UpdatedAt = time.Now().UTC()
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("channel "+p.name+" edit", true, map[string]any{"name": name})
+			out.P.Print("channel "+p.name+" edit", map[string]any{"name": name, "provider": p.name, "action": "changed"}, nil)
+			return nil
+		},
+	}
+	f.bind(c, p, true)
+	return depends(c)
+}
+
+func channelRenameCmd(p provider) *cobra.Command {
+	return personOnly(&cobra.Command{
+		Use:     "rename NAME NEW",
+		Aliases: []string{"mv"},
+		Short:   "Rename a " + p.name + " channel in every scheduled item and group",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name, to := args[0], args[1]
+			if err := store.CheckName("channel", to); err != nil {
+				return err
+			}
+			err := store.Update(func(s *store.State) error {
+				ch, err := findChannel(s, p.name, name)
+				if err != nil {
+					return err
+				}
+				if err := protectChannel(cmd, ch, "renaming it"); err != nil {
+					return err
+				}
+				if s.Channels[to] != nil {
+					return exists("channel", to, "pick another name")
+				}
+				delete(s.Channels, name)
+				ch.Name, ch.UpdatedAt = to, time.Now().UTC()
+				s.Channels[to] = ch
+				for _, it := range s.Items {
+					if it.Channel == name {
+						it.Channel = to
+					}
+				}
+				for _, gr := range s.Groups {
+					gr.Channels = renamed(gr.Channels, name, to)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("channel "+p.name+" rename", true, map[string]any{"name": name, "new": to})
+			out.P.Print("channel "+p.name+" rename", map[string]any{"name": name, "new": to, "provider": p.name, "action": "renamed"}, nil)
+			return nil
+		},
+	})
+}
+
+// renamed is names with from replaced by to, sorted.
+func renamed(names []string, from, to string) []string {
+	i := slices.Index(names, from)
+	if i < 0 {
+		return names
+	}
+	names[i] = to
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+func channelRemoveCmd(p provider) *cobra.Command {
+	left := "the account"
+	if p.name == store.File {
+		left = "the folder"
+	}
+	return personOnly(&cobra.Command{
+		Use:     "remove NAME",
+		Aliases: []string{"rm"},
+		Short:   "Forget a " + p.name + " channel and cancel its pending scheduled items; " + left + " is not touched",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			cancelled := []string{}
+			err := store.Update(func(s *store.State) error {
+				ch, err := findChannel(s, p.name, name)
+				if err != nil {
+					return err
+				}
+				if err := protectChannel(cmd, ch, "removing it"); err != nil {
+					return err
+				}
+				delete(s.Channels, name)
+				now := time.Now().UTC()
+				for _, it := range s.SortedItems() {
+					if it.Channel == name && it.Status == store.Pending {
+						it.Status, it.UpdatedAt = store.Cancelled, now
+						cancelled = append(cancelled, it.ID)
+					}
+				}
+				for _, gr := range s.Groups {
+					gr.Channels = slices.DeleteFunc(gr.Channels, func(n string) bool { return n == name })
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("channel "+p.name+" remove", true, map[string]any{"name": name, "cancelled": cancelled})
+			out.P.Print("channel "+p.name+" remove", removedResult{Name: name, Provider: p.name, Action: "removed", Cancelled: cancelled}, nil)
+			return nil
+		},
+	})
+}
+
+type removedResult struct {
+	Name      string   `json:"name"`
+	Provider  string   `json:"provider"`
+	Action    string   `json:"action"`
+	Cancelled []string `json:"cancelled"`
+}
+
+func (r removedResult) Text(w *out.Lines) {
+	w.Linef("removed %s", store.ShowName(r.Name))
+	if len(r.Cancelled) > 0 {
+		w.Linef("cancelled %s: %s", countOf(len(r.Cancelled), "scheduled item"), out.List(r.Cancelled))
+	}
+}
+
+type infoResult struct {
+	Channel  string `json:"channel"`
+	Provider string `json:"provider"`
+	*dest.Info
+}
+
+func (r infoResult) Text(w *out.Lines) {
+	w.Linef("%s  %s", store.ShowName(r.Channel), r.Account)
+	w.Linef("text: at most %d characters", r.TextLimit)
+	if r.Images == 0 {
+		w.Fixed("images: listed by path in the text\n")
+		return
+	}
+	w.Linef("images: at most %d, %d bytes each", r.Images, r.ImageBytes)
+}
+
+// accountInfo reads a channel's account and limits. Tests replace it.
+var accountInfo = func(ctx context.Context, c *store.Channel) (*dest.Info, error) {
+	return dest.AccountInfo(ctx, c, vault.ResolveFor)
+}
+
+func channelInfoCmd(p provider) *cobra.Command {
+	return &cobra.Command{
+		Use:   "info NAME",
+		Short: "Read the account and its limits from the " + p.name + " network; changes nothing",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			c, err := findChannel(st, p.name, args[0])
+			if err != nil {
+				return err
+			}
+			if err := checkChannel(c); err != nil {
+				return err
+			}
+			if g.dryRun {
+				out.P.Print("channel "+p.name+" info", map[string]any{"channel": c.Name, "provider": c.Provider, "action": "would_read"}, nil)
+				return nil
+			}
+			i, err := accountInfo(cmd.Context(), c)
+			if err != nil {
+				return err
+			}
+			out.P.Print("channel "+p.name+" info", infoResult{c.Name, c.Provider, i}, nil)
+			return nil
+		},
+	}
+}

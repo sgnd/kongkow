@@ -1,24 +1,33 @@
 # Run the scheduler yourself
 
-Scheduled posts (`kongkow post schedule`) are sent by
-`kongkow post status --run`. Run it in a loop on your own computer or
-server, so posts go out on time without any cloud service.
+Scheduled posts (`kongkow post publish NAME --to CHANNEL --at TIME` or
+`--next-slot`) are sent by `kongkow schedule start`. Run it on your own
+computer or server, so posts go out on time without any cloud service.
 
-## The loop
+## The scheduler
 
 ```bash
-kongkow post status --run --every 1m
+kongkow schedule start            # every minute until stopped
+kongkow schedule start --every 5m
+kongkow schedule start --once     # one round, for cron
+kongkow schedule stop             # the running one finishes its round and exits
 ```
 
-- It sends every due post now, then checks again every minute.
-- It prints one line of output for each round in which a post was sent.
-- A failed post does not stop it; `kongkow post status` shows why it failed.
-- Ctrl-C (or SIGTERM) stops it.
-- `--every` is at least 10 seconds.
+- It sends every due item now, then checks again every `--every` (at
+  least 10 seconds).
+- Before each round it tests the credential of every channel with a due
+  item; a bad one fails those items without sending.
+- It prints one envelope for each round in which an item ran.
+- A failed item does not stop it and is never retried by itself; it writes
+  a `NOTICE` line, and `kongkow schedule list --status failed` shows why.
+- One scheduler runs per data folder: a second gets `SCHEDULER_RUNNING`.
+  `kongkow status` says whether one runs and when its last round was.
+- Ctrl-C, SIGTERM or `kongkow schedule stop` stops it.
 
 The machine needs the same `~/.kongkow` as the one where you wrote the
-posts. If the vault has a passphrase, the loop needs `KONGKOW_VAULT_PASS`
-in its environment; keep that in a file only your user can read.
+posts. If the vault has a passphrase, the scheduler needs
+`KONGKOW_VAULT_PASS` in its environment; keep that in a file only your user
+can read.
 
 ## macOS: launchd
 
@@ -34,8 +43,8 @@ from `which kongkow`:
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/kongkow</string>
-    <string>post</string><string>status</string>
-    <string>--run</string><string>--every</string><string>1m</string>
+    <string>schedule</string><string>start</string>
+    <string>--every</string><string>1m</string>
     <string>-o</string><string>json</string>
   </array>
   <key>RunAtLoad</key><true/>
@@ -59,7 +68,7 @@ Save as `~/.config/systemd/user/kongkow-scheduler.service`:
 Description=kongkow scheduler
 
 [Service]
-ExecStart=%h/.local/bin/kongkow post status --run --every 1m -o json
+ExecStart=%h/.local/bin/kongkow schedule start --every 1m -o json
 Restart=on-failure
 # EnvironmentFile=%h/.config/kongkow/scheduler.env   # KONGKOW_VAULT_PASS, mode 0600
 
@@ -72,10 +81,19 @@ systemctl --user enable --now kongkow-scheduler
 loginctl enable-linger "$USER"   # keep it running after you log out
 ```
 
+## After an update from v0.3.0
+
+The scheduler of v0.3.0 was `kongkow post status --run --every 1m`. Stop it
+before you update: the first command of v0.4.0 moves the store, and a
+scheduler that still runs the old version would not see the moved items.
+Then change the line in the plist or the unit file to `schedule start` as
+above, and load it again.
+
 ## Check it
 
 ```bash
-kongkow post status
-kongkow doctor        # warns about a post stuck running
-kongkow audit --limit 10
+kongkow status
+kongkow schedule list
+kongkow doctor        # warns about an item stuck running
+kongkow audit list --limit 10
 ```

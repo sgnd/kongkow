@@ -1,4 +1,5 @@
-// Package dest publishes posts to Telegram, Mastodon, Bluesky and file sinks.
+// Package dest publishes posts to the channels of Telegram, Mastodon,
+// Bluesky and folders on disk.
 package dest
 
 import (
@@ -25,42 +26,50 @@ type Content struct {
 
 // Result is one publish outcome.
 type Result struct {
-	Dest   string `json:"dest"`
-	Kind   string `json:"kind"`
-	Target string `json:"target,omitempty"`
-	Path   string `json:"path,omitempty"`
-	URL    string `json:"url,omitempty"` // the live post, when it has a public page
-	Detail string `json:"detail,omitempty"`
+	Channel  string
+	Provider string
+	To       string // the chat, the server or the folder it went to
+	Path     string
+	URL      string // the live post, when it has a public page
+	Detail   string
 }
 
-// ResolveToken turns a secret reference into a token for one destination
-// kind and the host the token is sent to. The CLI passes vault.ResolveFor,
-// which refuses a stored secret that was set for another kind or host.
-type ResolveToken func(ref, kind, host string) (string, error)
+// Login is what a channel logs in with: a value, and the user name of a
+// password.
+type Login struct {
+	User  string
+	Value string
+}
 
-// Publish sends content to d. resolve is used for secret: refs.
-func Publish(ctx context.Context, d *store.Dest, c Content, resolve ResolveToken) (*Result, error) {
-	switch d.Kind {
-	case store.DestFile:
+// ResolveToken turns a credential reference into the login of a channel
+// of provider that sends it to host. The CLI passes vault.ResolveFor,
+// which refuses a credential that was added for another provider or host.
+type ResolveToken func(ref, provider, host string) (Login, error)
+
+// Publish sends content to d. resolve is used for its credential.
+func Publish(ctx context.Context, d *store.Channel, c Content, resolve ResolveToken) (*Result, error) {
+	switch d.Provider {
+	case store.File:
 		return publishFile(d, c)
-	case store.DestTelegram:
+	case store.Telegram:
 		return publishTelegram(ctx, d, c, resolve)
-	case store.DestMastodon:
+	case store.Mastodon:
 		return publishMastodon(ctx, d, c, resolve)
-	case store.DestBluesky:
+	case store.Bluesky:
 		return publishBluesky(ctx, d, c, resolve)
 	default:
-		return nil, out.Errorf("destination kind %s is not supported", out.Quote(d.Kind))
+		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}
 }
 
-// Test checks that a destination looks usable without publishing content.
-func Test(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, error) {
-	switch d.Kind {
-	case store.DestFile:
-		dir := strings.TrimSpace(d.Target)
+// Test checks that a channel answers and lets kongkow in, without
+// publishing anything.
+func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result, error) {
+	switch d.Provider {
+	case store.File:
+		dir := strings.TrimSpace(d.Dir)
 		if dir == "" {
-			return nil, out.Errorf("file destination needs --target DIR")
+			return nil, out.Errorf("a file channel needs --dir DIR")
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
@@ -72,30 +81,30 @@ func Test(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, er
 		if !fi.IsDir() {
 			return nil, out.Errorf("%s is not a directory", dir)
 		}
-		return &Result{Dest: d.Name, Kind: d.Kind, Target: dir, Detail: "directory writable"}, nil
-	case store.DestTelegram:
-		token, err := needToken(d, resolve, "bot token")
+		return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Detail: "directory writable"}, nil
+	case store.Telegram:
+		login, err := needLogin(d, resolve, "bot token")
 		if err != nil {
 			return nil, err
 		}
-		me, err := telegramGetMe(ctx, token)
+		me, err := telegramGetMe(ctx, login.Value)
 		if err != nil {
 			return nil, err
 		}
-		return &Result{Dest: d.Name, Kind: d.Kind, Target: d.Target, Detail: "bot @" + me}, nil
-	case store.DestMastodon:
+		return &Result{Channel: d.Name, Provider: d.Provider, To: d.Chat, Detail: "bot @" + me}, nil
+	case store.Mastodon:
 		return testMastodon(ctx, d, resolve)
-	case store.DestBluesky:
+	case store.Bluesky:
 		return testBluesky(ctx, d, resolve)
 	default:
-		return nil, out.Errorf("destination kind %s is not supported", out.Quote(d.Kind))
+		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}
 }
 
-func publishFile(d *store.Dest, c Content) (*Result, error) {
-	dir := strings.TrimSpace(d.Target)
+func publishFile(d *store.Channel, c Content) (*Result, error) {
+	dir := strings.TrimSpace(d.Dir)
 	if dir == "" {
-		return nil, out.Errorf("file destination needs --target DIR")
+		return nil, out.Errorf("a file channel needs --dir DIR")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -124,7 +133,7 @@ func publishFile(d *store.Dest, c Content) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Dest: d.Name, Kind: d.Kind, Target: dir, Path: path, Detail: "wrote file"}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Path: path, Detail: "wrote file"}, nil
 }
 
 func sanitizeFile(s string) string {

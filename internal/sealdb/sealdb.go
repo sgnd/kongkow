@@ -66,7 +66,10 @@ import (
 //     kongkow v0.2.0 ignores that tie, so it must not open such a store.
 //     The upgrade of the vault raises a format 1 store with RaiseFormat in
 //     the same step that ties its secrets.
-const Format = 2
+//   - 3: channels, credentials, groups and scheduled items in place of
+//     destinations, secrets, collections and jobs (kongkow v0.4.0). The
+//     move of the vault raises a format 2 store in the same step.
+const Format = 3
 
 // BusyTimeout is how long a writer waits for another writer.
 const BusyTimeout = 10 * time.Second
@@ -531,14 +534,31 @@ func newEmpty(dst string) error {
 	return f.Close()
 }
 
-// RaiseFormat marks a store of an older format with Format. It is written
-// with the step, so an older kongkow refuses the store from that commit on.
-func (t *Tx) RaiseFormat() error {
+// RaiseFormat marks a store of an older format with format to, at most
+// Format. It is written with the step, so an older kongkow refuses the
+// store from that commit on.
+func (t *Tx) RaiseFormat(to int) error {
 	if !t.write {
 		return ErrReadOnly
 	}
-	_, err := t.c.ExecContext(t.ctx, `UPDATE meta SET v=? WHERE k='format' AND CAST(v AS INTEGER)<?`, strconv.Itoa(Format), Format)
+	if to > Format {
+		return out.Errorf("sealdb: format %d is newer than this kongkow's %d", to, Format)
+	}
+	_, err := t.c.ExecContext(t.ctx, `UPDATE meta SET v=? WHERE k='format' AND CAST(v AS INTEGER)<?`, strconv.Itoa(to), to)
 	return err
+}
+
+// Format is the format number of the store as the step sees it.
+func (t *Tx) Format() (int, error) {
+	var v string
+	if err := t.c.QueryRowContext(t.ctx, `SELECT v FROM meta WHERE k='format'`).Scan(&v); err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, out.Errorf("sealdb: format %s is not a number", v)
+	}
+	return n, nil
 }
 
 // syncFile flushes path and its folder to disk; VACUUM INTO does not take
