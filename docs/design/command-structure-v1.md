@@ -59,6 +59,10 @@ kongkow
 Planned providers, not in v0.4.0: `threads`, `x`, `linkedin`. Each arrives
 as a new provider with the same eight verbs and its own typed flags.
 
+Also not in v0.4.0: `agent mcp start` and `agent mcp stop`. They keep their
+place in the tree and ship with the roadmap step "Agents over MCP"
+([plan.md](../plan.md)).
+
 Not in the CLI, by design: sync, the hosted scheduler, approval from a
 phone, teams, accounts and billing. They belong to the paid apps and cloud.
 
@@ -276,7 +280,7 @@ publish person only.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `status` | | Whether the scheduler runs and when its last round was, the next due items, failed items not yet looked at, and whether the MCP server runs. It only shows. |
+| `status` | | Whether the scheduler runs and when its last round was, the next due items, failed items not yet looked at. From the step "Agents over MCP" on, also whether the MCP server runs. It only shows. |
 | `export` | `--file PATH` (required) | Saves channels, credentials, posts, groups, bookmarks, scheduled items and settings to one file, sealed with a generated 256-bit key that is shown once. Person only. |
 | `import` | `--file PATH` (required) | Loads a file made by `export`; asks for its key hidden. Refuses when a name already exists, unless `--yes`. Person only. |
 
@@ -286,8 +290,8 @@ publish person only.
 |---|---|---|
 | `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|all` (default `all`), `--project` | Writes the skill for the agent. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
 | `agent skill uninstall` | the same flags | Removes what `install` wrote, and nothing else. |
-| `agent mcp start` | | Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
-| `agent mcp stop` | | Stops a running MCP server. |
+| `agent mcp start` | | Ships after v0.4.0, with the roadmap step "Agents over MCP" ([plan.md](../plan.md)). Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
+| `agent mcp stop` | | Ships with `agent mcp start`. Stops a running MCP server. |
 | `audit list` | `--limit N` (default 20, 0 is all), `--since TIME` | Newest entries: who, what command, on what, the result. |
 | `audit check` | | Checks the audit chain was not changed. Exit 1 with the first bad entry when it was. |
 | `audit export` | `--file PATH`, `--since TIME` | Saves the audit log as JSON lines. Person only. |
@@ -461,7 +465,7 @@ first time a v0.4.0 command that writes is run.
 
 | Test | Fails when |
 |---|---|
-| Tree | a command exists that this spec does not list, or the other way round (read from `schema`) |
+| Tree | a command exists that this spec does not list, or the other way round (read from `schema`). The two `agent mcp` commands are left out until the step "Agents over MCP" ships them |
 | Person-only table | a command path has no row in section 6, or an agent run of a "refused" row does anything but `NEEDS_PERSON` |
 | No old names | any help text, output field, error code or doc holds `dest`, `secret`, `collection`, `guide`, `--kind`, `--target`, `--secret-ref`, `--reveal` as a command, flag or field |
 | No value out | a credential value, set in a test, appears in any output, error, log, audit entry, export header or process argument |
@@ -482,5 +486,7 @@ first time a v0.4.0 command that writes is run.
 
 - `post create --file` for many posts at once, and recycling a post.
 - Providers `threads`, `x`, `linkedin`.
+- `agent mcp start` and `agent mcp stop`: they ship with the roadmap step
+  "Agents over MCP".
 - `credential store` (secrets kept in an outside manager).
 - Everything paid: sync, hosted scheduler, approval, teams.

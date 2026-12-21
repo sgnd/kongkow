@@ -102,9 +102,10 @@ set it again.
 Run it under launchd or systemd on your own machine:
 [docs/self-host.md](docs/self-host.md).
 
-Every post that goes out keeps its proof: the live link (Mastodon, Bluesky,
-a public Telegram channel) or the file path, shown by `post status`. A job
-that fails writes a `NOTICE` line to stderr, and `kongkow doctor` lists
+`post publish` prints the proof of each post: the live link (Mastodon,
+Bluesky, a public Telegram channel), the file path, or the message number
+for a private Telegram chat. A scheduled post keeps its proof, and
+`post status` shows it. A job that fails writes a `NOTICE` line to stderr, and `kongkow doctor` lists
 failures of the last 7 days and tests the token of every destination that
 has a scheduled post, so a dead token shows up before the post is due.
 
@@ -143,8 +144,9 @@ is available when the AGPL does not fit. See [CLA.md](CLA.md) for contributions.
 
 ## Related
 
-- Product site: [efolusi.com](https://efolusi.com) (separate from this local-first OSS CLI).
+- Product site: [kongkow.efolusi.com](https://kongkow.efolusi.com).
+- Roadmap, with what the paid plan adds: [docs/plan.md](docs/plan.md).
 - Server and DevOps work belongs in [komando](https://github.com/sgnd/komando),
   not here.
-- Future Sync/Team ideas are sketched only in
+- Earlier sketches of sync and team features:
   [docs/design/extensions.md](docs/design/extensions.md). None of it is built.
