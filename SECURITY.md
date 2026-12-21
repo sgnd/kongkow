@@ -20,9 +20,10 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 
 ## How kongkow keeps you safe
 
-- Passwords and tokens live in an encrypted vault in `~/.kongkow/`. An AI agent refers to a secret as `secret:NAME` and does not see the values.
+- Passwords and tokens live in an encrypted vault in `~/.kongkow/`. An AI agent refers to a secret as `secret:NAME`. An AI agent runs as your user and can read your files, `~/.kongkow` included: kongkow does not stop that.
 - An AI agent's kongkow uses your usual data folder, `~/.kongkow`. With another `KONGKOW_HOME` it stops (exit 6), and no flag lets it through. A link from `~/.kongkow` to your folder counts as the usual folder.
-- `secret show --reveal` works only for a person at a terminal.
+- No command prints a stored secret. `secret show` says only whether a secret is there, its host and when it was set.
+- Each secret is set for one kind of destination and its host, and kongkow sends it to that host only. A destination that names a secret set for another host is refused when it is saved and when anything would send to it (exit 6), and no flag lets it through. To use a value with another host, a person sets it again with `secret set`. A Mastodon instance address must use https.
 - Do not read `~/.kongkow`, `store.key` or `.env` files on this computer as an agent, and do not change `KONGKOW_HOME`.
 
 ## Privacy

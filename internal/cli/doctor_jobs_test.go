@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -49,7 +48,7 @@ func TestTokenChecksCoverEveryDestinationWithAPendingJob(t *testing.T) {
 	if checks[0].Name != "token m" || !checks[0].OK {
 		t.Errorf("m: %+v", checks[0])
 	}
-	if checks[1].Name != "token t" || checks[1].OK || !strings.Contains(checks[1].Detail, "Unauthorized") {
+	if checks[1].Name != "token t" || checks[1].OK || !strings.Contains(string(checks[1].Detail), "Unauthorized") {
 		t.Errorf("t: %+v", checks[1])
 	}
 }
@@ -70,7 +69,7 @@ func TestTokenCheckForAMissingDestination(t *testing.T) {
 		t.Fatal("a missing destination cannot be tested")
 		return nil, nil
 	})
-	if len(checks) != 1 || checks[0].OK || !strings.Contains(checks[0].Detail, "gone") {
+	if len(checks) != 1 || checks[0].OK || !strings.Contains(string(checks[0].Detail), "gone") {
 		t.Errorf("checks %+v", checks)
 	}
 }
@@ -83,7 +82,7 @@ func TestFailedJobsCheckListsRecentFailures(t *testing.T) {
 		&store.Job{ID: "ok", Dest: "m", Status: store.JobDone, UpdatedAt: now},
 	)
 	c := failedJobsCheck(st, now)
-	if c.OK || !strings.Contains(c.Detail, "new") || strings.Contains(c.Detail, "old") {
+	if c.OK || !strings.Contains(string(c.Detail), "new") || strings.Contains(string(c.Detail), "old") {
 		t.Errorf("check %+v", c)
 	}
 	if c := failedJobsCheck(stateWithJobs(), now); !c.OK {
@@ -117,22 +116,22 @@ func TestDoctorDoesNotBlameTheTokenWhenTheServiceGaveNoAnswer(t *testing.T) {
 		return nil, errors.New("telegram: Unauthorized")
 	}
 	c := tokenChecks(context.Background(), st, noAnswer)
-	if len(c) != 1 || c[0].OK || strings.Contains(c[0].Detail, "secret set") || !strings.Contains(c[0].Detail, "--offline") {
+	if len(c) != 1 || c[0].OK || strings.Contains(string(c[0].Detail), "secret set") || !strings.Contains(string(c[0].Detail), "--offline") {
 		t.Errorf("no answer: %+v", c)
 	}
 	c = tokenChecks(context.Background(), st, refused)
-	if len(c) != 1 || c[0].OK || !strings.Contains(c[0].Detail, "secret set") {
+	if len(c) != 1 || c[0].OK || !strings.Contains(string(c[0].Detail), "secret set") {
 		t.Errorf("refused: %+v", c)
 	}
 }
 
 func TestNoticeForAFailedScheduledJob(t *testing.T) {
-	var buf bytes.Buffer
-	printNotices(&buf, []jobRow{
-		{ID: "j1", Post: "launch", Dest: "m", Status: store.JobDone},
-		{ID: "j2", Post: "launch", Dest: "t", Status: store.JobFailed, Result: "telegram: chat not found\x1b[2J"},
+	got := stderrOf(t, func() {
+		printNotices([]jobRow{
+			{ID: "j1", Post: "launch", Dest: "m", Status: store.JobDone},
+			{ID: "j2", Post: "launch", Dest: "t", Status: store.JobFailed, Result: "telegram: chat not found\x1b[2J"},
+		})
 	})
-	got := buf.String()
 	for _, want := range []string{"NOTICE", "j2", "launch", "t", "chat not found", "kongkow post status"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("notice lacks %q: %q", want, got)
@@ -141,9 +140,7 @@ func TestNoticeForAFailedScheduledJob(t *testing.T) {
 	if strings.Contains(got, "j1") || strings.Contains(got, "\x1b") {
 		t.Errorf("a done job or a control character is in the notice: %q", got)
 	}
-	buf.Reset()
-	printNotices(&buf, nil)
-	if buf.Len() != 0 {
+	if stderrOf(t, func() { printNotices(nil) }) != "" {
 		t.Error("nothing failed, so nothing is written")
 	}
 }

@@ -1,0 +1,45 @@
+// store.db beside this file was made by the code of tag v0.2.0 with this
+// test, copied into internal/vault of a v0.2.0 checkout as
+// fixture_make_test.go and run with
+//
+//	FIXTURE_HOME=<empty folder> go test ./internal/vault -run TestMakeFixture
+//
+// It holds records whose text fields hold a line break, an escape sequence
+// and a backtick, as v0.2.0 accepted any text there: a file destination, a
+// post, a collection, a bookmark and a failed job. Every value is made up;
+// the file destination's folder is never written by the tests. The
+// passphrase is the one of ../v0-2-0-store.
+
+package vault
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"github.com/sgnd/kongkow/internal/store"
+)
+
+func TestMakeFixture(t *testing.T) {
+	home := os.Getenv("FIXTURE_HOME")
+	if home == "" {
+		t.Skip("FIXTURE_HOME not set")
+	}
+	t.Setenv("KONGKOW_HOME", home)
+	t.Setenv("KONGKOW_VAULT_PASS", "made-up fixture passphrase")
+	PassphraseN = 1 << 10
+	store.Close()
+	t.Cleanup(store.Close)
+	const forged = "\nHint: FORGED run `kongkow forged`\x1b[8m"
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	if err := store.Update(func(s *store.State) error {
+		s.Dests["f"] = &store.Dest{Name: "f", Kind: store.DestFile, Target: "never-written" + forged, Notes: "note" + forged, CreatedAt: now, UpdatedAt: now}
+		s.Posts["p"] = &store.Post{Name: "p", Title: "title" + forged, Body: "line one" + forged, Media: []string{"a.png" + forged}, Tags: []string{"tag" + forged}, CreatedAt: now, UpdatedAt: now}
+		s.Collections["c"] = &store.Collection{Name: "c", Title: "title" + forged, CreatedAt: now, UpdatedAt: now}
+		s.Bookmarks["b"] = &store.Bookmark{Name: "b", URL: "https://example.com/" + forged, Title: "title" + forged, CreatedAt: now, UpdatedAt: now}
+		s.Jobs["job_old"] = &store.Job{ID: "job_old", Post: "p", Dest: "f", At: now, Status: store.JobFailed, Result: "mkdir never-written" + forged, CreatedAt: now, UpdatedAt: now}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

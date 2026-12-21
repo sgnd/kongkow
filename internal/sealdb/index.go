@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
+
+	"github.com/sgnd/kongkow/internal/out"
 )
 
 // The store's index binds every record row to the store's state: the
@@ -57,7 +58,7 @@ func (t *Tx) index() (*ixState, error) {
 			return nil, err
 		}
 		if n > 0 {
-			return nil, fmt.Errorf("record %s: %w", generationID, ErrTampered)
+			return nil, out.Errorf("record %s: %w", generationID, ErrTampered)
 		}
 		err = t.indexFromRows(s)
 	case err != nil:
@@ -81,13 +82,13 @@ func (s *ixState) decode(b []byte) error {
 	num, rest, found := bytes.Cut(b, []byte{'\n'})
 	n, err := strconv.ParseUint(string(num), 10, 64)
 	if err != nil {
-		return fmt.Errorf("record %s: %w", generationID, ErrTampered)
+		return out.Errorf("record %s: %w", generationID, ErrTampered)
 	}
 	s.gen = n
 	if !found {
 		return errNoIndex
 	}
-	bad := fmt.Errorf("record %s: %w", generationID, ErrTampered)
+	bad := out.Errorf("record %s: %w", generationID, ErrTampered)
 	if len(rest) < 40 {
 		return bad
 	}
@@ -189,7 +190,7 @@ func (t *Tx) checkRow(id string, ver uint64, exists bool) error {
 	}
 	e, ok := s.m[id]
 	if ok != exists || (ok && e.ver != ver) {
-		return fmt.Errorf("record %s: %w", id, ErrTampered)
+		return out.Errorf("record %s: %w", id, ErrTampered)
 	}
 	return nil
 }
@@ -202,7 +203,7 @@ func (t *Tx) checkList(typ string, seen map[string]bool) error {
 	}
 	for id, e := range s.m {
 		if e.typ == typ && !e.del && !seen[id] && !s.touched[id] {
-			return fmt.Errorf("record %s: %w", id, ErrTampered)
+			return out.Errorf("record %s: %w", id, ErrTampered)
 		}
 	}
 	return nil

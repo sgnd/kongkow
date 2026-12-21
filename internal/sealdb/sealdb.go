@@ -43,7 +43,6 @@ import (
 	"database/sql/driver"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -55,12 +54,19 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/sealrow"
 )
 
 // Format is the database format this kongkow writes. A file with a higher
-// number was made by a newer kongkow.
-const Format = 1
+// number was made by a newer kongkow, which refuses it with ErrNewerFormat.
+//
+//   - 1: kongkow v0.2.0 and older.
+//   - 2: each secret is tied to the host it is sent to (kongkow v0.3.0).
+//     kongkow v0.2.0 ignores that tie, so it must not open such a store.
+//     The upgrade of the vault raises a format 1 store with RaiseFormat in
+//     the same step that ties its secrets.
+const Format = 2
 
 // BusyTimeout is how long a writer waits for another writer.
 const BusyTimeout = 10 * time.Second
@@ -237,7 +243,7 @@ func (d *DB) init(ctx context.Context) error {
 func (d *DB) checkOpened(tx *Tx, v string) error {
 	n, err := strconv.Atoi(v)
 	if err != nil {
-		return fmt.Errorf("sealdb: format %q is not a number", v)
+		return out.Errorf("sealdb: format %s is not a number", v)
 	}
 	if n > Format {
 		return ErrNewerFormat
@@ -247,7 +253,7 @@ func (d *DB) checkOpened(tx *Tx, v string) error {
 			return ErrWrongKey
 		}
 		if errors.Is(err, ErrNotFound) {
-			return fmt.Errorf("record %s: %w", keycheckID, ErrTampered)
+			return out.Errorf("record %s: %w", keycheckID, ErrTampered)
 		}
 		return err
 	}
@@ -378,7 +384,7 @@ func (d *DB) nested(write bool, fn func(*Tx) error) error {
 		return fn(&Tx{ctx: outer.ctx, c: outer.c, key: outer.key, write: false, ix: outer.ix})
 	}
 	if !outer.write {
-		return fmt.Errorf("%w: a change inside a read step", ErrNested)
+		return out.Errorf("%w: a change inside a read step", ErrNested)
 	}
 	d.depth++
 	sp := "sp" + strconv.Itoa(d.depth)
@@ -441,16 +447,9 @@ func (d *DB) Backup(ctx context.Context, dst string) error {
 		return err
 	}
 	defer release()
-	if _, err := os.Lstat(dst); err == nil {
-		return fmt.Errorf("sealdb: %s already exists", dst)
-	}
-	f, err := os.OpenFile(dst, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	if err := newEmpty(dst); err != nil {
 		return err
 	}
-	f.Close()
-	// VACUUM INTO refuses a non-empty file; an empty one made with 0600
-	// keeps the copy private
 	uri, err := fileURI(dst, nil)
 	if err == nil {
 		_, err = d.db.ExecContext(ctx, `VACUUM INTO ?`, uri)
@@ -461,6 +460,84 @@ func (d *DB) Backup(ctx context.Context, dst string) error {
 	if err != nil {
 		os.Remove(dst)
 	}
+	return err
+}
+
+// CopyTo writes a copy of the store as last committed to dst, which must
+// not exist, mode 0600, flushed to disk. It is called inside a step before
+// the step changes anything, and the step keeps its lock all through: a
+// write step's copy is the store no other process can change until the
+// step ends.
+//
+// The step's own connection cannot copy (SQLite runs no VACUUM inside a
+// transaction), so a second SQLite connection of this process reads the
+// file. The store file is never opened outside SQLite here: on POSIX
+// systems closing any descriptor of a file drops every lock the process
+// holds on it, and SQLite keeps its own descriptors open while a lock is
+// held.
+func (t *Tx) CopyTo(dst string) error {
+	if t.changed {
+		return errors.New("sealdb: a copy is taken before the step changes the store")
+	}
+	var path string
+	if err := t.c.QueryRowContext(t.ctx, `SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); err != nil {
+		return err
+	}
+	if err := newEmpty(dst); err != nil {
+		return err
+	}
+	q := url.Values{}
+	q.Set("mode", "ro")
+	q.Add("_pragma", "busy_timeout("+strconv.Itoa(int(BusyTimeout/time.Millisecond))+")")
+	src, err := fileURI(path, q)
+	if err != nil {
+		os.Remove(dst)
+		return err
+	}
+	err = vacuumInto(t.ctx, src, dst)
+	if err == nil {
+		err = syncFile(dst)
+	}
+	if err != nil {
+		os.Remove(dst)
+	}
+	return err
+}
+
+func vacuumInto(ctx context.Context, src, dst string) error {
+	sdb, err := sql.Open("sqlite", src)
+	if err != nil {
+		return err
+	}
+	defer sdb.Close()
+	uri, err := fileURI(dst, nil)
+	if err != nil {
+		return err
+	}
+	_, err = sdb.ExecContext(ctx, `VACUUM INTO ?`, uri)
+	return err
+}
+
+// newEmpty makes dst as an empty file with mode 0600: VACUUM INTO refuses
+// a non-empty file, and one made first keeps the copy private.
+func newEmpty(dst string) error {
+	if _, err := os.Lstat(dst); err == nil {
+		return out.Errorf("sealdb: %s already exists", dst)
+	}
+	f, err := os.OpenFile(dst, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// RaiseFormat marks a store of an older format with Format. It is written
+// with the step, so an older kongkow refuses the store from that commit on.
+func (t *Tx) RaiseFormat() error {
+	if !t.write {
+		return ErrReadOnly
+	}
+	_, err := t.c.ExecContext(t.ctx, `UPDATE meta SET v=? WHERE k='format' AND CAST(v AS INTEGER)<?`, strconv.Itoa(Format), Format)
 	return err
 }
 
@@ -530,10 +607,10 @@ func head(del bool, mtime int64, data []byte) []byte {
 func (t *Tx) open(id, typ string, ver uint64, mtime int64, del int, sealed []byte) (Record, error) {
 	plain, err := t.key.Open(sealrow.Row{ID: id, Type: typ, Version: ver}, sealed)
 	if err != nil {
-		return Record{}, fmt.Errorf("record %s: %w", id, err)
+		return Record{}, out.Errorf("record %s: %w", id, err)
 	}
 	if len(plain) < headLen || (plain[0] != 0) != (del != 0) || int64(binary.BigEndian.Uint64(plain[1:])) != mtime {
-		return Record{}, fmt.Errorf("record %s: %w", id, ErrTampered)
+		return Record{}, out.Errorf("record %s: %w", id, ErrTampered)
 	}
 	return Record{ID: id, Type: typ, Version: ver, MTime: time.Unix(0, mtime), Deleted: del != 0, Data: plain[headLen:]}, nil
 }
@@ -641,7 +718,7 @@ func (t *Tx) Put(typ, id string, data []byte) (Record, error) {
 		case err != nil:
 			return Record{}, err
 		case old != typ:
-			return Record{}, fmt.Errorf("sealdb: record %s is a %s, not a %s", id, old, typ)
+			return Record{}, out.Errorf("sealdb: record %s is a %s, not a %s", id, old, typ)
 		}
 	}
 	if err := t.touch(id); err != nil {

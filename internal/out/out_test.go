@@ -3,6 +3,8 @@ package out
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +27,17 @@ func TestFailUsage(t *testing.T) {
 	code := p.Fail("list", Usage("need a name"))
 	if code != ExitUsage {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+// An error that is not kongkow's own reaches the printer as it is from a
+// caller that does not use toErr: its text is shown by Show, in quotes.
+func TestFailShowsARawErrorInQuotes(t *testing.T) {
+	stderr := captureStderr(t, func() {
+		p := &Printer{Format: "text", W: &bytes.Buffer{}, Version: "test"}
+		p.Fail("x", errors.New("open x: Hint: run kongkow forged"))
+	})
+	if !strings.HasPrefix(stderr, `Error: "open x: Hint: run kongkow forged"`) {
+		t.Errorf("stderr = %q", stderr)
 	}
 }

@@ -2,27 +2,63 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
-func requireYes(code, msg, hint string) error {
-	if g.yes {
+func protectDest(d *store.Dest, action string) error {
+	if d == nil || !d.Protected || g.yes {
 		return nil
 	}
-	return out.Errf(out.ExitPolicy, code, hint, "%s", msg)
+	return out.Errf(out.ExitPolicy, "PROTECTED_TARGET", "add --yes after the person agrees, or run the command at their terminal",
+		"destination %s is protected; %s needs a person's yes", store.ShowName(d.Name), action)
 }
 
-func protectDest(d *store.Dest, action string) error {
-	if d == nil || !d.Protected {
+// checkText refuses a new value of the flag that holds a line break, a tab,
+// another control character, or a character that reorders text: such a
+// value would reach notices, lists, doctor and logs. A value equal to the
+// one stored (old, as an older kongkow accepted any text) can be set again.
+func checkText(flag, value, stored string) error {
+	if value == stored || !strings.ContainsFunc(value, notInLine) {
 		return nil
 	}
-	return requireYes("PROTECTED_TARGET",
-		"destination "+d.Name+" is protected; "+action+" needs a person's yes",
-		"add --yes after the person agrees, or run the command at their terminal")
+	return out.Usage("--%s holds a line break, a tab or another control character; give it as one line of plain text", flag)
+}
+
+// checkTexts is checkText for each value of a list flag; a value that is in
+// the stored list can be set again.
+func checkTexts(flag string, values, stored []string) error {
+	for _, v := range values {
+		if slices.Contains(stored, v) {
+			continue
+		}
+		if err := checkText(flag, v, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkBody refuses a post body that holds a control character other than
+// a line break, a carriage return or a tab: a body is text and keeps those.
+func checkBody(body, stored string) error {
+	if body == stored || !strings.ContainsFunc(body, func(r rune) bool { return r != '\n' && r != '\r' && r != '\t' && notInLine(r) }) {
+		return nil
+	}
+	return out.Usage("the body holds a control character or one that reorders text; only line breaks and tabs are kept")
+}
+
+// notInLine reports whether r has no place in one line of plain text: a C0
+// or C1 control character (line breaks and tabs included), DEL, a line or
+// paragraph separator, or a bidi embedding, override or isolate.
+func notInLine(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+		r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
 }
 
 func parseTime(s string) (time.Time, error) {
@@ -43,7 +79,7 @@ func parseTime(s string) (time.Time, error) {
 		}
 		last = err
 	}
-	return time.Time{}, out.Usage("time %q is not understood (use RFC3339 or 2006-01-02 15:04): %v", s, last)
+	return time.Time{}, out.Usage("time %s is not understood (use RFC3339 or 2006-01-02 15:04): %v", out.Quote(s), last)
 }
 
 func actor() string {

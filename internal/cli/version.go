@@ -15,8 +15,8 @@ type versionInfo struct {
 	Arch    string `json:"arch"`
 }
 
-func (v versionInfo) Text() string {
-	return "kongkow " + v.Version + " (" + v.Go + " " + v.OS + "/" + v.Arch + ")\n"
+func (v versionInfo) Text(w *out.Lines) {
+	w.Linef("kongkow %s (%s %s/%s)", v.Version, v.Go, v.OS, v.Arch)
 }
 
 func versionCmd() *cobra.Command {

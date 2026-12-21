@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,11 +26,23 @@ func collectionAddCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			name := args[0]
+			if err := store.CheckName("collection", name); err != nil {
+				return err
+			}
+			if err := checkText("title", title, ""); err != nil {
+				return err
+			}
+			if err := checkText("notes", notes, ""); err != nil {
+				return err
+			}
+			if err := checkTexts("tags", splitCSV(tags), nil); err != nil {
+				return err
+			}
 			now := time.Now().UTC()
 			err := store.Update(func(s *store.State) error {
 				if s.Collections[name] != nil {
 					return out.Errf(out.ExitConflict, "EXISTS", "pick another name",
-						"collection %q already exists", name)
+						"collection %s already exists", out.Quote(name))
 				}
 				s.Collections[name] = &store.Collection{
 					Name: name, Title: title, Notes: notes, Tags: splitCSV(tags),
@@ -64,21 +75,25 @@ type collectionRow struct {
 	Posts int    `json:"posts"`
 }
 
-func (r collectionListResult) Text() string {
+func (r collectionListResult) Text(w *out.Lines) {
 	if len(r.Collections) == 0 {
-		return "No collections yet: kongkow collection add NAME\n"
+		w.Fixed("No collections yet: kongkow collection add NAME\n")
+		return
 	}
-	var b strings.Builder
 	for _, c := range r.Collections {
-		line := c.Name
-		if c.Title != "" {
-			line += "  " + c.Title
+		if c.Title == "" {
+			w.Linef("%s  %s", store.ShowName(c.Name), countOf(c.Posts, "post"))
+			continue
 		}
-		line += "  " + countOf(c.Posts, "post")
-		b.WriteString(line + "\n")
+		w.Linef("%s  %s  %s", store.ShowName(c.Name), c.Title, countOf(c.Posts, "post"))
 	}
-	return b.String()
 }
+
+// collectionView is a collection as `collection show` prints it (see
+// destView).
+type collectionView struct{ *store.Collection }
+
+func (v collectionView) Text(w *out.Lines) { w.Record(v.Collection) }
 
 func collectionListCmd() *cobra.Command {
 	return &cobra.Command{
@@ -120,9 +135,9 @@ func collectionShowCmd() *cobra.Command {
 			if c == nil {
 				return out.Errf(out.ExitNotFound, "COLLECTION_NOT_FOUND",
 					"check the name; `kongkow collection list` shows collections",
-					"collection %q is not in the store", args[0])
+					"collection %s is not in the store", out.Quote(args[0]))
 			}
-			out.P.Print("collection show", c, nil)
+			out.P.Print("collection show", collectionView{c}, nil)
 			return nil
 		},
 	}
@@ -139,7 +154,7 @@ func collectionRmCmd() *cobra.Command {
 				if s.Collections[name] == nil {
 					return out.Errf(out.ExitNotFound, "COLLECTION_NOT_FOUND",
 						"check the name; `kongkow collection list` shows collections",
-						"collection %q is not in the store", name)
+						"collection %s is not in the store", out.Quote(name))
 				}
 				delete(s.Collections, name)
 				for _, p := range s.Posts {

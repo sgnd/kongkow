@@ -28,7 +28,7 @@ func fakeTelegram(t *testing.T, reply string) *map[string]any {
 	return &got
 }
 
-func tokenResolver(ref string) (string, error) { return "TOKEN", nil }
+func tokenResolver(ref, kind, host string) (string, error) { return "TOKEN", nil }
 
 func tgDest() *store.Dest {
 	return &store.Dest{Name: "tg", Kind: store.DestTelegram, Target: "42", SecretRef: "secret:tg"}

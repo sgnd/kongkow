@@ -52,9 +52,12 @@ Destinations
   A --protected destination needs --yes to edit, remove or publish.
 
 Secrets
-  kongkow secret set NAME
-  kongkow secret list
-  kongkow secret show NAME --reveal   person at a terminal only
+  kongkow secret set NAME --kind telegram|bluesky
+  kongkow secret set NAME --kind mastodon --target https://INSTANCE
+  A secret goes only to the host it was set for; to use it with another
+  host, a person sets it again. SECRET_NOT_FOR_HOST (exit 6) means stop.
+  kongkow secret list          names and the host each is for
+  kongkow secret show NAME   whether it is there and when it was set; no command prints a value
   kongkow secret rm NAME
 
 Audit
@@ -62,7 +65,7 @@ Audit
 
 Agents
   Prefer -o json when branching on errors; -o text to read prose.
-  Never add --yes or --reveal on your own. Exit 6 means stop and ask.
+  Never add --yes on your own. Exit 6 means stop and ask.
   Do not read ~/.kongkow, store.key or .env, and do not change KONGKOW_HOME.
   Dry-run publishes with: kongkow post publish NAME --to DEST --dry-run
 
@@ -78,7 +81,8 @@ type guideResult struct {
 	TextBody string `json:"text"`
 }
 
-func (g guideResult) Text() string { return g.TextBody }
+// Text writes the playbook; TextBody holds it for JSON.
+func (g guideResult) Text(w *out.Lines) { w.Fixed(guideText) }
 
 func guideCmd() *cobra.Command {
 	c := &cobra.Command{
@@ -90,7 +94,7 @@ func guideCmd() *cobra.Command {
 			if len(args) == 1 {
 				topic := strings.ToLower(args[0])
 				if !strings.Contains(strings.ToLower(guideText), topic) {
-					return out.Usage("unknown guide topic %q; try `kongkow guide`", args[0])
+					return out.Usage("unknown guide topic %s; try `kongkow guide`", out.Quote(args[0]))
 				}
 			}
 			out.P.Print("guide", guideResult{TextBody: body}, nil)
