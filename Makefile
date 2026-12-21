@@ -51,7 +51,8 @@ dist: bins ## Release archives and checksums.txt into dist/
 	    *) tar -C $$d -czf dist/$$name.tar.gz kongkow ;; \
 	  esac || exit 1; \
 	done
-	@cd dist && (command -v sha256sum >/dev/null && sha256sum *.tar.gz *.zip || shasum -a 256 *.tar.gz *.zip) >checksums.txt
+	@# the first line names the version and the day, so the release signature covers them
+	@cd dist && { echo "kongkow-release $(VERSION) $$(date -u +%Y-%m-%d)"; command -v sha256sum >/dev/null && sha256sum *.tar.gz *.zip || shasum -a 256 *.tar.gz *.zip; } >checksums.txt
 	@ls dist
 
 clean: ## Remove build output
