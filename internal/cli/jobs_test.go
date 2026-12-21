@@ -379,10 +379,59 @@ func TestAltText(t *testing.T) {
 	}
 }
 
-// A due item of a protected channel needs a person's --yes: an AI agent's
-// --yes does not count, so its scheduler fails the item and writes nothing.
-// A person's --yes sends it.
-func TestAnAgentsSchedulerSendsNothingToAProtectedChannel(t *testing.T) {
+// A person's --yes when scheduling to a protected channel is the yes for
+// that item: the scheduler, started without --yes as docs/self-host.md
+// shows, sends it, also when an AI agent runs the round.
+func TestAPersonsItemForAProtectedChannelIsSent(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	if err := store.Update(func(s *store.State) error {
+		for _, it := range s.Items {
+			it.At = time.Now().Add(-time.Minute).UTC()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	asAgent(t, filepath.Dir(outDir))
+	run(t, 0, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Done {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 1 {
+		t.Fatalf("%d files written", len(ents))
+	}
+}
+
+// A post changed after the person's yes is not what the person agreed to
+// send: its item for a protected channel fails, and nothing is written.
+func TestAPostChangedAfterTheYesIsNotSent(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	if err := store.Update(func(s *store.State) error {
+		for _, it := range s.Items {
+			it.At = time.Now().Add(-time.Minute).UTC()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "post", "edit", "n1", "--body", "changed later")
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "changed") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written", len(ents))
+	}
+}
+
+// An item of a protected channel that no person said yes to (here: made
+// before the channel was protected, as an AI agent may) is not sent. The
+// scheduler's own --yes does not count, from an agent or from a person.
+func TestAnItemWithoutAPersonsYesIsNotSent(t *testing.T) {
 	outDir := setupJobs(t)
 	id := addDue(t, "n1", "f1")
 	if err := store.Update(func(s *store.State) error { s.Channels["f1"].Protected = true; return nil }); err != nil {
@@ -390,19 +439,32 @@ func TestAnAgentsSchedulerSendsNothingToAProtectedChannel(t *testing.T) {
 	}
 	asAgent(t, filepath.Dir(outDir))
 	run(t, 1, "schedule", "start", "--once", "--yes")
-	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "protected") {
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "no person said yes") {
 		t.Fatalf("status %q, result %q", it.Status, it.Result)
-	}
-	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
-		t.Fatalf("an agent's scheduler wrote %d files to a protected channel", len(ents))
 	}
 
 	agentVars = []string{"KONGKOW_TEST_NO_AGENT"}
 	if err := store.Update(func(s *store.State) error { s.Items[id].Status = store.Pending; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "schedule", "start", "--once", "--yes")
+	run(t, 1, "schedule", "start", "--once", "--yes")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "no person said yes") {
+		t.Fatalf("a person's scheduler --yes: status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written to a protected channel", len(ents))
+	}
+
+	// A person's yes when moving the item is the yes for it.
+	if err := store.Update(func(s *store.State) error { s.Items[id].Status = store.Pending; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "schedule", "edit", id, "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	if err := store.Update(func(s *store.State) error { s.Items[id].At = time.Now().Add(-time.Minute).UTC(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "schedule", "start", "--once")
 	if it := onlyItem(t); it.Status != store.Done {
-		t.Fatalf("a person's --yes: status %q, result %q", it.Status, it.Result)
+		t.Fatalf("after the person's move: status %q, result %q", it.Status, it.Result)
 	}
 }

@@ -110,6 +110,9 @@ func addItems(s *store.State, post string, chs []*store.Channel, at func(*store.
 			ID: id, Post: post, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
 			CreatedAt: now, UpdatedAt: now,
 		}
+		if c.Protected {
+			s.Items[id].ApprovedAt = now // checkTargets let it through: a person's yes
+		}
 		status := "scheduled"
 		if g.dryRun {
 			status = "would_schedule"
@@ -262,6 +265,9 @@ func scheduleEditCmd() *cobra.Command {
 					when = t
 				}
 				it.At, it.UpdatedAt = when.UTC(), time.Now().UTC()
+				if c != nil && c.Protected {
+					it.ApprovedAt = it.UpdatedAt // protectChannel let it through: a person's yes
+				}
 				return nil
 			})
 			if err != nil {
@@ -369,8 +375,10 @@ func scheduleStartCmd() *cobra.Command {
 until ` + "`kongkow schedule stop`" + ` or Ctrl-C. --once runs one round and exits, for
 cron or launchd. One scheduler runs per data folder. Before each round it
 tests the credential of every channel with a due item; a bad one fails
-those items without sending. A failed item writes a NOTICE line and is
-never retried by itself.`,
+those items without sending. An item for a protected channel is sent only
+when a person said yes to it and the post has not changed since; the
+scheduler's own --yes does not count. A failed item writes a NOTICE line
+and is never retried by itself.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !once && every < minEvery {
@@ -557,8 +565,8 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 			fail = out.Errorf("the post or the channel is no longer there")
 		case bad[c.Name] != nil:
 			fail = bad[c.Name] // the test before the round failed: nothing is sent
-		case c.Protected && (!g.yes || isAgent()):
-			fail = out.Errorf("channel %s is protected, and the scheduler runs without a person's --yes", store.ShowName(c.Name))
+		case c.Protected:
+			fail = unapproved(cur, p, c)
 		}
 		if fail != nil {
 			applyResult(cur, nil, fail, now)
@@ -592,6 +600,21 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		audit("schedule start", true, map[string]any{"id": id, "channel": it.Channel})
 	}
 	return shown(&it), nil
+}
+
+// unapproved says why item it of protected channel c may not be sent, nil
+// when it may: a person said yes to it, and post p has not changed since.
+// Who runs the scheduler, and its --yes, do not count.
+func unapproved(it *store.Item, p *store.Post, c *store.Channel) error {
+	again := out.Sayf("a person moves it with `kongkow schedule edit %s --at TIME --yes`, or publishes the post again", it.ID)
+	switch {
+	case it.ApprovedAt.IsZero():
+		return out.Errorf("channel %s is protected, and no person said yes to this item; %s", store.ShowName(c.Name), again)
+	case p.UpdatedAt.After(it.ApprovedAt):
+		return out.Errorf("post %s changed after a person said yes to sending it to protected channel %s; %s",
+			store.ShowName(p.Name), store.ShowName(c.Name), again)
+	}
+	return nil
 }
 
 // applyResult records how a publish attempt ended on its item.
