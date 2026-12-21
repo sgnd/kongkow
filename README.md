@@ -139,8 +139,18 @@ never add `--yes` on your own, and do not read `~/.kongkow`.
 
 ## License
 
-AGPL-3.0 for the open-source CLI. A [commercial license](COMMERCIAL-LICENSE.md)
-is available when the AGPL does not fit. See [CLA.md](CLA.md) for contributions.
+kongkow is free and open source under the
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use it
+for any purpose, at home or at work. If you change kongkow and give it to
+others, or let them use it over a network, you must share the source code
+of your version under the same license.
+
+Want to build kongkow into a closed-source product, or does your company
+not allow AGPL software? A [commercial license](COMMERCIAL_LICENSE.md) is
+available. Contributors sign a short
+[Contributor License Agreement](CLA.md) once.
+
+© Sugeng Agung Suganda
 
 ## Related
 

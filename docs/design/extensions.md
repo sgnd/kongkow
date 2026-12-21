@@ -29,5 +29,5 @@ in without turning kongkow into a required online client.
   this repository unless a design issue explicitly opens that phase.
 - Comments and empty interfaces that name Sync/Team are fine; working
   cloud code is not.
-- Commercial licensing is described in COMMERCIAL-LICENSE.md; do not design
+- Commercial licensing is described in COMMERCIAL_LICENSE.md; do not design
   pricing tiers or app SKUs here.
