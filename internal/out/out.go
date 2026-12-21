@@ -106,9 +106,9 @@ func DefaultHint(exit int) string {
 	case ExitUsage:
 		return UsageHint
 	case ExitNotFound:
-		return "check the name; `kongkow list` shows drafts and destinations"
+		return "check the name; `kongkow list` shows channels, posts, groups, bookmarks and credentials"
 	case ExitPolicy:
-		return "stop and tell the user what you want to do and why; `kongkow guide` explains the safety stops"
+		return "stop and tell the person what you want to do and why"
 	case ExitTimeout:
 		return "give it more time with --timeout, or try again later"
 	case ExitConflict:
@@ -137,7 +137,9 @@ type Envelope struct {
 	Meta    Meta   `json:"meta"`
 }
 
-const Contract = 1
+// Contract is the number of the output contract. Inside one contract
+// fields may be added, and none is renamed or removed.
+const Contract = 2
 
 type Meta struct {
 	Contract       int      `json:"contract"`
@@ -187,7 +189,7 @@ func (p *Printer) load() {
 		p.hmu.Lock()
 		defer p.hmu.Unlock()
 		for name, v := range p.Secrets() {
-			p.addLocked(v, "[secret:"+name+"]", false)
+			p.addLocked(v, "[credential:"+name+"]", false)
 		}
 	})
 }
@@ -269,7 +271,7 @@ func ApprovalFlag(e *Error) string {
 	switch e.Code {
 	case "POLICY_BLOCKED":
 		return "--allow-dangerous"
-	case "PROTECTED_TARGET", "SAFETY_SETTING", "SECRET_DESTINATION", "CONFIRM_REQUIRED":
+	case "PROTECTED_CHANNEL", "SAFETY_SETTING", "CONFIRM_REQUIRED":
 		return "--yes"
 	}
 	return ""

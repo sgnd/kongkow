@@ -10,12 +10,12 @@ tokens for each network somewhere else again. kongkow keeps all of it on
 your own computer, behind one command that you and an AI agent (Claude
 Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 
-- **One place** for drafts, destinations, collections and bookmarks.
+- **One place** for posts, channels, groups and bookmarks.
 - **Write once, send to many.** Telegram, Mastodon, Bluesky and a file
   folder today, with images on Mastodon and Bluesky. Dry-run first, then
   publish.
-- **Your own schedule.** Daily post times per destination, and a
-  scheduler that runs on your machine.
+- **Your own schedule.** Daily post times per channel, and a scheduler
+  that runs on your machine.
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
   key on this computer. No kongkow command prints a stored token.
 - **Readable text for you, JSON for an agent.**
@@ -47,78 +47,97 @@ To build from a clone instead: `make build`, then `./bin/kongkow version`.
 ## First commands
 
 ```bash
-kongkow guide
 kongkow doctor
-kongkow post draft hello --title Hi --body 'Hello from kongkow'
-kongkow dest add local --kind file --target /tmp/kongkow-out
-kongkow dest test local
+kongkow post create hello --title Hi --body 'Hello from kongkow'
+kongkow channel file add local --dir /tmp/kongkow-out
+kongkow channel file test local
 kongkow post publish hello --to local
-kongkow audit --limit 10
+kongkow audit list --limit 10
 ```
 
-Telegram (token in the vault, never on the command line):
+Telegram (the token in the vault, never on the command line):
 
 ```bash
-kongkow secret set tg_bot --kind telegram   # paste the bot token at the prompt
-kongkow dest add tg --kind telegram --target CHAT_ID --secret-ref secret:tg_bot
-kongkow dest test tg
+kongkow credential token add tg_bot --provider telegram   # paste the bot token at the prompt
+kongkow channel telegram add tg --chat CHAT_ID --credential tg_bot
+kongkow channel telegram test tg
 kongkow post publish hello --to tg
 ```
 
 Mastodon (an access token with `write:statuses`) and Bluesky (an app password):
 
 ```bash
-kongkow secret set masto --kind mastodon --target https://mastodon.social
-kongkow dest add masto --kind mastodon --target https://mastodon.social --secret-ref secret:masto
-kongkow secret set bsky --kind bluesky
-kongkow dest add bsky --kind bluesky --target you.bsky.social --secret-ref secret:bsky
+kongkow credential token add masto --provider mastodon --server https://mastodon.social
+kongkow channel mastodon add masto --server https://mastodon.social --credential masto
+kongkow credential password add bsky --user you.bsky.social
+kongkow channel bluesky add bsky --credential bsky
 kongkow post publish hello --to masto,bsky --dry-run
 ```
 
-A secret is set for one kind of destination and its host: Telegram's and
+A credential is added for one provider and its host: Telegram's and
 Bluesky's own service, or your Mastodon instance (https only). kongkow
 sends it to that host and nowhere else. To use a value with another host,
-set it again.
+add it again under a name of its own.
+
+The grammar: `kongkow channel PROVIDER VERB NAME` for what you connect,
+`kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the
+rest. `kongkow schema` lists every command, flag, error code and exit code.
+Coming from v0.3.0? The [CHANGELOG](CHANGELOG.md) has the table of old to
+new commands.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `post draft / compose / edit / list / show / rm` | Write and keep posts, with images and alt text |
-| `post publish` | Send a post to one or more destinations; prints the live link of each |
-| `post schedule / queue / cancel / status` | Schedule a post, take the next daily slot, cancel, and list jobs (`status --run` sends the due ones and shows each live link) |
-| `dest add / edit / list / show / rm / test` | Telegram, Mastodon, Bluesky and file destinations |
-| `secret set / list / show / rm` | The encrypted vault for tokens, each set for one destination kind and host; `show` says whether a secret is there, its host and when it was set, never its value |
-| `collection add / list / show / rm` | Group posts |
-| `bookmark add / list / show / rm` | Keep links |
-| `audit` | The local record of what was published or changed |
-| `doctor` | Check the store, the vault (and name each secret tied to no host) and the token of every destination with a scheduled post (`--offline` skips the token test) |
-| `guide install` | Teach Claude Code, Codex, Cursor and Gemini CLI to use kongkow |
-| `version` / `list` / `guide` / `completion` | About kongkow, the playbook, shell completion |
+| `channel telegram add / list / show / test / edit / rename / remove / info` | Telegram chats and channels, sent by a bot |
+| `channel mastodon add / list / show / test / edit / rename / remove / info` | Mastodon accounts (https only) |
+| `channel bluesky add / list / show / test / edit / rename / remove / info` | Bluesky accounts on bsky.social |
+| `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
+| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone |
+| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each |
+| `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
+| `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
+| `credential token add / edit / list / show / rename / remove` | Tokens for Telegram and Mastodon, sealed in the vault |
+| `credential password add / edit / list / show / rename / remove` | Bluesky app passwords with their handle, sealed in the vault |
+| `credential list` | Every credential: kind, host, when it changed, the channels that use it; never a value |
+| `group create / edit / list / show / rename / remove` | Group posts and channels; `--to @GROUP` publishes to a group's channels |
+| `bookmark add / edit / list / show / rename / remove` | Keep links |
+| `list` | Everything, one line each |
+| `test` | Test every channel, or those named |
+| `status` | Whether the scheduler runs, what is next, what failed |
+| `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
+| `config get / set / show` | kongkow's own settings |
+| `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
+| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use kongkow |
+| `version` | Version, output contract and home folder |
+| `schema` | Every command, flag, error code and exit code, machine-readable |
 
 ## Run the scheduler
 
-`kongkow post status --run --every 1m` sends scheduled posts on time.
-Run it under launchd or systemd on your own machine:
-[docs/self-host.md](docs/self-host.md).
+`kongkow schedule start` sends scheduled posts on time (`--every 1m` by
+default; `--once` for cron). Run it under launchd or systemd on your own
+machine: [docs/self-host.md](docs/self-host.md). `kongkow schedule stop`
+stops it; `kongkow status` says whether it runs.
 
 `post publish` prints the proof of each post: the live link (Mastodon,
 Bluesky, a public Telegram channel), the file path, or the message number
 for a private Telegram chat. A scheduled post keeps its proof, and
-`post status` shows it. A job that fails writes a `NOTICE` line to stderr, and `kongkow doctor` lists
-failures of the last 7 days and tests the token of every destination that
-has a scheduled post, so a dead token shows up before the post is due.
+`schedule list` and `post show` show it. An item that fails writes a
+`NOTICE` line to stderr, and `kongkow doctor` lists failures of the last 7
+days and tests the credential of every channel that has a scheduled post,
+so a dead one shows up before the post is due.
 
 ## Privacy
 
-No telemetry. kongkow talks to a service only for the publishes you ask for and to test a token: `dest test`, and `doctor` for each destination that has a scheduled post (`doctor --offline` sends nothing).
+No telemetry. kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `test`, the scheduler before each round, and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 
 ```bash
-kongkow guide install            # Claude Code, Codex, Cursor, Gemini CLI
-kongkow guide install --project  # only for the folder you are in
-kongkow guide install --dry-run  # show where it would write
+kongkow agent skill install            # Claude Code, Codex, Cursor, Gemini CLI
+kongkow agent skill install --project  # only for the folder you are in
+kongkow agent skill install --dry-run  # show where it would write
+kongkow agent skill uninstall          # remove what install wrote
 ```
 
 It writes the kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
@@ -128,11 +147,17 @@ installer it adds no guard hook. kongkow stops an AI agent's command when its
 data folder is not your usual `~/.kongkow` (exit 6, and no flag lets it
 through). Run it again after an update: a changed file is kept as `.bak`.
 
+Some commands are a person's only: adding a credential or a networked
+channel, changing where a channel sends, renaming or removing a channel,
+publishing to a protected channel, a safety setting, the home-wide skill
+install. An AI agent gets `NEEDS_PERSON` (exit 6) with the command for you
+to run, and `--yes` from an agent does not count.
+
 What kongkow does not stop: an AI agent runs as your user, so it can read
-your files, `~/.kongkow` and its `store.key` included. kongkow has no command
-that shows a stored secret, and it sends a secret only to the host it was
-set for (exit 6, and no flag lets it through); a person who needs a value,
-or wants it for another host, sets it again with `secret set`.
+your files, `~/.kongkow` and its `store.key` included. kongkow has no
+command that shows a stored credential, and it sends a credential only to
+the host it was added for (exit 6, and no flag lets it through); a person
+who needs a value, or wants it for another host, adds it again.
 
 See [AGENTS.md](AGENTS.md) and `skills/kongkow/SKILL.md`. Prefer `-o json`,
 never add `--yes` on your own, and do not read `~/.kongkow`.

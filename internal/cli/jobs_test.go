@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"github.com/sgnd/kongkow/internal/store"
 )
 
-// setupJobs makes a post "n1" and a file destination "f1" in a fresh home.
+// setupJobs makes a post "n1" and a file channel "f1" in a fresh home.
 func setupJobs(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -24,8 +25,8 @@ func setupJobs(t *testing.T) string {
 	if err := os.MkdirAll(outDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "post", "draft", "n1", "--body", "hi")
-	run(t, 0, "dest", "add", "f1", "--kind", "file", "--target", outDir)
+	run(t, 0, "post", "create", "n1", "--body", "hi")
+	run(t, 0, "channel", "file", "add", "f1", "--dir", outDir)
 	return outDir
 }
 
@@ -37,43 +38,42 @@ func run(t *testing.T, want int, args ...string) {
 	}
 }
 
-func onlyJob(t *testing.T) *store.Job {
+func onlyItem(t *testing.T) *store.Item {
 	t.Helper()
 	st, err := store.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Jobs) != 1 {
-		t.Fatalf("want 1 job, got %d", len(st.Jobs))
+	if len(st.Items) != 1 {
+		t.Fatalf("want 1 scheduled item, got %d", len(st.Items))
 	}
-	for _, j := range st.Jobs {
-		return j
+	for _, it := range st.Items {
+		return it
 	}
 	return nil
 }
 
-func TestScheduleRunDueJob(t *testing.T) {
+func TestScheduleRunsADueItem(t *testing.T) {
 	outDir := setupJobs(t)
-	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", past)
-	run(t, 0, "post", "status", "--run")
-	if j := onlyJob(t); j.Status != store.JobDone {
+	addDue(t, "n1", "f1")
+	run(t, 0, "schedule", "start", "--once")
+	if j := onlyItem(t); j.Status != store.Done {
 		t.Fatalf("status %q, result %q", j.Status, j.Result)
 	}
-	// A second run must not publish the done job again.
-	run(t, 0, "post", "status", "--run")
+	// A second run must not publish the done item again.
+	run(t, 0, "schedule", "start", "--once")
 	ents, _ := os.ReadDir(outDir)
 	if len(ents) != 1 {
 		t.Fatalf("want 1 published file, got %d", len(ents))
 	}
 }
 
-func TestFutureJobNotRun(t *testing.T) {
+func TestAFutureItemDoesNotRun(t *testing.T) {
 	outDir := setupJobs(t)
 	future := time.Now().Add(time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", future)
-	run(t, 0, "post", "status", "--run")
-	if j := onlyJob(t); j.Status != store.JobPending {
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", future)
+	run(t, 0, "schedule", "start", "--once")
+	if j := onlyItem(t); j.Status != store.Pending {
 		t.Fatalf("status %q", j.Status)
 	}
 	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
@@ -81,99 +81,113 @@ func TestFutureJobNotRun(t *testing.T) {
 	}
 }
 
-func TestRunningJobNotClaimedTwice(t *testing.T) {
+func TestARunningItemIsNotClaimedTwice(t *testing.T) {
 	outDir := setupJobs(t)
-	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", past)
-	id := onlyJob(t).ID
+	addDue(t, "n1", "f1")
+	id := onlyItem(t).ID
 	// Another run has claimed it.
 	if err := store.Update(func(s *store.State) error {
-		s.Jobs[id].Status = store.JobRunning
+		s.Items[id].Status = store.Running
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "post", "status", "--run")
+	run(t, 0, "schedule", "start", "--once")
 	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
-		t.Fatalf("running job was published again: %d files", len(ents))
+		t.Fatalf("a running item was published again: %d files", len(ents))
 	}
 }
 
-func TestCancelJob(t *testing.T) {
+func TestRemoveCancelsAnItem(t *testing.T) {
 	outDir := setupJobs(t)
-	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", past)
-	id := onlyJob(t).ID
-	run(t, 0, "post", "cancel", id)
-	run(t, out.ExitConflict, "post", "cancel", id)
-	run(t, out.ExitNotFound, "post", "cancel", "job_missing")
-	run(t, 0, "post", "status", "--run")
-	if j := onlyJob(t); j.Status != store.JobCancelled {
+	addDue(t, "n1", "f1")
+	id := onlyItem(t).ID
+	run(t, 0, "schedule", "remove", id)
+	run(t, out.ExitConflict, "schedule", "remove", id)
+	run(t, out.ExitNotFound, "schedule", "remove", "sch_missing")
+	run(t, 0, "schedule", "start", "--once")
+	if j := onlyItem(t); j.Status != store.Cancelled {
 		t.Fatalf("status %q", j.Status)
 	}
 	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
-		t.Fatalf("cancelled job was published: %d files", len(ents))
+		t.Fatalf("a cancelled item was published: %d files", len(ents))
 	}
 }
 
-func TestJobFailsWhenDestRemoved(t *testing.T) {
+// Removing a channel cancels its pending items, and names them.
+func TestRemovingAChannelCancelsItsItems(t *testing.T) {
 	setupJobs(t)
-	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", past)
-	run(t, 0, "dest", "rm", "f1")
-	run(t, 1, "post", "status", "--run")
-	if j := onlyJob(t); j.Status != store.JobFailed {
-		t.Fatalf("status %q", j.Status)
+	id := addDue(t, "n1", "f1")
+	env := runJSON(t, 0, "channel", "file", "remove", "f1")
+	if got, _ := json.Marshal(env["data"]); !strings.Contains(string(got), id) {
+		t.Fatalf("the cancelled item is not named: %s", got)
+	}
+	run(t, 0, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Cancelled {
+		t.Fatalf("status %q", it.Status)
 	}
 }
 
-func TestStuckJobInDoctorAndCancel(t *testing.T) {
+// An item whose channel is gone fails at its time; nothing is sent.
+func TestAnItemFailsWhenItsChannelIsGone(t *testing.T) {
 	setupJobs(t)
-	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", past)
-	id := onlyJob(t).ID
+	addDue(t, "n1", "f1")
+	if err := store.Update(func(s *store.State) error { delete(s.Channels, "f1"); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed {
+		t.Fatalf("status %q", it.Status)
+	}
+}
+
+func TestAStuckItemInDoctorAndRemove(t *testing.T) {
+	setupJobs(t)
+	id := addDue(t, "n1", "f1")
 	setJob := func(status string, age time.Duration) {
 		if err := store.Update(func(s *store.State) error {
-			s.Jobs[id].Status = status
-			s.Jobs[id].UpdatedAt = time.Now().Add(-age).UTC()
+			s.Items[id].Status = status
+			s.Items[id].UpdatedAt = time.Now().Add(-age).UTC()
 			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// A job that just started running is not stuck and cannot be cancelled.
-	setJob(store.JobRunning, time.Minute)
-	run(t, out.ExitConflict, "post", "cancel", id)
-	// Doctor warns about a stuck job but still exits 0.
-	setJob(store.JobRunning, time.Hour)
+	// An item that just started running is not stuck and cannot be cancelled.
+	setJob(store.Running, time.Minute)
+	run(t, out.ExitConflict, "schedule", "remove", id)
+	// Doctor warns about a stuck item but still exits 0.
+	setJob(store.Running, time.Hour)
 	env := runJSON(t, 0, "doctor")
 	if !strings.Contains(fmt.Sprint(env["data"]), id) {
-		t.Fatalf("doctor misses stuck job: %v", env["data"])
+		t.Fatalf("doctor misses the stuck item: %v", env["data"])
 	}
-	run(t, 0, "post", "cancel", id)
-	if j := onlyJob(t); j.Status != store.JobCancelled {
+	run(t, 0, "schedule", "remove", id)
+	if j := onlyItem(t); j.Status != store.Cancelled {
 		t.Fatalf("status %q", j.Status)
 	}
 }
 
 func TestTooLongForBluesky(t *testing.T) {
 	setupJobs(t)
-	run(t, 0, "post", "draft", "long", "--body", strings.Repeat("a", 301))
-	run(t, 0, "dest", "add", "bs", "--kind", "bluesky", "--target", "me.bsky.social", "--secret-ref", "secret:bs")
+	setCred(t, "bs", "MADE-UP", "bluesky")
+	setCred(t, "m", "MADE-UP", "mastodon", "https://mastodon.social")
+	run(t, 0, "post", "create", "long", "--body", strings.Repeat("a", 301))
+	run(t, 0, "channel", "bluesky", "add", "bs", "--credential", "bs")
 	run(t, out.ExitUsage, "post", "publish", "long", "--to", "bs", "--dry-run")
-	run(t, out.ExitUsage, "post", "schedule", "long", "--to", "bs", "--at", "2030-01-01 10:00")
-	run(t, out.ExitUsage, "dest", "add", "m", "--kind", "mastodon", "--target", "http://mastodon.social", "--secret-ref", "secret:m")
+	run(t, out.ExitUsage, "post", "publish", "long", "--to", "bs", "--at", "2030-01-01 10:00")
+	run(t, out.ExitUsage, "channel", "mastodon", "add", "m", "--server", "http://mastodon.social", "--credential", "m")
 }
 
-func TestPublishAndScheduleToMany(t *testing.T) {
+func TestPublishToMany(t *testing.T) {
 	outDir := setupJobs(t)
 	other := filepath.Join(t.TempDir(), "other")
-	run(t, 0, "dest", "add", "f2", "--kind", "file", "--target", other)
+	run(t, 0, "channel", "file", "add", "f2", "--dir", other)
 
 	// An unknown name stops everything before anything is sent.
 	run(t, out.ExitNotFound, "post", "publish", "n1", "--to", "f1,nope")
 	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
-		t.Fatalf("sent before checking all destinations: %d files", len(ents))
+		t.Fatalf("sent before checking all channels: %d files", len(ents))
 	}
 
 	env := runJSON(t, 0, "post", "publish", "n1", "--to", "f1, f2,f1")
@@ -187,28 +201,62 @@ func TestPublishAndScheduleToMany(t *testing.T) {
 		}
 	}
 
-	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1,f2", "--at", past)
+	// each publish is kept as a done item, so post show says where it went
+	env = runJSON(t, 0, "post", "show", "n1")
+	if pub, _ := env["data"].(map[string]any)["published"].([]any); len(pub) != 2 {
+		t.Fatalf("post show: %v", env["data"])
+	}
+
+	run(t, 0, "post", "publish", "n1", "--to", "f1,f2", "--at", "2031-01-01 09:00")
 	st, err := store.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Jobs) != 2 {
-		t.Fatalf("want 2 jobs, got %d", len(st.Jobs))
+	pending := 0
+	for _, it := range st.Items {
+		if it.Status == store.Pending {
+			pending++
+		}
+	}
+	if pending != 2 {
+		t.Fatalf("want 2 pending items, got %d", pending)
 	}
 	run(t, out.ExitUsage, "post", "publish", "n1", "--to", " , ")
+	run(t, out.ExitUsage, "post", "publish", "n1", "--to", "f1", "--at", "2001-01-01 09:00")
+	run(t, out.ExitUsage, "post", "publish", "n1", "--to", "f1", "--at", "2031-01-01 09:00", "--next-slot")
+	// a post with a pending item is not removed
+	run(t, out.ExitConflict, "post", "remove", "n1")
 }
 
-func TestWatchRunsDueJobs(t *testing.T) {
+// One channel that fails while others succeed exits 5 and says which are
+// done, so a retry can name only the rest.
+func TestAPartialPublishExits5(t *testing.T) {
+	setupJobs(t)
+	run(t, 0, "channel", "file", "add", "bad", "--dir", "/dev/null/kongkow-test")
+	env := runJSON(t, out.ExitRemote, "post", "publish", "n1", "--to", "f1,bad")
+	rows, _ := env["data"].(map[string]any)["results"].([]any)
+	status := map[string]any{}
+	for _, r := range rows {
+		status[r.(map[string]any)["channel"].(string)] = r.(map[string]any)["status"]
+	}
+	if len(rows) != 2 || status["f1"] != "done" || status["bad"] != "failed" {
+		t.Fatalf("rows: %v", rows)
+	}
+}
+
+func TestTheSchedulerRunsDueItems(t *testing.T) {
 	outDir := setupJobs(t)
 	soon := time.Now().Add(300 * time.Millisecond).Format(time.RFC3339Nano)
-	run(t, 0, "post", "schedule", "n1", "--to", "f1", "--at", soon)
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", soon)
+	oldPoll := stopPoll
+	stopPoll = 20 * time.Millisecond
+	t.Cleanup(func() { stopPoll = oldPoll })
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err := watchJobs(ctx, 100*time.Millisecond); err != nil {
+	if err := runScheduler(ctx, 100*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if j := onlyJob(t); j.Status != store.JobDone {
+	if j := onlyItem(t); j.Status != store.Done {
 		t.Fatalf("status %q", j.Status)
 	}
 	if ents, _ := os.ReadDir(outDir); len(ents) != 1 {
@@ -216,30 +264,95 @@ func TestWatchRunsDueJobs(t *testing.T) {
 	}
 }
 
-func TestWatchFlagRules(t *testing.T) {
+func TestSchedulerFlagRules(t *testing.T) {
 	setupJobs(t)
-	run(t, out.ExitUsage, "post", "status", "--every", "1m")
-	run(t, out.ExitUsage, "post", "status", "--run", "--every", "1s")
-	run(t, out.ExitUsage, "post", "status", "--run", "--every", "1m", "--dry-run")
+	run(t, out.ExitUsage, "schedule", "start", "--every", "1s")
+	run(t, out.ExitUsage, "schedule", "start", "--every", "1m", "--dry-run")
+	run(t, out.ExitUsage, "schedule", "list", "--status", "lost")
+}
+
+// schedule stop asks the running scheduler to finish its round and exit; a
+// second scheduler on the same data folder is refused.
+func TestScheduleStopAndOneSchedulerPerFolder(t *testing.T) {
+	setupJobs(t)
+	env := runJSON(t, 0, "schedule", "stop")
+	if env["data"].(map[string]any)["action"] != "none_running" {
+		t.Fatalf("stop with none running: %v", env["data"])
+	}
+	unlock, ok, err := store.TryLock(store.SchedulerLock)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	run(t, out.ExitConflict, "schedule", "start", "--once")
+	env = runJSON(t, 0, "status")
+	if env["data"].(map[string]any)["scheduler"].(map[string]any)["running"] != true {
+		t.Fatalf("status: %v", env["data"])
+	}
+	env = runJSON(t, 0, "schedule", "stop")
+	if env["data"].(map[string]any)["action"] != "asked_to_stop" {
+		t.Fatalf("stop: %v", env["data"])
+	}
+	unlock()
+	oldPoll := stopPoll
+	stopPoll = 10 * time.Millisecond
+	t.Cleanup(func() { stopPoll = oldPoll })
+	done := make(chan error, 1)
+	go func() { done <- runScheduler(t.Context(), time.Hour) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the scheduler did not stop when asked")
+	}
+}
+
+// schedule edit moves a pending item; a done one is not moved.
+func TestScheduleEditMovesAPendingItem(t *testing.T) {
+	setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--slots", "09:00")
+	env := runJSON(t, 0, "post", "publish", "n1", "--to", "f1", "--at", "2031-01-01 09:00")
+	id := env["data"].(map[string]any)["results"].([]any)[0].(map[string]any)["id"].(string)
+	run(t, 0, "schedule", "edit", id, "--at", "2031-02-01 10:00")
+	if it := onlyItem(t); !it.At.Equal(time.Date(2031, 2, 1, 10, 0, 0, 0, time.Local)) {
+		t.Fatalf("at %v", it.At)
+	}
+	run(t, 0, "schedule", "edit", id, "--next-slot")
+	if it := onlyItem(t); it.At.Local().Format("15:04") != "09:00" || !it.At.After(time.Now()) {
+		t.Fatalf("at %v", it.At)
+	}
+	run(t, out.ExitUsage, "schedule", "edit", id)
+	run(t, out.ExitUsage, "schedule", "edit", id, "--at", "2001-01-01 10:00")
+	if err := store.Update(func(s *store.State) error { s.Items[id].Status = store.Done; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, out.ExitConflict, "schedule", "edit", id, "--at", "2031-03-01 10:00")
+	run(t, 0, "schedule", "show", id)
+	env = runJSON(t, 0, "schedule", "list", "--status", "done", "--channel", "f1", "--post", "n1")
+	if items, _ := env["data"].(map[string]any)["items"].([]any); len(items) != 1 {
+		t.Fatalf("list: %v", env["data"])
+	}
 }
 
 func TestMediaCheckedBeforeSend(t *testing.T) {
 	setupJobs(t)
+	setCred(t, "bs", "MADE-UP", "bluesky")
 	txt := filepath.Join(t.TempDir(), "notes.txt")
 	if err := os.WriteFile(txt, []byte("not an image"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "post", "draft", "pic", "--body", "hi", "--media", txt)
-	run(t, 0, "dest", "add", "bs", "--kind", "bluesky", "--target", "me.bsky.social", "--secret-ref", "secret:bs")
+	run(t, 0, "post", "create", "pic", "--body", "hi", "--media", txt)
+	run(t, 0, "channel", "bluesky", "add", "bs", "--credential", "bs")
 	run(t, out.ExitUsage, "post", "publish", "pic", "--to", "bs", "--dry-run")
-	run(t, out.ExitUsage, "post", "schedule", "pic", "--to", "bs", "--at", "2030-01-01 10:00")
+	run(t, out.ExitUsage, "post", "publish", "pic", "--to", "bs", "--at", "2030-01-01 10:00")
 	run(t, 0, "post", "publish", "pic", "--to", "f1") // a file sink takes any path
 }
 
 func TestAltText(t *testing.T) {
 	setupJobs(t)
-	run(t, out.ExitUsage, "post", "draft", "a", "--media", "x.png", "--alt", "one", "--alt", "two")
-	run(t, 0, "post", "draft", "a", "--media", "x.png,y.png", "--alt", "one, with a comma", "--alt", "two")
+	run(t, out.ExitUsage, "post", "create", "a", "--media", "x.png", "--alt", "one", "--alt", "two")
+	run(t, 0, "post", "create", "a", "--media", "x.png,y.png", "--alt", "one, with a comma", "--alt", "two")
 	st, err := store.Load()
 	if err != nil {
 		t.Fatal(err)

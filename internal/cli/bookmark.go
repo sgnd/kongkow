@@ -13,17 +13,18 @@ import (
 func bookmarkCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "bookmark",
-		Short: "Manage bookmarks",
+		Short: "Keep links",
 	}
-	c.AddCommand(bookmarkAddCmd(), bookmarkListCmd(), bookmarkShowCmd(), bookmarkRmCmd())
+	c.AddCommand(bookmarkAddCmd(), bookmarkEditCmd(), bookmarkListCmd(), bookmarkShowCmd(), bookmarkRenameCmd(), bookmarkRemoveCmd())
 	return c
 }
 
 func bookmarkAddCmd() *cobra.Command {
-	var url, title, notes, tags string
+	var f textFlags
+	var url string
 	c := &cobra.Command{
 		Use:   "add NAME",
-		Short: "Add a bookmark",
+		Short: "Save a link",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if strings.TrimSpace(url) == "" {
@@ -33,22 +34,19 @@ func bookmarkAddCmd() *cobra.Command {
 			if err := store.CheckName("bookmark", name); err != nil {
 				return err
 			}
-			for flag, v := range map[string]string{"url": url, "title": title, "notes": notes} {
-				if err := checkText(flag, v, ""); err != nil {
-					return err
-				}
+			if err := checkText("url", url, ""); err != nil {
+				return err
 			}
-			if err := checkTexts("tags", splitCSV(tags), nil); err != nil {
+			if err := f.check("", "", nil); err != nil {
 				return err
 			}
 			now := time.Now().UTC()
 			err := store.Update(func(s *store.State) error {
 				if s.Bookmarks[name] != nil {
-					return out.Errf(out.ExitConflict, "EXISTS", "pick another name",
-						"bookmark %s already exists", out.Quote(name))
+					return exists("bookmark", name, "change it with `kongkow bookmark edit NAME`, or pick another name")
 				}
 				s.Bookmarks[name] = &store.Bookmark{
-					Name: name, URL: url, Title: title, Notes: notes, Tags: splitCSV(tags),
+					Name: name, URL: url, Title: f.title, Notes: f.notes, Tags: splitCSV(f.tags),
 					CreatedAt: now, UpdatedAt: now,
 				}
 				return nil
@@ -56,16 +54,65 @@ func bookmarkAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st, _ := store.Load()
-			audit(st, "bookmark add", true, map[string]any{"name": name})
-			out.P.Print("bookmark add", map[string]any{"name": name, "action": "created"}, nil)
+			audit("bookmark add", true, map[string]any{"name": name})
+			out.P.Print("bookmark add", map[string]any{"name": name, "action": "added"}, nil)
 			return nil
 		},
 	}
-	c.Flags().StringVar(&url, "url", "", "URL")
-	c.Flags().StringVar(&title, "title", "", "title")
-	c.Flags().StringVar(&notes, "notes", "", "notes")
-	c.Flags().StringVar(&tags, "tags", "", "comma-separated tags")
+	c.Flags().StringVar(&url, "url", "", "the link")
+	f.bind(c)
+	return c
+}
+
+func bookmarkEditCmd() *cobra.Command {
+	var f textFlags
+	var url string
+	c := &cobra.Command{
+		Use:   "edit NAME",
+		Short: "Change a bookmark",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			changed := cmd.Flags().Changed
+			err := store.Update(func(s *store.State) error {
+				b := s.Bookmarks[name]
+				if b == nil {
+					return bookmarkNotFound(name)
+				}
+				if err := f.check(b.Title, b.Notes, b.Tags); err != nil {
+					return err
+				}
+				if changed("url") {
+					if strings.TrimSpace(url) == "" {
+						return out.Usage("a bookmark needs its --url")
+					}
+					if err := checkText("url", url, b.URL); err != nil {
+						return err
+					}
+					b.URL = url
+				}
+				if changed("title") {
+					b.Title = f.title
+				}
+				if changed("notes") {
+					b.Notes = f.notes
+				}
+				if changed("tags") {
+					b.Tags = splitCSV(f.tags)
+				}
+				b.UpdatedAt = time.Now().UTC()
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("bookmark edit", true, map[string]any{"name": name})
+			out.P.Print("bookmark edit", map[string]any{"name": name, "action": "changed"}, nil)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&url, "url", "", "the link")
+	f.bind(c)
 	return c
 }
 
@@ -74,9 +121,10 @@ type bookmarkListResult struct {
 }
 
 type bookmarkRow struct {
-	Name  string `json:"name"`
-	URL   string `json:"url"`
-	Title string `json:"title,omitempty"`
+	Name  string   `json:"name"`
+	URL   string   `json:"url"`
+	Title string   `json:"title,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
 }
 
 func (r bookmarkListResult) Text(w *out.Lines) {
@@ -93,16 +141,18 @@ func (r bookmarkListResult) Text(w *out.Lines) {
 	}
 }
 
-// bookmarkView is a bookmark as `bookmark show` prints it (see destView).
+// bookmarkView is a bookmark as `bookmark show` prints it (see channelView).
 type bookmarkView struct{ *store.Bookmark }
 
 func (v bookmarkView) Text(w *out.Lines) { w.Record(v.Bookmark) }
 
 func bookmarkListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "list",
-		Short: "List bookmarks",
-		Args:  cobra.NoArgs,
+	var tags string
+	c := &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List bookmarks",
+		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			st, err := store.Load()
 			if err != nil {
@@ -110,12 +160,16 @@ func bookmarkListCmd() *cobra.Command {
 			}
 			r := bookmarkListResult{Bookmarks: []bookmarkRow{}}
 			for _, b := range st.SortedBookmarks() {
-				r.Bookmarks = append(r.Bookmarks, bookmarkRow{Name: b.Name, URL: b.URL, Title: b.Title})
+				if hasTags(b.Tags, splitCSV(tags)) {
+					r.Bookmarks = append(r.Bookmarks, bookmarkRow{Name: b.Name, URL: b.URL, Title: b.Title, Tags: b.Tags})
+				}
 			}
 			out.P.Print("bookmark list", r, nil)
 			return nil
 		},
 	}
+	c.Flags().StringVar(&tags, "tags", "", "only the bookmarks with every one of these comma-separated tags")
+	return c
 }
 
 func bookmarkShowCmd() *cobra.Command {
@@ -130,9 +184,7 @@ func bookmarkShowCmd() *cobra.Command {
 			}
 			b := st.Bookmarks[args[0]]
 			if b == nil {
-				return out.Errf(out.ExitNotFound, "BOOKMARK_NOT_FOUND",
-					"check the name; `kongkow bookmark list` shows bookmarks",
-					"bookmark %s is not in the store", out.Quote(args[0]))
+				return bookmarkNotFound(args[0])
 			}
 			out.P.Print("bookmark show", bookmarkView{b}, nil)
 			return nil
@@ -140,18 +192,51 @@ func bookmarkShowCmd() *cobra.Command {
 	}
 }
 
-func bookmarkRmCmd() *cobra.Command {
+func bookmarkRenameCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "rm NAME",
-		Short: "Remove a bookmark",
-		Args:  cobra.ExactArgs(1),
+		Use:     "rename NAME NEW",
+		Aliases: []string{"mv"},
+		Short:   "Rename a bookmark",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			name, to := args[0], args[1]
+			if err := store.CheckName("bookmark", to); err != nil {
+				return err
+			}
+			err := store.Update(func(s *store.State) error {
+				b := s.Bookmarks[name]
+				if b == nil {
+					return bookmarkNotFound(name)
+				}
+				if s.Bookmarks[to] != nil {
+					return exists("bookmark", to, "pick another name")
+				}
+				delete(s.Bookmarks, name)
+				b.Name, b.UpdatedAt = to, time.Now().UTC()
+				s.Bookmarks[to] = b
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			audit("bookmark rename", true, map[string]any{"name": name, "new": to})
+			out.P.Print("bookmark rename", map[string]any{"name": name, "new": to, "action": "renamed"}, nil)
+			return nil
+		},
+	}
+}
+
+func bookmarkRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "remove NAME",
+		Aliases: []string{"rm"},
+		Short:   "Forget a bookmark",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			name := args[0]
 			err := store.Update(func(s *store.State) error {
 				if s.Bookmarks[name] == nil {
-					return out.Errf(out.ExitNotFound, "BOOKMARK_NOT_FOUND",
-						"check the name; `kongkow bookmark list` shows bookmarks",
-						"bookmark %s is not in the store", out.Quote(name))
+					return bookmarkNotFound(name)
 				}
 				delete(s.Bookmarks, name)
 				return nil
@@ -159,9 +244,8 @@ func bookmarkRmCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st, _ := store.Load()
-			audit(st, "bookmark rm", true, map[string]any{"name": name})
-			out.P.Print("bookmark rm", map[string]any{"name": name, "action": "removed"}, nil)
+			audit("bookmark remove", true, map[string]any{"name": name})
+			out.P.Print("bookmark remove", map[string]any{"name": name, "action": "removed"}, nil)
 			return nil
 		},
 	}

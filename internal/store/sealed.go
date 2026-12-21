@@ -29,69 +29,46 @@ func mapStoreErr(err error) error {
 	return err
 }
 
+// RecordKinds are the record kinds of the store, settings last.
+var RecordKinds = []string{KindPost, KindChannel, KindGroup, KindBookmark, KindSchedule, KindSettings}
+
+// load reads the record r of kind into m, keyed by name.
+func load[T any](m map[string]*T, kind string, r sealdb.Record, name func(*T) string, rec func(*T) *Rec) error {
+	v := new(T)
+	if err := json.Unmarshal(r.Data, v); err != nil {
+		return err
+	}
+	n := name(v)
+	if n == "" {
+		return out.Errorf("a %s record without a name: %w", kind, sealdb.ErrTampered)
+	}
+	if m[n] != nil {
+		return dupName(kind, n)
+	}
+	m[n] = v
+	*rec(v) = Rec{ID: r.ID, Version: r.Version}
+	return nil
+}
+
 func loadSealed(tx *sealdb.Tx) (*State, error) {
 	s := &State{Settings: DefaultSettings()}
 	s.init()
 	put := func(kind string, r sealdb.Record) error {
-		var name string
-		var rec *Rec
 		switch kind {
 		case KindPost:
-			v := &Post{}
-			if err := json.Unmarshal(r.Data, v); err != nil {
-				return err
-			}
-			if s.Posts[v.Name] != nil {
-				return dupName(kind, v.Name)
-			}
-			s.Posts[v.Name], name, rec = v, v.Name, &v.Rec
-		case KindDest:
-			v := &Dest{}
-			if err := json.Unmarshal(r.Data, v); err != nil {
-				return err
-			}
-			if s.Dests[v.Name] != nil {
-				return dupName(kind, v.Name)
-			}
-			s.Dests[v.Name], name, rec = v, v.Name, &v.Rec
-		case KindCollection:
-			v := &Collection{}
-			if err := json.Unmarshal(r.Data, v); err != nil {
-				return err
-			}
-			if s.Collections[v.Name] != nil {
-				return dupName(kind, v.Name)
-			}
-			s.Collections[v.Name], name, rec = v, v.Name, &v.Rec
+			return load(s.Posts, kind, r, func(v *Post) string { return v.Name }, func(v *Post) *Rec { return &v.Rec })
+		case KindChannel:
+			return load(s.Channels, kind, r, func(v *Channel) string { return v.Name }, func(v *Channel) *Rec { return &v.Rec })
+		case KindGroup:
+			return load(s.Groups, kind, r, func(v *Group) string { return v.Name }, func(v *Group) *Rec { return &v.Rec })
 		case KindBookmark:
-			v := &Bookmark{}
-			if err := json.Unmarshal(r.Data, v); err != nil {
-				return err
-			}
-			if s.Bookmarks[v.Name] != nil {
-				return dupName(kind, v.Name)
-			}
-			s.Bookmarks[v.Name], name, rec = v, v.Name, &v.Rec
-		case KindJob:
-			v := &Job{}
-			if err := json.Unmarshal(r.Data, v); err != nil {
-				return err
-			}
-			if v.ID == "" {
-				return out.Errorf("a job record without an id: %w", sealdb.ErrTampered)
-			}
-			if s.Jobs[v.ID] != nil {
-				return dupName(kind, v.ID)
-			}
-			s.Jobs[v.ID], name, rec = v, v.ID, &v.Rec
+			return load(s.Bookmarks, kind, r, func(v *Bookmark) string { return v.Name }, func(v *Bookmark) *Rec { return &v.Rec })
+		case KindSchedule:
+			return load(s.Items, kind, r, func(v *Item) string { return v.ID }, func(v *Item) *Rec { return &v.Rec })
 		}
-		if name == "" {
-			return out.Errorf("a %s record without a name: %w", kind, sealdb.ErrTampered)
-		}
-		*rec = Rec{ID: r.ID, Version: r.Version}
 		return nil
 	}
-	for _, kind := range []string{KindPost, KindDest, KindCollection, KindBookmark, KindJob} {
+	for _, kind := range RecordKinds[:len(RecordKinds)-1] {
 		rows, err := tx.List(kind)
 		if err != nil {
 			return nil, err

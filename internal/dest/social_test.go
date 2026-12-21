@@ -59,7 +59,9 @@ func trustTestServer(t *testing.T, srv *httptest.Server) {
 	t.Cleanup(func() { httpClient = old })
 }
 
-func secretResolver(ref, kind, host string) (string, error) { return "SECRET", nil }
+func secretResolver(ref, kind, host string) (Login, error) {
+	return Login{User: "me.bsky.social", Value: "SECRET"}, nil
+}
 
 // Every network asks the resolver for its token with the host the token is
 // then sent to, so the vault can refuse a secret set for another host.
@@ -77,59 +79,59 @@ func TestTheResolverIsAskedForTheHostTheTokenGoesTo(t *testing.T) {
 	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
 	host := strings.TrimPrefix(f.srv.URL, "https://")
 
-	for _, d := range []*store.Dest{
-		{Name: "t", Kind: store.DestTelegram, Target: "42", SecretRef: "secret:t"},
-		{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"},
-		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+	for _, d := range []*store.Channel{
+		{Name: "t", Provider: store.Telegram, Chat: "42", Credential: "credential:t"},
+		{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"},
+		{Name: "b", Provider: store.Bluesky, Credential: "credential:b"},
 	} {
 		var asked []string
-		resolve := func(ref, kind, h string) (string, error) {
-			asked = append(asked, ref+" "+kind+" "+h)
-			return "SECRET", nil
+		resolve := func(ref, provider, h string) (Login, error) {
+			asked = append(asked, ref+" "+provider+" "+h)
+			return Login{User: "me.bsky.social", Value: "SECRET"}, nil
 		}
 		f.hosts = nil
 		if _, err := Test(t.Context(), d, resolve); err != nil {
-			t.Fatalf("%s test: %v", d.Kind, err)
+			t.Fatalf("%s test: %v", d.Provider, err)
 		}
 		if _, err := Publish(t.Context(), d, Content{Body: "x"}, resolve); err != nil {
-			t.Fatalf("%s publish: %v", d.Kind, err)
+			t.Fatalf("%s publish: %v", d.Provider, err)
 		}
-		want := d.SecretRef + " " + d.Kind + " " + host
+		want := d.Credential + " " + d.Provider + " " + host
 		if len(asked) != 2 || asked[0] != want || asked[1] != want {
-			t.Errorf("%s: resolver asked %q, want %q twice", d.Kind, asked, want)
+			t.Errorf("%s: resolver asked %q, want %q twice", d.Provider, asked, want)
 		}
 		for _, h := range f.hosts {
 			if h != host {
-				t.Errorf("%s: a request went to %s, not %s", d.Kind, h, host)
+				t.Errorf("%s: a request went to %s, not %s", d.Provider, h, host)
 			}
 		}
 	}
 }
 
-func TestSecretHost(t *testing.T) {
+func TestCredentialHost(t *testing.T) {
 	cases := []struct {
-		d    store.Dest
+		d    store.Channel
 		want string
 	}{
-		{store.Dest{Kind: store.DestTelegram}, "api.telegram.org"},
-		{store.Dest{Kind: store.DestBluesky, Target: "me.example"}, "bsky.social"},
-		{store.Dest{Kind: store.DestMastodon, Target: "https://Mastodon.Social/"}, "mastodon.social"},
-		{store.Dest{Kind: store.DestMastodon, Target: "https://mastodon.social:443/@me"}, "mastodon.social"},
-		{store.Dest{Kind: store.DestMastodon, Target: "https://m.example:8443"}, "m.example:8443"},
+		{store.Channel{Provider: store.Telegram}, "api.telegram.org"},
+		{store.Channel{Provider: store.Bluesky}, "bsky.social"},
+		{store.Channel{Provider: store.Mastodon, Server: "https://Mastodon.Social/"}, "mastodon.social"},
+		{store.Channel{Provider: store.Mastodon, Server: "https://mastodon.social:443/@me"}, "mastodon.social"},
+		{store.Channel{Provider: store.Mastodon, Server: "https://m.example:8443"}, "m.example:8443"},
 	}
 	for _, c := range cases {
-		if got, err := SecretHost(&c.d); err != nil || got != c.want {
-			t.Errorf("%s %q: got %q %v, want %q", c.d.Kind, c.d.Target, got, err, c.want)
+		if got, err := CredentialHost(&c.d); err != nil || got != c.want {
+			t.Errorf("%s %q: got %q %v, want %q", c.d.Provider, c.d.Server, got, err, c.want)
 		}
 	}
-	for _, d := range []store.Dest{
-		{Kind: store.DestMastodon, Target: "http://127.0.0.1:8080"},
-		{Kind: store.DestMastodon, Target: "http://localhost:8080"},
-		{Kind: store.DestMastodon, Target: "mastodon.social"},
-		{Kind: store.DestFile, Target: "/tmp"},
+	for _, d := range []store.Channel{
+		{Provider: store.Mastodon, Server: "http://127.0.0.1:8080"},
+		{Provider: store.Mastodon, Server: "http://localhost:8080"},
+		{Provider: store.Mastodon, Server: "mastodon.social"},
+		{Provider: store.File, Dir: "/tmp"},
 	} {
-		if got, err := SecretHost(&d); err == nil {
-			t.Errorf("%s %q: want an error, got %q", d.Kind, d.Target, got)
+		if got, err := CredentialHost(&d); err == nil {
+			t.Errorf("%s %q: want an error, got %q", d.Provider, d.Server, got)
 		}
 	}
 }
@@ -139,7 +141,7 @@ func TestMastodonPublish(t *testing.T) {
 	f := newFakeAPI(t, replies)
 	link := f.srv.URL + "/@me/1"
 	replies["/api/v1/statuses"] = `{"url":"` + link + `"}`
-	d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
+	d := &store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}
 	r, err := Publish(t.Context(), d, Content{Title: "Hi", Body: "world"}, secretResolver)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +159,7 @@ func TestMastodonTestAndError(t *testing.T) {
 		"/api/v1/accounts/verify_credentials": `{"acct":"me"}`,
 		"/api/v1/statuses":                    `!{"error":"The access token is invalid"}`,
 	})
-	d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
+	d := &store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}
 	r, err := Test(t.Context(), d, secretResolver)
 	if err != nil || r.Detail != "account @me" {
 		t.Fatalf("test %v %v", r, err)
@@ -189,7 +191,7 @@ func TestBlueskyPublish(t *testing.T) {
 	bskyService = f.srv.URL
 	t.Cleanup(func() { bskyService = old })
 
-	d := &store.Dest{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"}
+	d := &store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}
 	r, err := Publish(t.Context(), d, Content{Body: "hello @friend.bsky.social"}, secretResolver)
 	if err != nil {
 		t.Fatal(err)
@@ -220,19 +222,19 @@ func TestBlueskyPublish(t *testing.T) {
 
 func TestLengthLimits(t *testing.T) {
 	long := strings.Repeat("é", 301) // runes, not bytes, are counted
-	b := &store.Dest{Kind: store.DestBluesky}
+	b := &store.Channel{Provider: store.Bluesky}
 	if err := CheckLength(b, Content{Body: long}); err == nil {
 		t.Fatal("bluesky should refuse 301 characters")
 	}
 	if err := CheckLength(b, Content{Body: long[:len(long)-2]}); err != nil {
 		t.Fatalf("300 characters should pass: %v", err)
 	}
-	m := &store.Dest{Kind: store.DestMastodon}
+	m := &store.Channel{Provider: store.Mastodon}
 	if err := CheckLength(m, Content{Body: long}); err != nil {
 		t.Fatalf("mastodon allows 500: %v", err)
 	}
 	// Nothing is sent when the post is too long.
-	if _, err := Publish(t.Context(), &store.Dest{Kind: store.DestBluesky, Target: "x", SecretRef: "secret:b"},
+	if _, err := Publish(t.Context(), &store.Channel{Provider: store.Bluesky, Credential: "credential:b"},
 		Content{Body: long}, secretResolver); err == nil || !strings.Contains(err.Error(), "allows 300") {
 		t.Fatalf("err %v", err)
 	}
@@ -255,17 +257,17 @@ func TestNoRedirectIsFollowed(t *testing.T) {
 	oldTG, oldBsky := telegramBase, bskyService
 	telegramBase, bskyService = srv.URL, srv.URL
 	t.Cleanup(func() { telegramBase, bskyService = oldTG, oldBsky })
-	for _, d := range []*store.Dest{
-		{Name: "t", Kind: store.DestTelegram, Target: "42", SecretRef: "secret:t"},
-		{Name: "m", Kind: store.DestMastodon, Target: srv.URL, SecretRef: "secret:m"},
-		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:b"},
+	for _, d := range []*store.Channel{
+		{Name: "t", Provider: store.Telegram, Chat: "42", Credential: "credential:t"},
+		{Name: "m", Provider: store.Mastodon, Server: srv.URL, Credential: "credential:m"},
+		{Name: "b", Provider: store.Bluesky, Credential: "credential:b"},
 	} {
 		_, err := Test(t.Context(), d, secretResolver)
 		if err == nil || !strings.Contains(err.Error(), "redirect") {
-			t.Errorf("%s: want a refused redirect, got %v", d.Kind, err)
+			t.Errorf("%s: want a refused redirect, got %v", d.Provider, err)
 		}
 		if err != nil && strings.Contains(err.Error(), "SECRET") {
-			t.Errorf("%s: the error holds the secret: %v", d.Kind, err)
+			t.Errorf("%s: the error holds the secret: %v", d.Provider, err)
 		}
 	}
 	if len(followed) > 0 {

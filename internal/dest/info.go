@@ -1,0 +1,91 @@
+package dest
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/sgnd/kongkow/internal/out"
+	"github.com/sgnd/kongkow/internal/store"
+)
+
+// telegramLimit is the most characters a Telegram message holds.
+const telegramLimit = 4096
+
+// Info is what a channel's network says about its account and limits.
+type Info struct {
+	Account    string `json:"account"`
+	TextLimit  int    `json:"text_limit"`
+	Images     int    `json:"images"`      // images a post may carry; 0: kongkow lists their paths instead
+	ImageBytes int    `json:"image_bytes"` // the largest image, 0 when Images is 0
+}
+
+// AccountInfo asks the network of d for its account and limits. It reads
+// only and publishes nothing. A folder has no account to describe.
+func AccountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Info, error) {
+	switch d.Provider {
+	case store.Telegram:
+		login, err := needLogin(d, resolve, "bot token")
+		if err != nil {
+			return nil, err
+		}
+		me, err := telegramGetMe(ctx, login.Value)
+		if err != nil {
+			return nil, err
+		}
+		return &Info{Account: "@" + me, TextLimit: telegramLimit}, nil
+	case store.Mastodon:
+		return mastodonInfo(ctx, d, resolve)
+	case store.Bluesky:
+		s, err := bskyLogin(ctx, d, resolve)
+		if err != nil {
+			return nil, err
+		}
+		return &Info{Account: "@" + s.Handle, TextLimit: blueskyLimit, Images: maxImages, ImageBytes: blueskyImageSize}, nil
+	}
+	return nil, out.Errorf("a %s channel has no account to describe", d.Provider)
+}
+
+// mastodonInfo reads the account and the instance's own limits; an
+// instance that does not say one keeps kongkow's.
+func mastodonInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Info, error) {
+	base, err := MastodonBase(d.Server)
+	if err != nil {
+		return nil, err
+	}
+	login, err := needLogin(d, resolve, "access token")
+	if err != nil {
+		return nil, err
+	}
+	var me struct {
+		Acct string `json:"acct"`
+	}
+	if err := jsonCall(ctx, http.MethodGet, base+"/api/v1/accounts/verify_credentials", login.Value, nil, &me); err != nil {
+		return nil, out.Errorf("mastodon: %w", err)
+	}
+	var inst struct {
+		Configuration struct {
+			Statuses struct {
+				MaxCharacters    int `json:"max_characters"`
+				MaxMediaAttached int `json:"max_media_attachments"`
+			} `json:"statuses"`
+			MediaAttachments struct {
+				ImageSizeLimit int `json:"image_size_limit"`
+			} `json:"media_attachments"`
+		} `json:"configuration"`
+	}
+	if err := jsonCall(ctx, http.MethodGet, base+"/api/v2/instance", login.Value, nil, &inst); err != nil {
+		return nil, out.Errorf("mastodon: %w", err)
+	}
+	i := &Info{Account: "@" + me.Acct, TextLimit: mastodonLimit, Images: maxImages, ImageBytes: mastodonImageSize}
+	c := inst.Configuration
+	if c.Statuses.MaxCharacters > 0 {
+		i.TextLimit = c.Statuses.MaxCharacters
+	}
+	if c.Statuses.MaxMediaAttached > 0 {
+		i.Images = c.Statuses.MaxMediaAttached
+	}
+	if c.MediaAttachments.ImageSizeLimit > 0 {
+		i.ImageBytes = c.MediaAttachments.ImageSizeLimit
+	}
+	return i, nil
+}

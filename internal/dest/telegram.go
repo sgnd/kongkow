@@ -48,22 +48,15 @@ func telegramGetMe(ctx context.Context, token string) (string, error) {
 	return res.Username, nil
 }
 
-func publishTelegram(ctx context.Context, d *store.Dest, c Content, resolve ResolveToken) (*Result, error) {
-	token, err := needToken(d, resolve, "bot token")
+func publishTelegram(ctx context.Context, d *store.Channel, c Content, resolve ResolveToken) (*Result, error) {
+	login, err := needLogin(d, resolve, "bot token")
 	if err != nil {
 		return nil, err
 	}
-	text := postText(d, c)
-	parseMode := ""
-	if d.Options != nil {
-		parseMode = d.Options["parse_mode"]
-	}
+	token := login.Value
 	payload := map[string]any{
-		"chat_id": d.Target,
-		"text":    text,
-	}
-	if parseMode != "" {
-		payload["parse_mode"] = parseMode
+		"chat_id": d.Chat,
+		"text":    postText(d, c),
 	}
 	var sent struct {
 		MessageID int64 `json:"message_id"`
@@ -74,7 +67,7 @@ func publishTelegram(ctx context.Context, d *store.Dest, c Content, resolve Reso
 	if err := tgCall(ctx, token, "sendMessage", payload, &sent); err != nil {
 		return nil, err
 	}
-	r := &Result{Dest: d.Name, Kind: d.Kind, Target: d.Target, Detail: "sent message"}
+	r := &Result{Channel: d.Name, Provider: d.Provider, To: d.Chat, Detail: "sent message"}
 	if sent.MessageID > 0 {
 		r.Detail = "sent message " + strconv.FormatInt(sent.MessageID, 10)
 		// only a public channel or group has a page anyone can open

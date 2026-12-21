@@ -1,0 +1,300 @@
+package cli
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sgnd/kongkow/internal/out"
+	"github.com/sgnd/kongkow/skills"
+)
+
+// skillDirs are the folders each AI agent reads skills from: Claude Code
+// reads .claude/skills; Codex, Cursor and Gemini CLI read .agents/skills.
+var skillDirs = map[string]string{
+	"claude-code": ".claude/skills",
+	"codex":       ".agents/skills",
+	"cursor":      ".agents/skills",
+	"gemini-cli":  ".agents/skills",
+}
+
+// agentNames are the agents --agent takes, "all" aside.
+var agentNames = []string{"claude-code", "codex", "cursor", "gemini-cli"}
+
+type skillFile struct {
+	Path   string `json:"path"`
+	Action string `json:"action"` // created | updated | unchanged | removed | absent
+	Backup string `json:"backup,omitempty"`
+}
+
+type skillResult struct {
+	Files []skillFile `json:"files"`
+}
+
+func (r skillResult) Text(w *out.Lines) {
+	changed := false
+	for _, f := range r.Files {
+		w.Linef("%s  %s", f.Action, f.Path)
+		if f.Backup != "" {
+			w.Linef("  old version kept as %s", f.Backup)
+		}
+		changed = changed || (f.Action != "unchanged" && f.Action != "absent")
+	}
+	if changed && !g.dryRun {
+		w.Fixed("Restart your AI agent so it sees the change.\n")
+	}
+}
+
+func agentCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "agent",
+		Short: "Teach AI agents to use kongkow",
+	}
+	skill := &cobra.Command{
+		Use:   "skill",
+		Short: "The kongkow skill: the text that tells an AI agent how to use kongkow",
+	}
+	skill.AddCommand(skillInstallCmd(), skillUninstallCmd())
+	c.AddCommand(skill)
+	return c
+}
+
+// skillFlags are the flags of install and uninstall.
+type skillFlags struct {
+	agent   string
+	project bool
+}
+
+func (f *skillFlags) bind(c *cobra.Command) {
+	c.Flags().StringVar(&f.agent, "agent", "all", "claude-code, codex, cursor, gemini-cli or all")
+	c.Flags().BoolVar(&f.project, "project", false, "the current folder instead of your home folder")
+}
+
+// skillPaths is where the skill goes for f: SKILL.md in a kongkow folder of
+// each agent's skills folder, under the home folder or, with --project,
+// the current folder. A home-wide change is a person's.
+func skillPaths(cmd *cobra.Command, f *skillFlags) ([]string, error) {
+	if !f.project && !g.dryRun && isAgent() {
+		return nil, needsPerson(cmd, "changing the skills in the home folder")
+	}
+	var dirs []string
+	switch {
+	case f.agent == "all":
+		for _, a := range agentNames {
+			dirs = append(dirs, skillDirs[a])
+		}
+	case skillDirs[f.agent] != "":
+		dirs = []string{skillDirs[f.agent]}
+	default:
+		return nil, out.Usage("--agent is one of %s or all, not %s", out.List(agentNames), out.Quote(f.agent))
+	}
+	dirs = slices.Compact(dirs) // codex, cursor and gemini-cli share one folder
+	base, err := os.UserHomeDir()
+	if f.project {
+		base, err = os.Getwd()
+	}
+	if err != nil {
+		return nil, out.Errf(out.ExitError, "NO_FOLDER", "set HOME, or run it from the project folder", "cannot find the folder to use: %v", err)
+	}
+	var paths []string
+	for _, d := range dirs {
+		paths = append(paths, filepath.Join(base, d, "kongkow", "SKILL.md"))
+	}
+	if f.project {
+		if err := noLinksUnder(base, paths); err != nil {
+			return nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v", err)
+		}
+	}
+	return paths, nil
+}
+
+func skillInstallCmd() *cobra.Command {
+	var f skillFlags
+	c := &cobra.Command{
+		Use:   "install",
+		Short: "Write the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI",
+		Long: `Writes the kongkow skill (kongkow/SKILL.md) into the folders AI agents read
+skills from: .claude/skills (Claude Code) and .agents/skills (Codex, Cursor,
+Gemini CLI), in your home folder or, with --project, the current folder.
+Then restart the agent. It writes only those files and sends nothing
+anywhere; a changed file is kept as .bak. An AI agent may run it with
+--project or --dry-run; the home-wide install is a person's.`,
+		Example: `  kongkow agent skill install                      # every agent, for every project
+  kongkow agent skill install --project            # only for the folder you are in
+  kongkow agent skill install --agent claude-code  # one agent
+  kongkow agent skill install --dry-run            # show where it would go`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			paths, err := skillPaths(cmd, &f)
+			if err != nil {
+				return err
+			}
+			res := skillResult{Files: []skillFile{}}
+			for _, p := range paths {
+				sf, err := installSkill(p, g.dryRun)
+				if err != nil {
+					return out.Errf(out.ExitError, "WRITE_FAILED", "check that you may write to this folder", "%v", err)
+				}
+				res.Files = append(res.Files, sf)
+			}
+			out.P.Print("agent skill install", res, nil)
+			return nil
+		},
+	}
+	f.bind(c)
+	return depends(c)
+}
+
+func skillUninstallCmd() *cobra.Command {
+	var f skillFlags
+	c := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Remove what install wrote, and nothing else",
+		Long: `Removes kongkow/SKILL.md from the folders install writes to, and the kongkow
+folder when it is then empty. A .bak that install kept stays. An AI agent
+may run it with --project or --dry-run; the home-wide uninstall is a
+person's.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			paths, err := skillPaths(cmd, &f)
+			if err != nil {
+				return err
+			}
+			res := skillResult{Files: []skillFile{}}
+			for _, p := range paths {
+				sf, err := uninstallSkill(p, g.dryRun)
+				if err != nil {
+					return out.Errf(out.ExitError, "WRITE_FAILED", "check that you may write to this folder", "%v", err)
+				}
+				res.Files = append(res.Files, sf)
+			}
+			out.P.Print("agent skill uninstall", res, nil)
+			return nil
+		},
+	}
+	f.bind(c)
+	return depends(c)
+}
+
+// uninstallSkill removes the skill file at path, and its folder when that
+// is then empty. A link or a folder in its place is left alone.
+func uninstallSkill(path string, dryRun bool) (skillFile, error) {
+	f := skillFile{Path: path, Action: "removed"}
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		f.Action = "absent"
+		return f, nil
+	case err != nil:
+		return f, err
+	case !fi.Mode().IsRegular():
+		return f, out.Errorf("%s is not a file kongkow wrote; nothing was changed", path)
+	}
+	if dryRun {
+		return f, nil
+	}
+	if err := os.Remove(path); err != nil {
+		return f, err
+	}
+	_ = os.Remove(filepath.Dir(path)) // only when empty
+	return f, nil
+}
+
+// installSkill writes the skill to path. A different old copy is kept as a
+// backup first. Every write goes through a temporary file of a random name
+// in the same folder, so no name kongkow writes to is one a link could hold.
+func installSkill(path string, dryRun bool) (skillFile, error) {
+	f := skillFile{Path: path, Action: "created"}
+	old, err := os.ReadFile(path)
+	switch {
+	case err == nil && string(old) == skills.Kongkow:
+		f.Action = "unchanged"
+		return f, nil
+	case err == nil:
+		f.Action, f.Backup = "updated", backupName(path, time.Now())
+	case !errors.Is(err, fs.ErrNotExist):
+		return f, err
+	}
+	if dryRun {
+		return f, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return f, err
+	}
+	if f.Backup != "" {
+		if err := writeAtomic(f.Backup, old, 0o600, false); err != nil {
+			return f, err
+		}
+	}
+	return f, writeAtomic(path, []byte(skills.Kongkow), 0o644, true)
+}
+
+// backupName is PATH.bak, or PATH.bak.<UTC time> when that is taken. A file
+// already there (the person's own .bak, or a link) is never written over.
+func backupName(path string, now time.Time) string {
+	name := path + ".bak"
+	if _, err := os.Lstat(name); err == nil {
+		name = path + ".bak." + now.UTC().Format("20060102T150405Z")
+	}
+	return name
+}
+
+// writeAtomic writes b next to path and renames it into place. With
+// replace false it refuses a name that exists by then.
+func writeAtomic(path string, b []byte, mode os.FileMode, replace bool) error {
+	if !replace {
+		if _, err := os.Lstat(path); err == nil {
+			return out.Errorf("%s appeared while kongkow wrote it; nothing was changed, run it again", path)
+		}
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// noLinksUnder refuses a link on the way from base to any of paths. A
+// project folder is often a repository someone else wrote, and a link
+// committed there could point the write at a file elsewhere.
+func noLinksUnder(base string, paths []string) error {
+	for _, p := range paths {
+		rel, err := filepath.Rel(base, p)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return out.Errorf("%s is not in %s", p, base)
+		}
+		cur := base
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			cur = filepath.Join(cur, part)
+			fi, err := os.Lstat(cur)
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // Irregular: a Windows junction
+				return out.Errorf("%s is a link, and kongkow does not follow links in a project folder; nothing was changed", cur)
+			}
+		}
+	}
+	return nil
+}

@@ -1,11 +1,12 @@
-// Package vault stores secrets encrypted with AES-256-GCM, each bound to its
-// name. The key is derived with scrypt from $KONGKOW_VAULT_PASS when set,
-// otherwise from the sealed store's key (key file beside the store).
+// Package vault keeps credentials: values encrypted with AES-256-GCM, each
+// bound to its name. The key is derived with scrypt from $KONGKOW_VAULT_PASS
+// when set, otherwise from the sealed store's key (key file beside the store).
 //
-// Each secret is tied to the one destination kind and host it was set for,
-// and ResolveFor gives it out for that kind and host only. A secret that is
-// tied to no host (stored by kongkow v0.2.0 or older, and not bound by the
-// upgrade in migrate.go) is given out for none.
+// A credential has a kind (token, or password with a user name) and is tied
+// to the one provider and host it was added for; ResolveFor gives it out for
+// that provider and host only. A credential that is tied to no host (stored
+// by kongkow v0.2.0 or older, and not bound by the upgrade in
+// migrate_hosts.go) is given out for none.
 package vault
 
 import (
@@ -18,9 +19,31 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sgnd/kongkow/internal/dest"
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
+
+// The kinds of credential.
+const (
+	Token    = "token"    // one value
+	Password = "password" // a user name and a value
+)
+
+// Kinds are the kinds of credential, in the order help lists them.
+var Kinds = []string{Token, Password}
+
+// KindFor is the kind of credential a channel of provider logs in with, ""
+// for a provider that needs none.
+func KindFor(provider string) string {
+	switch provider {
+	case store.Telegram, store.Mastodon:
+		return Token
+	case store.Bluesky:
+		return Password
+	}
+	return ""
+}
 
 type file struct {
 	Entries map[string]*entry
@@ -32,17 +55,25 @@ type entry struct {
 	Nonce     []byte
 	Data      []byte
 	UpdatedAt time.Time
-	Kind      string // the destination kind the secret is for; "" when tied to no host
-	Host      string // the host it is sent to, as dest.SecretHost names it
+	Kind      string // token | password
+	User      string // password: the user name
+	Provider  string // the provider it is for; "" when tied to no host
+	Host      string // the host it is sent to, as dest.CredentialHost names it
 	id        string
 }
 
+// Info is a credential without its value.
 type Info struct {
 	Name      string    `json:"name"`
-	Kind      string    `json:"kind,omitempty"`
+	Kind      string    `json:"kind"`
+	User      string    `json:"user,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
 	Host      string    `json:"host,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+// Credential is what a channel logs in with.
+type Credential = dest.Login
 
 var (
 	passMu sync.Mutex
@@ -91,11 +122,18 @@ const MinPassphrase = 15
 
 func Check() (Strength, error) { return sealedStrength() }
 
-// Set stores value under name, for destinations of kind that send it to
-// host. Setting a name again replaces its value and its host.
-func Set(name, value, kind, host string) error {
-	if kind == "" || host == "" {
-		return errors.New("vault: a secret needs the kind and host it is for")
+// Set stores a credential under name: value, of kind (with user for a
+// password), for channels of provider that send it to host. Setting a name
+// again replaces its value, its user and its host.
+func Set(name, value, kind, user, provider, host string) error {
+	if provider == "" || host == "" {
+		return errors.New("vault: a credential needs the provider and host it is for")
+	}
+	if kind != KindFor(provider) {
+		return out.Errorf("vault: a %s channel logs in with a %s, not a %s", provider, KindFor(provider), kind)
+	}
+	if (kind == Password) != (user != "") {
+		return errors.New("vault: a password has a user name, a token has none")
 	}
 	return change(func(f *file) error {
 		a, err := f.aead()
@@ -109,7 +147,40 @@ func Set(name, value, kind, host string) error {
 		if _, err := rand.Read(nonce); err != nil {
 			return err
 		}
-		f.Entries[name] = &entry{Nonce: nonce, Data: a.Seal(nil, nonce, []byte(value), []byte(name)), UpdatedAt: time.Now().UTC(), Kind: kind, Host: host}
+		f.Entries[name] = &entry{Nonce: nonce, Data: a.Seal(nil, nonce, []byte(value), []byte(name)), UpdatedAt: time.Now().UTC(),
+			Kind: kind, User: user, Provider: provider, Host: host}
+		return nil
+	})
+}
+
+// Rename gives the credential old the name to. Its value is sealed to its
+// name, so it is sealed again under to, with its kind, user and host kept.
+func Rename(old, to string) error {
+	return change(func(f *file) error {
+		e, ok := f.Entries[old]
+		if !ok {
+			return ErrNotFound
+		}
+		if _, taken := f.Entries[to]; taken {
+			return ErrExists
+		}
+		a, err := f.aead()
+		if err != nil {
+			return err
+		}
+		v, err := a.Open(nil, e.Nonce, e.Data, []byte(old))
+		if err != nil {
+			return out.Errorf("%w %s (wrong KONGKOW_VAULT_PASS or store.key?)", ErrDecrypt, out.Quote(old))
+		}
+		defer clear(v)
+		nonce := make([]byte, a.NonceSize())
+		if _, err := rand.Read(nonce); err != nil {
+			return err
+		}
+		n := *e
+		n.Nonce, n.Data, n.id = nonce, a.Seal(nil, nonce, v, []byte(to)), ""
+		delete(f.Entries, old)
+		f.Entries[to] = &n
 		return nil
 	})
 }
@@ -124,12 +195,15 @@ func (f *file) checkKey(a cipher.AEAD) error {
 	return nil
 }
 
-var ErrNotFound = errors.New("secret not found")
+var (
+	ErrNotFound = errors.New("credential not found")
+	ErrExists   = errors.New("a credential of that name exists")
+)
 
 var (
 	ErrLocked  = errors.New("the vault is locked with a passphrase; set KONGKOW_VAULT_PASS")
 	ErrKey     = errors.New("the vault's key cannot be used")
-	ErrDecrypt = errors.New("cannot decrypt secret")
+	ErrDecrypt = errors.New("cannot decrypt credential")
 )
 
 // open decrypts entry e of name. The program calls it only through
@@ -156,6 +230,7 @@ func Delete(name string) error {
 	})
 }
 
+// List is every credential, without values, by name.
 func List() ([]Info, error) {
 	f, err := load()
 	if err != nil {
@@ -163,52 +238,64 @@ func List() ([]Info, error) {
 	}
 	infos := []Info{}
 	for n, e := range f.Entries {
-		infos = append(infos, Info{Name: n, Kind: e.Kind, Host: e.Host, UpdatedAt: e.UpdatedAt})
+		infos = append(infos, Info{Name: n, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, UpdatedAt: e.UpdatedAt})
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
 	return infos, nil
 }
 
-// Has says whether a secret named name is in the vault.
-func Has(name string) (bool, error) {
-	f, err := load()
+// Get is the credential name without its value.
+func Get(name string) (Info, error) {
+	list, err := List()
 	if err != nil {
-		return false, err
+		return Info{}, err
 	}
-	_, ok := f.Entries[name]
-	return ok, nil
+	for _, i := range list {
+		if i.Name == name {
+			return i, nil
+		}
+	}
+	return Info{}, ErrNotFound
 }
 
-// RefName is the secret name in a reference "secret:NAME".
+// refPrefix starts a reference to a credential in a channel, in files and
+// in JSON.
+const refPrefix = "credential:"
+
+// Ref is the reference to the credential name.
+func Ref(name string) string { return refPrefix + name }
+
+// RefName is the credential name in a reference "credential:NAME".
 func RefName(ref string) (string, bool) {
-	name, ok := strings.CutPrefix(ref, "secret:")
+	name, ok := strings.CutPrefix(ref, refPrefix)
 	return name, ok && name != ""
 }
 
-// CheckFor says whether the secret ref names may be sent to host by a
-// destination of kind, without reading its value. A secret that is not in
-// the vault is ErrNotFound.
-func CheckFor(ref, kind, host string) error {
-	_, _, _, err := lookupFor(ref, kind, host)
+// CheckFor says whether the credential ref names may be sent to host by a
+// channel of provider, without reading its value. A credential that is not
+// in the vault is ErrNotFound.
+func CheckFor(ref, provider, host string) error {
+	_, _, _, err := lookupFor(ref, provider, host)
 	return err
 }
 
-// ResolveFor gives the value of the secret ref names to a destination of
-// kind that sends it to host. Every command that sends a secret gets it
-// here, so a secret goes to no other host, whatever the destination says.
-// The value opened is the entry that was checked, read once.
-func ResolveFor(ref, kind, host string) (string, error) {
-	f, name, e, err := lookupFor(ref, kind, host)
+// ResolveFor gives the credential ref names to a channel of provider that
+// sends it to host. Every command that sends a credential gets it here, so
+// a credential goes to no other host, whatever the channel says. The value
+// opened is the entry that was checked, read once.
+func ResolveFor(ref, provider, host string) (Credential, error) {
+	f, name, e, err := lookupFor(ref, provider, host)
 	if err != nil {
-		return "", err
+		return Credential{}, err
 	}
-	return f.open(name, e)
+	v, err := f.open(name, e)
+	return Credential{User: e.User, Value: v}, err
 }
 
-func lookupFor(ref, kind, host string) (*file, string, *entry, error) {
+func lookupFor(ref, provider, host string) (*file, string, *entry, error) {
 	name, ok := RefName(ref)
 	if !ok {
-		return nil, "", nil, notForHost(ref, kind, host, nil)
+		return nil, "", nil, notForHost(ref, provider, host, nil)
 	}
 	f, err := load()
 	if err != nil {
@@ -216,47 +303,70 @@ func lookupFor(ref, kind, host string) (*file, string, *entry, error) {
 	}
 	e, ok := f.Entries[name]
 	if !ok {
-		return nil, "", nil, out.Errorf("secret %s: %w", out.Quote(name), ErrNotFound)
+		return nil, "", nil, out.Errorf("credential %s: %w", out.Quote(name), ErrNotFound)
 	}
-	if e.Kind != kind || e.Host != host {
-		return nil, "", nil, notForHost(name, kind, host, e)
+	if e.Provider != provider || e.Host != host {
+		return nil, "", nil, notForHost(name, provider, host, e)
+	}
+	if want := KindFor(provider); e.Kind != want {
+		return nil, "", nil, KindError(name, e.Kind, provider)
 	}
 	return f, name, e, nil
 }
 
-// notForHost is the refusal to send a secret to host. No flag lets it
-// through: a person who knows the value sets it again for that host.
+// KindError is the refusal of a credential of kind for a channel of
+// provider, which logs in with another kind.
+func KindError(name, kind, provider string) error {
+	return out.Errf(out.ExitUsage, "CREDENTIAL_KIND",
+		out.Sayf("a %s channel logs in with a %s credential: a person adds one with `kongkow credential %s add NAME`", provider, KindFor(provider), KindFor(provider)),
+		"credential %s is a %s, and a %s channel needs a %s", store.ShowName(name), kind, provider, KindFor(provider))
+}
+
+// addCommand is the command, with placeholders, that adds a credential for
+// a channel of provider.
+func addCommand(provider string) out.Said {
+	switch provider {
+	case store.Telegram:
+		return "`kongkow credential token add NAME --provider telegram`"
+	case store.Mastodon:
+		return "`kongkow credential token add NAME --provider mastodon --server https://YOUR-INSTANCE`"
+	case store.Bluesky:
+		return "`kongkow credential password add NAME --user HANDLE`"
+	}
+	return "`kongkow credential KIND add NAME`"
+}
+
+// notForHost is the refusal to send a credential to host. No flag lets it
+// through: a person who knows the value adds it for that host.
 //
-// A destination may have been added by someone else, so no command in the
-// refusal is built from its fields or from the secret's name: a command
+// A channel may have been added by someone else, so no command in the
+// refusal is built from its fields or from the credential's name: a command
 // holds placeholders the person fills from what they know, and the prose
-// names the secret and the host the destination sends to, through
-// out.Show, so that no stored text reads as a command.
-func notForHost(name, kind, host string, e *entry) error {
-	var set, check out.Said = "`kongkow secret set NAME --kind KIND`", ""
-	switch kind {
-	case store.DestTelegram:
-		set = "`kongkow secret set NAME --kind telegram`"
-	case store.DestBluesky:
-		set = "`kongkow secret set NAME --kind bluesky`"
-	case store.DestMastodon:
-		set = "`kongkow secret set NAME --kind mastodon --target https://YOUR-INSTANCE`"
-		check = out.Sayf(". This destination sends to %s: if you did not add it, remove it with `kongkow dest rm NAME`, NAME being the destination's name", out.Quote(host))
+// names the credential and the host the channel sends to, through out.Show,
+// so that no stored text reads as a command.
+func notForHost(name, provider, host string, e *entry) error {
+	add, check := addCommand(provider), out.Said("")
+	if provider == store.Mastodon {
+		check = out.Sayf(". This channel sends to %s: if you did not add it, remove it with `kongkow channel mastodon remove NAME`, NAME being the channel's name", out.Quote(host))
+	}
+	var edit out.Said = "`kongkow credential token edit NAME`"
+	if KindFor(provider) == Password {
+		edit = "`kongkow credential password edit NAME`"
 	}
 	var err *out.Error
 	switch {
 	case e == nil:
-		err = out.Errf(out.ExitPolicy, "SECRET_NOT_FOR_HOST",
-			"a person stores the value with "+set+" and points the destination at secret:NAME"+check,
-			"%s is not a secret of the vault: kongkow sends only vault secrets, each to the host it was set for", out.Quote(name))
-	case e.Kind == "":
-		err = out.Errf(out.ExitPolicy, "SECRET_NOT_FOR_HOST",
-			out.Sayf("a person who knows the value sets it again with %s, NAME being the secret's name %s%s", set, out.Quote(name), check),
-			"secret %s is not tied to a host, so kongkow sends it nowhere", out.Quote(name))
+		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
+			"a person adds the value with "+add+" and gives the channel --credential NAME"+check,
+			"%s is not a credential of the vault: kongkow sends only vault credentials, each to the host it was added for", out.Quote(name))
+	case e.Provider == "":
+		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
+			out.Sayf("a person who knows the value adds it again with %s, NAME being the credential's name %s%s", edit, out.Quote(name), check),
+			"credential %s is not tied to a host, so kongkow sends it nowhere", out.Quote(name))
 	default:
-		err = out.Errf(out.ExitPolicy, "SECRET_NOT_FOR_HOST",
-			"a secret goes only to the host it was set for; a person who knows the value for this host stores it under a name of its own with "+set+" and points the destination at secret:NAME"+check,
-			"secret %s was set for %s at %s, and this destination sends to %s at %s", out.Quote(name), store.ShowName(e.Kind), out.Quote(e.Host), store.ShowName(kind), out.Quote(host))
+		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
+			"a credential goes only to the host it was added for; a person who knows the value for this host adds it under a name of its own with "+add+" and gives the channel --credential NAME"+check,
+			"credential %s was added for %s at %s, and this channel sends to %s at %s", out.Quote(name), store.ShowName(e.Provider), out.Quote(e.Host), store.ShowName(provider), out.Quote(host))
 	}
 	return err.NoFlag()
 }

@@ -38,15 +38,32 @@ func oldStore(t *testing.T) string {
 	return home
 }
 
-// doctor names every secret that is tied to no host, says how to set it
-// again, and does not call kongkow ready while one is there.
-func TestDoctorNamesSecretsTiedToNoHost(t *testing.T) {
+// v3Store is a fresh data folder holding a copy of the store made by the
+// commands of kongkow v0.3.0 (internal/vault/testdata/v0-3-0-store).
+func v3Store(t *testing.T) string {
+	t.Helper()
+	home := oldStore(t)
+	b, err := os.ReadFile(filepath.Join("..", "vault", "testdata", "v0-3-0-store", "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, store.StoreFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KONGKOW_VAULT_PASS", "made-up v0.3.0 fixture passphrase")
+	vault.TakeUnlockEnv()
+	return home
+}
+
+// doctor names every credential that is tied to no host, says how to add
+// it again, and does not call kongkow ready while one is there.
+func TestDoctorNamesCredentialsTiedToNoHost(t *testing.T) {
 	for _, c := range []struct {
 		args []string
 		exit int
 	}{
 		{[]string{"doctor", "--offline"}, 0},
-		// the scheduled job's destination uses a secret tied to no host
+		// the scheduled item's channel uses a credential tied to no host
 		{[]string{"doctor"}, 1},
 	} {
 		args := c.args
@@ -60,19 +77,19 @@ func TestDoctorNamesSecretsTiedToNoHost(t *testing.T) {
 			}
 			var c *doctorCheck
 			for i := range r.Checks {
-				if r.Checks[i].Name == "secrets" {
+				if r.Checks[i].Name == "credentials" {
 					c = &r.Checks[i]
 				}
 			}
 			if c == nil || c.OK {
-				t.Fatalf("no failing secrets check: %+v", r.Checks)
+				t.Fatalf("no failing credentials check: %+v", r.Checks)
 			}
 			for _, name := range []string{"masto", "planted", "wrongkind"} {
 				if !strings.Contains(string(c.Detail), name) {
 					t.Errorf("the check does not name %s: %q", name, string(c.Detail))
 				}
 			}
-			if strings.Contains(string(c.Detail), "tg-bot") || !strings.Contains(string(c.Detail), "kongkow secret set") {
+			if strings.Contains(string(c.Detail), "tg-bot") || !strings.Contains(string(c.Detail), "kongkow credential token edit") {
 				t.Errorf("detail %q", string(c.Detail))
 			}
 			_, text := runAll(t, append(args, "-o", "text")...)
@@ -83,10 +100,10 @@ func TestDoctorNamesSecretsTiedToNoHost(t *testing.T) {
 	}
 }
 
-// With every secret tied to its host, the secrets check passes.
-func TestDoctorSecretsCheckPassesWhenAllAreTied(t *testing.T) {
+// With every credential tied to its host, the credentials check passes.
+func TestDoctorCredentialsCheckPassesWhenAllAreTied(t *testing.T) {
 	freshCLI(t)
-	if err := vault.Set("tg", "MADE-UP", "telegram", "api.telegram.org"); err != nil {
+	if err := vault.Set("tg", "MADE-UP", vault.Token, "", "telegram", "api.telegram.org"); err != nil {
 		t.Fatal(err)
 	}
 	env := runJSON(t, 0, "doctor", "--offline")
@@ -97,34 +114,61 @@ func TestDoctorSecretsCheckPassesWhenAllAreTied(t *testing.T) {
 	}
 	found := false
 	for _, c := range r.Checks {
-		if c.Name == "secrets" {
+		if c.Name == "credentials" {
 			found = c.OK
 		}
 	}
 	if !found {
-		t.Fatalf("no passing secrets check: %s", b)
+		t.Fatalf("no passing credentials check: %s", b)
 	}
 }
 
-// A dry run before the first real run is not refused for a secret the real
-// run ties to its host, and writes nothing.
-func TestDryRunBeforeTheUpgradeIsNotRefused(t *testing.T) {
-	home := oldStore(t)
-	before, err := os.ReadFile(filepath.Join(home, store.StoreFile))
-	if err != nil {
-		t.Fatal(err)
+// A dry run on a store of an older kongkow changes nothing: it stops with
+// MIGRATION_PENDING, says what the first real run moves, and exits 8.
+func TestADryRunBeforeTheMoveChangesNothing(t *testing.T) {
+	for name, open := range map[string]func(*testing.T) string{"v0.2.0": oldStore, "v0.3.0": v3Store} {
+		t.Run(name, func(t *testing.T) {
+			home := open(t)
+			before, err := os.ReadFile(filepath.Join(home, store.StoreFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := runJSON(t, out.ExitConflict, "post", "publish", "hello", "--to", "tg", "--dry-run")
+			e, _ := env["error"].(map[string]any)
+			if e["code"] != "MIGRATION_PENDING" || !strings.Contains(e["message"].(string), "channels") {
+				t.Fatalf("error %v", e)
+			}
+			after, _ := os.ReadFile(filepath.Join(home, store.StoreFile))
+			if string(after) != string(before) {
+				t.Fatal("a dry run changed the store")
+			}
+		})
 	}
-	code, text := runAll(t, "post", "publish", "hello", "--to", "tg", "--dry-run", "-o", "text")
-	if code == out.ExitPolicy || strings.Contains(text, "SECRET_NOT_FOR_HOST") {
+}
+
+// What a person sees on the first command after the update to v0.4.0: the
+// notice of the move, then the store in the new words.
+func TestTheFirstCommandAfterTheUpdate(t *testing.T) {
+	home := v3Store(t)
+	code, text := runAll(t, "channel", "telegram", "list", "-o", "text")
+	if code != 0 || !strings.Contains(text, "Warning: kongkow moved this store to v0.4.0: 6 channels, 4 credentials, 2 groups and 6 scheduled items") ||
+		!strings.Contains(text, "backup-before-v0-4-0") || !strings.Contains(text, "tg  telegram  -1001") {
 		t.Fatalf("exit %d: %s", code, text)
 	}
-	if !strings.Contains(text, "first run without --dry-run ties 2 secrets") {
-		t.Errorf("the dry run does not say what the upgrade does: %s", text)
+	env := runJSON(t, 0, "post", "show", "hello")
+	got, _ := json.Marshal(env["data"])
+	if !strings.Contains(string(got), `"groups":["news"]`) || !strings.Contains(string(got), `"scheduled":["job_`) {
+		t.Fatalf("post show: %s", got)
 	}
-	after, _ := os.ReadFile(filepath.Join(home, store.StoreFile))
-	if string(after) != string(before) {
-		t.Fatal("a dry run changed the store")
+	env = runJSON(t, 0, "credential", "password", "show", "bsky-pass")
+	if got, _ := json.Marshal(env["data"]); !strings.Contains(string(got), `"user":"me.bsky.social"`) || !strings.Contains(string(got), `"used_by":["bsky"]`) {
+		t.Fatalf("credential show: %s", got)
 	}
+	if _, err := os.Stat(filepath.Join(home, "backup-before-v0-4-0", "store.db")); err != nil {
+		t.Fatal(err)
+	}
+	// the protected channel stays protected
+	run(t, out.ExitPolicy, "post", "publish", "alone", "--to", "safe")
 }
 
 // When the upgrade cannot write its copy of the store, the error says
@@ -160,7 +204,7 @@ func TestUpgradeSaysWhatToDoWhenTheCopyCannotBeWritten(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.block(t, home)
-			env := runJSON(t, out.ExitError, "secret", "list")
+			env := runJSON(t, out.ExitError, "credential", "list")
 			e, _ := env["error"].(map[string]any)
 			msg, _ := e["message"].(string)
 			hint, _ := e["hint"].(string)
@@ -181,11 +225,32 @@ func TestUpgradeSaysWhatToDoWhenTheCopyCannotBeWritten(t *testing.T) {
 	}
 }
 
+// The move to v0.4.0 that cannot make its backup folder says what to do,
+// and leaves the store as it was.
+func TestTheMoveSaysWhatToDoWhenTheBackupCannotBeWritten(t *testing.T) {
+	home := v3Store(t)
+	before, err := os.ReadFile(filepath.Join(home, store.StoreFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "backup-before-v0-4-0"), []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := runJSON(t, out.ExitError, "credential", "list")
+	e, _ := env["error"].(map[string]any)
+	if e["code"] != "WRITE_FAILED" || !strings.Contains(e["message"].(string), "move the store") || !strings.Contains(e["message"].(string), "changed nothing") {
+		t.Errorf("error %v", e)
+	}
+	if after, _ := os.ReadFile(filepath.Join(home, store.StoreFile)); string(after) != string(before) {
+		t.Fatal("the store changed")
+	}
+}
+
 // oldNamesStore is a fresh data folder holding a copy of the v0.2.0 store
-// whose secret names break the name rule. Its destinations "news", "sp" and
-// "dot" use secrets the upgrade ties to no host, so a command refuses them
-// before any network call; "tg" uses a secret the upgrade ties to Telegram,
-// so no test here sends to it.
+// whose secret names break the name rule. Its channels "news", "sp" and
+// "dot" use credentials the upgrade ties to no host, so a command refuses
+// them before any network call; "tg" uses one the upgrade ties to
+// Telegram, so no test here sends to it.
 func oldNamesStore(t *testing.T) string {
 	t.Helper()
 	home := oldStore(t)
@@ -202,14 +267,15 @@ func oldNamesStore(t *testing.T) string {
 // fixedCommands are the commands kongkow's own text gives in the outputs
 // that show an old name; none is built from a stored field.
 var fixedCommands = map[string]bool{
-	"kongkow secret set NAME --kind mastodon --target https://YOUR-INSTANCE": true,
-	"kongkow secret set NAME --kind telegram":                                true,
-	"kongkow secret set NAME":                                                true,
-	"kongkow dest rm NAME":                                                   true,
-	"--kind bluesky":                                                         true,
-	"--kind mastodon --target https://INSTANCE":                              true,
-	"kongkow secret list":                                                    true,
-	"kongkow doctor":                                                         true,
+	"kongkow credential token edit NAME --provider telegram":                               true,
+	"kongkow credential token edit NAME --provider mastodon --server https://INSTANCE":     true,
+	"kongkow credential password edit NAME --user HANDLE":                                  true,
+	"kongkow credential token edit NAME":                                                   true,
+	"kongkow credential token add NAME --provider mastodon --server https://YOUR-INSTANCE": true,
+	"kongkow channel mastodon remove NAME":                                                 true,
+	"--provider mastodon --server https://INSTANCE":                                        true,
+	"kongkow credential list":                                                              true,
+	"kongkow doctor":                                                                       true,
 }
 
 // commandsIn are the spans between backticks in s: what a person or an
@@ -224,14 +290,14 @@ func commandsIn(s string) []string {
 }
 
 // A name written into a v0.2.0 store can hold a command between backticks.
-// The refusal (text and JSON), the upgrade notice, secret list and doctor
+// The refusal (text and JSON), the upgrade notice, credential list and doctor
 // show that name escaped, so none of them gives a command built from it.
 func TestAnOldNameIsNeverShownAsACommand(t *testing.T) {
 	check := func(t *testing.T, what, text string) {
 		t.Helper()
 		// text output shows the long name cut, its start kept
 		if !strings.Contains(text, "kongkow secret set mine") && !strings.Contains(text, "kongkow secre"+out.Marks("…")) {
-			t.Errorf("%s does not name the secret: %q", what, text)
+			t.Errorf("%s does not name the credential: %q", what, text)
 		}
 		for _, c := range commandsIn(text) {
 			if !fixedCommands[c] {
@@ -241,7 +307,7 @@ func TestAnOldNameIsNeverShownAsACommand(t *testing.T) {
 	}
 	t.Run("upgrade notice", func(t *testing.T) {
 		oldNamesStore(t)
-		_, text := runAll(t, "secret", "list", "-o", "json")
+		_, text := runAll(t, "credential", "list", "-o", "json")
 		_, notice, found := strings.Cut(text, "Warning:")
 		if !found {
 			t.Fatalf("no upgrade notice: %s", text)
@@ -250,8 +316,8 @@ func TestAnOldNameIsNeverShownAsACommand(t *testing.T) {
 	})
 	t.Run("refusal text", func(t *testing.T) {
 		oldNamesStore(t)
-		code, text := runAll(t, "dest", "test", "news", "-o", "text")
-		if code != out.ExitPolicy || !strings.Contains(text, "SECRET_NOT_FOR_HOST") {
+		code, text := runAll(t, "channel", "mastodon", "test", "news", "-o", "text")
+		if code != out.ExitPolicy || !strings.Contains(text, "CREDENTIAL_NOT_FOR_HOST") {
 			t.Fatalf("exit %d: %s", code, text)
 		}
 		_, refusal, _ := strings.Cut(text, "Stopped:")
@@ -259,22 +325,22 @@ func TestAnOldNameIsNeverShownAsACommand(t *testing.T) {
 	})
 	t.Run("refusal JSON", func(t *testing.T) {
 		oldNamesStore(t)
-		runAll(t, "secret", "list")
-		env := runJSON(t, out.ExitPolicy, "dest", "test", "news")
+		runAll(t, "credential", "list")
+		env := runJSON(t, out.ExitPolicy, "channel", "mastodon", "test", "news")
 		e, _ := env["error"].(map[string]any)
 		msg, _ := e["message"].(string)
 		hint, _ := e["hint"].(string)
 		check(t, "the refusal", msg+" "+hint)
 	})
-	t.Run("secret list", func(t *testing.T) {
+	t.Run("credential list", func(t *testing.T) {
 		oldNamesStore(t)
-		runAll(t, "secret", "list")
-		_, text := runAll(t, "secret", "list", "-o", "text")
-		check(t, "secret list", text)
+		runAll(t, "credential", "list")
+		_, text := runAll(t, "credential", "list", "-o", "text")
+		check(t, "credential list", text)
 	})
 	t.Run("doctor", func(t *testing.T) {
 		oldNamesStore(t)
-		runAll(t, "secret", "list")
+		runAll(t, "credential", "list")
 		_, text := runAll(t, "doctor", "--offline", "-o", "text")
 		check(t, "doctor", text)
 		env := runJSON(t, 0, "doctor", "--offline")
@@ -284,7 +350,7 @@ func TestAnOldNameIsNeverShownAsACommand(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range r.Checks {
-			if c.Name == "secrets" {
+			if c.Name == "credentials" {
 				check(t, "doctor JSON", string(c.Detail))
 			}
 		}
@@ -292,15 +358,18 @@ func TestAnOldNameIsNeverShownAsACommand(t *testing.T) {
 }
 
 // A name stored by v0.2.0 that breaks the name rule keeps working where a
-// person names an existing secret: it is set again under its own name (how
-// a secret tied to no host is repaired), and --secret-ref takes it on
-// dest add and dest edit. A name that is not in the vault must follow the
-// rule.
-func TestAnOldNameCanBeSetAgainAndReferenced(t *testing.T) {
+// person names an existing credential: it is added again under its own name
+// with edit (how a credential tied to no host is repaired), and --credential
+// takes it on channel add and edit. A name that is not in the vault must
+// follow the rule.
+func TestAnOldNameCanBeAddedAgainAndReferenced(t *testing.T) {
 	for _, name := range []string{"has space", "Masto.Token"} {
 		t.Run(name, func(t *testing.T) {
 			oldNamesStore(t)
-			runJSON(t, 0, "secret", "set", name, "--kind", "mastodon", "--target", "https://new.example", "--value", "MADE-UP-NEW")
+			old := readValue
+			readValue = func() (string, error) { return "MADE-UP-NEW", nil }
+			t.Cleanup(func() { readValue = old })
+			runJSON(t, 0, "credential", "token", "edit", name, "--provider", "mastodon", "--server", "https://new.example")
 			list, err := vault.List()
 			if err != nil {
 				t.Fatal(err)
@@ -308,23 +377,26 @@ func TestAnOldNameCanBeSetAgainAndReferenced(t *testing.T) {
 			found := false
 			for _, s := range list {
 				if s.Name == name {
-					found = s.Kind == "mastodon" && s.Host == "new.example"
+					found = s.Provider == "mastodon" && s.Host == "new.example"
 				}
 			}
 			if !found {
-				t.Fatalf("%q was not set again: %+v", name, list)
+				t.Fatalf("%q was not added again: %+v", name, list)
 			}
-			runJSON(t, 0, "dest", "add", "again", "--kind", "mastodon", "--target", "https://new.example", "--secret-ref", "secret:"+name)
-			runJSON(t, 0, "dest", "edit", "dot", "--target", "https://new.example", "--secret-ref", "secret:"+name)
+			runJSON(t, 0, "channel", "mastodon", "add", "again", "--server", "https://new.example", "--credential", name)
+			runJSON(t, 0, "channel", "mastodon", "edit", "dot", "--server", "https://new.example", "--credential", name, "--yes")
 		})
 	}
 	t.Run("a new name follows the rule", func(t *testing.T) {
 		oldNamesStore(t)
+		old := readValue
+		readValue = func() (string, error) { return "MADE-UP", nil }
+		t.Cleanup(func() { readValue = old })
 		for _, args := range [][]string{
-			{"secret", "set", "New.Name", "--kind", "telegram", "--value", "MADE-UP"},
-			{"secret", "set", "new name", "--kind", "telegram", "--value", "MADE-UP"},
-			{"dest", "add", "again", "--kind", "telegram", "--target", "1", "--secret-ref", "secret:New.Name"},
-			{"dest", "edit", "sp", "--secret-ref", "secret:New.Name"},
+			{"credential", "token", "add", "New.Name", "--provider", "telegram"},
+			{"credential", "token", "add", "new name", "--provider", "telegram"},
+			{"channel", "telegram", "add", "again", "--chat", "1", "--credential", "New.Name"},
+			{"channel", "mastodon", "edit", "sp", "--credential", "New.Name", "--yes"},
 		} {
 			env := runJSON(t, out.ExitUsage, args...)
 			e, _ := env["error"].(map[string]any)

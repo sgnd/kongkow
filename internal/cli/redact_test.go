@@ -32,10 +32,10 @@ func noToken(t *testing.T, where, text string) {
 	}
 }
 
-func TestApplyResultKeepsTokensOutOfTheJob(t *testing.T) {
-	j := &store.Job{ID: "j1", Status: store.JobRunning}
+func TestApplyResultKeepsTokensOutOfTheItem(t *testing.T) {
+	j := &store.Item{ID: "j1", Status: store.Running}
 	applyResult(j, nil, errors.New(leaky), time.Now())
-	noToken(t, "job Result", j.Result)
+	noToken(t, "item Result", j.Result)
 	if !strings.Contains(j.Result, "sendMessage") {
 		t.Errorf("the failure should still say what failed: %q", j.Result)
 	}
@@ -44,43 +44,44 @@ func TestApplyResultKeepsTokensOutOfTheJob(t *testing.T) {
 // Results saved by an earlier version may hold a token already: every place
 // that shows one must hide it.
 func TestSavedResultsAreHiddenWhereTheyAreShown(t *testing.T) {
-	noToken(t, "post status line", string(jobLine(jobRow{ID: "j", Post: "p", Dest: "t", Status: store.JobFailed, Result: leaky}, true)))
+	noToken(t, "schedule list line", string(itemLine(&store.Item{ID: "j", Post: "p", Channel: "t", Status: store.Failed, Result: leaky})))
 
 	notice := stderrOf(t, func() {
-		printNotices([]jobRow{{ID: "j", Post: "p", Dest: "t", Status: store.JobFailed, Result: leaky}})
+		printNotices([]*store.Item{{ID: "j", Post: "p", Channel: "t", Status: store.Failed, Result: leaky}})
 	})
 	noToken(t, "NOTICE", notice)
 
-	st := stateWithJobs(&store.Job{ID: "old", Dest: "t", Status: store.JobFailed, Result: leaky, UpdatedAt: time.Now()})
-	noToken(t, "doctor failed-jobs check", string(failedJobsCheck(st, time.Now()).Detail))
+	st := stateWithItems(&store.Item{ID: "old", Channel: "t", Status: store.Failed, Result: leaky, UpdatedAt: time.Now()})
+	noToken(t, "doctor failed-items check", string(failedItemsCheck(st, time.Now()).Detail))
 
-	st = stateWithJobs(&store.Job{ID: "1", Dest: "t", Status: store.JobPending})
-	checks := tokenChecks(context.Background(), st, func(context.Context, *store.Dest) (*dest.Result, error) {
+	st = stateWithItems(&store.Item{ID: "1", Channel: "t", Status: store.Pending})
+	stubTest(t, func(context.Context, *store.Channel) (*dest.Result, error) {
 		return nil, errors.New(leaky)
 	})
-	noToken(t, "doctor token check", string(checks[0].Detail))
+	checks := credentialChecks(context.Background(), st)
+	noToken(t, "doctor credential check", string(checks[0].Detail))
 
-	noToken(t, "job row", rowOf(&store.Job{ID: "j", Status: store.JobFailed, Result: leaky}).Result)
+	noToken(t, "item as shown", shown(&store.Item{ID: "j", Status: store.Failed, Result: leaky}).Result)
 }
 
 func TestScrubSavedResults(t *testing.T) {
 	setupJobs(t)
 	err := store.Update(func(s *store.State) error {
-		s.Jobs["old"] = &store.Job{ID: "old", Post: "n1", Dest: "f1", Status: store.JobFailed, Result: leaky, UpdatedAt: time.Now()}
-		s.Jobs["fine"] = &store.Job{ID: "fine", Post: "n1", Dest: "f1", Status: store.JobDone, Result: "/out/a.md", UpdatedAt: time.Now()}
+		s.Items["old"] = &store.Item{ID: "old", Post: "n1", Channel: "f1", Status: store.Failed, Result: leaky, UpdatedAt: time.Now()}
+		s.Items["fine"] = &store.Item{ID: "fine", Post: "n1", Channel: "f1", Status: store.Done, Result: "/out/a.md", UpdatedAt: time.Now()}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "post", "status") // looking at the jobs removes the token from the saved state
+	run(t, 0, "schedule", "list") // looking at the items removes the token from the saved state
 	st, _ := store.Load()
-	noToken(t, "saved job Result", st.Jobs["old"].Result)
-	if st.Jobs["fine"].Result != "/out/a.md" {
-		t.Errorf("a clean result was changed: %q", st.Jobs["fine"].Result)
+	noToken(t, "saved item Result", st.Items["old"].Result)
+	if st.Items["fine"].Result != "/out/a.md" {
+		t.Errorf("a clean result was changed: %q", st.Items["fine"].Result)
 	}
-	if !strings.Contains(st.Jobs["old"].Result, "sendMessage") {
-		t.Errorf("the scrubbed result lost its meaning: %q", st.Jobs["old"].Result)
+	if !strings.Contains(st.Items["old"].Result, "sendMessage") {
+		t.Errorf("the scrubbed result lost its meaning: %q", st.Items["old"].Result)
 	}
 }
 
@@ -90,11 +91,11 @@ func TestAuditHidesAndScrubsOldTokens(t *testing.T) {
 	if err := writeAudit(map[string]any{"ts": "2026-11-18T00:00:00Z", "command": "post publish", "ok": false, "error": leaky}); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAudit(map[string]any{"ts": "2026-11-18T00:00:01Z", "command": "post draft", "ok": true}); err != nil {
+	if err := writeAudit(map[string]any{"ts": "2026-11-18T00:00:01Z", "command": "post create", "ok": true}); err != nil {
 		t.Fatal(err)
 	}
 
-	env := runJSON(t, 0, "audit", "--limit", "0")
+	env := runJSON(t, 0, "audit", "list", "--limit", "0")
 	b, _ := json.Marshal(env)
 	noToken(t, "audit JSON", string(b))
 	if !strings.Contains(string(b), "sendMessage") {
@@ -105,13 +106,13 @@ func TestAuditHidesAndScrubsOldTokens(t *testing.T) {
 	var text bytes.Buffer
 	out.P.W = &text
 	out.P.Format = "text"
-	if code := executeArgs([]string{"audit", "--limit", "0", "-o", "text"}); code != 0 {
+	if code := executeArgs([]string{"audit", "list", "--limit", "0", "-o", "text"}); code != 0 {
 		t.Fatalf("audit text exit %d", code)
 	}
 	noToken(t, "audit text", text.String())
 
 	// the stored entries are clean too, and the log still reads as a whole
-	entries, err := readAudit(0)
+	entries, err := readAudit(0, time.Time{})
 	if err != nil {
 		t.Fatalf("audit log broken after the scrub: %v", err)
 	}
@@ -136,15 +137,15 @@ func TestAuditTextShowsTheError(t *testing.T) {
 // A rewrite of the audit log leaves one normal entry that says it happened.
 func TestAuditRedactLeavesOneTrace(t *testing.T) {
 	setupJobs(t)
-	if err := writeAudit(map[string]any{"command": "post draft", "ok": true}); err != nil {
+	if err := writeAudit(map[string]any{"command": "post create", "ok": true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeAudit(map[string]any{"command": "post publish", "ok": false, "error": leaky}); err != nil {
 		t.Fatal(err)
 	}
-	runJSON(t, 0, "audit", "--limit", "0")
-	runJSON(t, 0, "audit", "--limit", "0")
-	entries, err := readAudit(0)
+	runJSON(t, 0, "audit", "list", "--limit", "0")
+	runJSON(t, 0, "audit", "list", "--limit", "0")
+	entries, err := readAudit(0, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,14 +172,14 @@ func TestAuditRedactLeavesOneTrace(t *testing.T) {
 // The scrub runs once per store, not on every command.
 func TestAuditScrubRunsOnce(t *testing.T) {
 	setupJobs(t)
-	if err := writeAudit(map[string]any{"command": "post draft", "ok": true}); err != nil {
+	if err := writeAudit(map[string]any{"command": "post create", "ok": true}); err != nil {
 		t.Fatal(err)
 	}
-	runJSON(t, 0, "audit", "--limit", "0") // nothing to clean; marks the store done
+	runJSON(t, 0, "audit", "list", "--limit", "0") // nothing to clean; marks the store done
 	if err := writeAudit(map[string]any{"command": "post publish", "ok": false, "error": leaky}); err != nil {
 		t.Fatal(err)
 	}
-	runJSON(t, 0, "audit", "--limit", "0")
+	runJSON(t, 0, "audit", "list", "--limit", "0")
 	// read the stored rows directly: readAudit hides tokens on display
 	d, err := store.DB(false)
 	if err != nil {
@@ -251,7 +252,7 @@ func TestFailedCommandPrintsNoToken(t *testing.T) {
 	freshCLI(t)
 	for _, format := range []string{"json", "text"} {
 		// the directory does not exist, so the file name comes back in the error
-		code, stdout, stderr := runBoth(t, "post", "draft", "x", "--body-file", "/nowhere/bot"+fakeBotToken+"/sendMessage", "-o", format)
+		code, stdout, stderr := runBoth(t, "post", "create", "x", "--body-file", "/nowhere/bot"+fakeBotToken+"/sendMessage", "-o", format)
 		if code == 0 {
 			t.Fatal("want a failure")
 		}
@@ -264,14 +265,14 @@ func TestFailedCommandPrintsNoToken(t *testing.T) {
 }
 
 // The whole path from the vault to the printed error. Nothing is sent.
-func TestDestTestWithUnusableTokenPrintsNoToken(t *testing.T) {
+func TestChannelTestWithUnusableTokenPrintsNoToken(t *testing.T) {
 	freshCLI(t)
-	if err := vault.Set("tg", fakeBotToken+"\x01TAIL", "telegram", "api.telegram.org"); err != nil {
+	if err := vault.Set("tg", fakeBotToken+"\x01TAIL", vault.Token, "", "telegram", "api.telegram.org"); err != nil {
 		t.Fatal(err)
 	}
-	runJSON(t, 0, "dest", "add", "t", "--kind", "telegram", "--target", "1", "--secret-ref", "secret:tg")
-	runJSON(t, 0, "post", "draft", "n1", "--body", "hi")
-	for _, args := range [][]string{{"dest", "test", "t"}, {"post", "publish", "n1", "--to", "t"}} {
+	runJSON(t, 0, "channel", "telegram", "add", "t", "--chat", "1", "--credential", "tg")
+	runJSON(t, 0, "post", "create", "n1", "--body", "hi")
+	for _, args := range [][]string{{"channel", "telegram", "test", "t"}, {"channel", "telegram", "info", "t"}, {"test", "t"}, {"post", "publish", "n1", "--to", "t"}} {
 		for _, format := range []string{"json", "text"} {
 			code, stdout, stderr := runBoth(t, append(args, "-o", format)...)
 			if code == 0 {
@@ -290,7 +291,7 @@ func TestDestTestWithUnusableTokenPrintsNoToken(t *testing.T) {
 func TestFailedScrubGivesOneLine(t *testing.T) {
 	setupJobs(t)
 	for range 3 {
-		if err := writeAudit(map[string]any{"command": "post draft", "ok": true}); err != nil {
+		if err := writeAudit(map[string]any{"command": "post create", "ok": true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -305,7 +306,7 @@ func TestFailedScrubGivesOneLine(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"audit", "--limit", "1"}, {"post", "status"}} {
+	for _, args := range [][]string{{"audit", "list", "--limit", "1"}, {"schedule", "list"}} {
 		code, _, stderr := runBoth(t, append(args, "-o", "json")...)
 		if code != 0 {
 			t.Errorf("%v: exit %d: %s", args, code, stderr)
@@ -314,16 +315,16 @@ func TestFailedScrubGivesOneLine(t *testing.T) {
 			t.Errorf("%v: want one line that says the cleanup failed, got %d: %q", args, n, stderr)
 		}
 	}
-	if _, _, stderr := runBoth(t, "audit", "--limit", "1", "--dry-run", "-o", "json"); stderr != "" {
+	if _, _, stderr := runBoth(t, "audit", "list", "--limit", "1", "--dry-run", "-o", "json"); stderr != "" {
 		t.Errorf("a dry run cleans nothing and has nothing to say: %q", stderr)
 	}
 }
 
-// The loop cleans what an earlier version saved before it starts.
-func TestWatchLoopScrubsSavedResults(t *testing.T) {
+// The scheduler cleans what an earlier version saved before it starts.
+func TestTheSchedulerScrubsSavedResults(t *testing.T) {
 	setupJobs(t)
 	if err := store.Update(func(s *store.State) error {
-		s.Jobs["old"] = &store.Job{ID: "old", Post: "n1", Dest: "f1", Status: store.JobFailed, Result: leaky, UpdatedAt: time.Now()}
+		s.Items["old"] = &store.Item{ID: "old", Post: "n1", Channel: "f1", Status: store.Failed, Result: leaky, UpdatedAt: time.Now()}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -333,7 +334,7 @@ func TestWatchLoopScrubsSavedResults(t *testing.T) {
 	t.Cleanup(func() { minEvery = was })
 	resetOut()
 	root := newRoot()
-	root.SetArgs([]string{"post", "status", "--run", "--every", "50ms", "-o", "json"})
+	root.SetArgs([]string{"schedule", "start", "--every", "50ms", "-o", "json"})
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 	if err := root.ExecuteContext(ctx); err != nil {
@@ -343,5 +344,5 @@ func TestWatchLoopScrubsSavedResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	noToken(t, "saved job Result", st.Jobs["old"].Result)
+	noToken(t, "saved item Result", st.Items["old"].Result)
 }

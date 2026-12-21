@@ -16,7 +16,7 @@ func TestPrintJSON(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
-	if !env.OK || env.Command != "version" || env.Meta.Contract != 1 {
+	if !env.OK || env.Command != "version" || env.Meta.Contract != 2 {
 		t.Fatalf("%+v", env)
 	}
 }

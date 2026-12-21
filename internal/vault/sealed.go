@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	secretType     = "secret"
+	credentialType = "credential"
 	vaultHKDFLabel = "kongkow vault entries v1"
 )
 
@@ -27,17 +27,19 @@ type sealedEntry struct {
 	Nonce     []byte    `json:"nonce"`
 	Data      []byte    `json:"data"`
 	UpdatedAt time.Time `json:"updated_at"`
-	Kind      string    `json:"kind,omitempty"`
+	Kind      string    `json:"kind"`
+	User      string    `json:"user,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
 	Host      string    `json:"host,omitempty"`
 }
 
 func (e *entry) sealed(name string) sealedEntry {
-	return sealedEntry{Name: name, Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, Host: e.Host}
+	return sealedEntry{Name: name, Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host}
 }
 
 func loadSealedTx(tx *sealdb.Tx) (*file, error) {
 	f := &file{Entries: map[string]*entry{}}
-	rows, err := tx.List(secretType)
+	rows, err := tx.List(credentialType)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +51,7 @@ func loadSealedTx(tx *sealdb.Tx) (*file, error) {
 		if e.Name == "" || f.Entries[e.Name] != nil {
 			return nil, sealdb.ErrTampered
 		}
-		f.Entries[e.Name] = &entry{Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, Host: e.Host, id: r.ID}
+		f.Entries[e.Name] = &entry{Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, id: r.ID}
 	}
 	return f, nil
 }
@@ -70,12 +72,6 @@ func loadSealed() (*file, error) {
 	})
 	if err != nil {
 		return nil, err
-	}
-	// a dry run before the upgrade sees the hosts the upgrade would tie
-	for name, b := range preview() {
-		if e := f.Entries[name]; e != nil && e.Kind == "" {
-			e.Kind, e.Host = b.kind, b.host
-		}
 	}
 	return f, nil
 }
@@ -112,7 +108,7 @@ func changeSealed(fn func(f *file) error) error {
 			if err != nil {
 				return err
 			}
-			r, err := tx.Put(secretType, id, b)
+			r, err := tx.Put(credentialType, id, b)
 			if err != nil {
 				return err
 			}
@@ -131,7 +127,8 @@ func changeSealed(fn func(f *file) error) error {
 }
 
 func sameEntry(a, b *entry) bool {
-	return bytes.Equal(a.Nonce, b.Nonce) && bytes.Equal(a.Data, b.Data) && a.UpdatedAt.Equal(b.UpdatedAt) && a.Kind == b.Kind && a.Host == b.Host
+	return bytes.Equal(a.Nonce, b.Nonce) && bytes.Equal(a.Data, b.Data) && a.UpdatedAt.Equal(b.UpdatedAt) &&
+		a.Kind == b.Kind && a.User == b.User && a.Provider == b.Provider && a.Host == b.Host
 }
 
 func sealedAEAD() (cipher.AEAD, error) {

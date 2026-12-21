@@ -6,8 +6,8 @@ import (
 	"github.com/sgnd/kongkow/internal/out"
 )
 
-// nameRule is the rule for every name a person chooses (a secret, a
-// destination, a post, a collection, a bookmark): 1 to 64 characters of
+// nameRule is the rule for every name a person chooses (a credential, a
+// channel, a post, a group, a bookmark): 1 to 64 characters of
 // a-z, 0-9, '-' and '_', starting with a letter or digit, as in
 // docs/design/command-structure-v1.md. A name reaches notices, lists,
 // doctor and logs, so it holds no control character, newline or escape.

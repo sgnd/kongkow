@@ -69,8 +69,8 @@ func insideQuotes(s string) bool {
 	return quoted
 }
 
-// A file destination whose target is plain words shaped like kongkow's hint
-// shows that target in quotes, on one line, in every output, also when
+// A file channel whose folder is plain words shaped like kongkow's hint
+// shows that folder in quotes, on one line, in every output, also when
 // stderr is a terminal 80 columns wide. A long target is shown cut.
 func TestPlainTextTargetForgesNoHint(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -86,23 +86,23 @@ func TestPlainTextTargetForgesNoHint(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, words), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		runJSON(t, 0, "dest", "add", "f", "--kind", "file", "--target", filepath.Join(dir, words, "y"))
-		runJSON(t, 0, "dest", "add", "w", "--kind", "file", "--target", filepath.Join(dir, "ok "+words))
-		runJSON(t, 0, "post", "draft", "p", "--body", "hi")
-		runJSON(t, 0, "post", "schedule", "p", "--to", "f", "--at", time.Now().Add(-time.Hour).Format(time.RFC3339))
-		runJSON(t, 0, "post", "schedule", "p", "--to", "f", "--at", time.Now().Add(time.Hour).Format(time.RFC3339))
+		runJSON(t, 0, "channel", "file", "add", "f", "--dir", filepath.Join(dir, words, "y"))
+		runJSON(t, 0, "channel", "file", "add", "w", "--dir", filepath.Join(dir, "ok "+words))
+		runJSON(t, 0, "post", "create", "p", "--body", "hi")
+		addDue(t, "p", "f")
+		runJSON(t, 0, "post", "publish", "p", "--to", "f", "--at", time.Now().Add(time.Hour).Format(time.RFC3339))
 		for _, args := range [][]string{
 			{"post", "publish", "p", "--to", "f"},
 			{"post", "publish", "p", "--to", "w"},
-			{"dest", "test", "f"},
-			{"dest", "test", "w"},
-			{"dest", "list"},
-			{"dest", "show", "f"},
-			{"post", "status", "--run"},
-			{"post", "status"},
+			{"channel", "file", "test", "f"},
+			{"channel", "file", "test", "w"},
+			{"channel", "file", "list"},
+			{"channel", "file", "show", "f"},
+			{"schedule", "start", "--once"},
+			{"schedule", "list"},
 			{"doctor"},
 			{"doctor", "--offline"},
-			{"audit", "--limit", "0"},
+			{"audit", "list", "--limit", "0"},
 		} {
 			_, text := runAll(t, append(args, "-o", "text")...)
 			// a show command writes a long value whole on marked rows
@@ -183,25 +183,25 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, words), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			runJSON(t, 0, "dest", "add", "f", "--kind", "file", "--target", filepath.Join(dir, words, "y"))
-			runJSON(t, 0, "post", "draft", "p", "--body", "hi")
-			runJSON(t, 0, "post", "schedule", "p", "--to", "f", "--at", time.Now().Add(-time.Hour).Format(time.RFC3339))
+			runJSON(t, 0, "channel", "file", "add", "f", "--dir", filepath.Join(dir, words, "y"))
+			runJSON(t, 0, "post", "create", "p", "--body", "hi")
+			addDue(t, "p", "f")
 			errText := "mkdir " + filepath.Join(dir, words) + ": not a directory"
 			for _, args := range [][]string{
-				{"dest", "test", "f"},
+				{"channel", "file", "test", "f"},
 				{"post", "publish", "p", "--to", "f"},
-				{"dest", "list"},
-				{"post", "status", "--run"},
-				{"post", "status"},
+				{"channel", "file", "list"},
+				{"schedule", "start", "--once"},
+				{"schedule", "list"},
 				{"doctor", "--offline"},
-				{"audit", "--limit", "0"},
+				{"audit", "list", "--limit", "0"},
 			} {
 				_, text := runAll(t, append(args, "-o", "text")...)
 				what := strings.Join(args, " ")
 				checkRows(t, what, text, width)
 				if n := cutValue(text); n < 0 {
 					t.Errorf("%s at %d columns: the long value is not shown cut: %q", what, width, text)
-				} else if args[0] != "dest" || args[1] != "list" {
+				} else if args[0] != "channel" || args[2] != "list" {
 					if n != utf8.RuneCountInString(errText) {
 						t.Errorf("%s at %d columns: the cut value says %d characters, the error has %d: %q", what, width, n, utf8.RuneCountInString(errText), text)
 					}
@@ -223,13 +223,13 @@ func TestShowWritesALongValueWholeOnMarkedRows(t *testing.T) {
 			atWidth(t, width)
 			target := filepath.Join(t.TempDir(), "posts"+strings.Repeat(" ", 30)+plainHint+strings.Repeat(" ", 60))
 			body := "first line\n" + strings.Repeat(" ", 40) + plainHint + strings.Repeat(" ", 100) + "end"
-			runJSON(t, 0, "dest", "add", "f", "--kind", "file", "--target", target)
-			runJSON(t, 0, "post", "draft", "p", "--body", body)
+			runJSON(t, 0, "channel", "file", "add", "f", "--dir", target)
+			runJSON(t, 0, "post", "create", "p", "--body", body)
 			for _, c := range []struct {
 				args  []string
 				value string
 			}{
-				{[]string{"dest", "show", "f"}, target},
+				{[]string{"channel", "file", "show", "f"}, target},
 				{[]string{"post", "show", "p"}, body},
 			} {
 				_, text := runAll(t, append(c.args, "-o", "text")...)

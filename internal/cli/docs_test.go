@@ -8,32 +8,32 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
-// metaCommands are not tools: the docs lists leave them out.
-var metaCommands = map[string]bool{"version": true, "list": true, "completion": true, "help": true}
-
-// commandSet is every command the binary has: "noun verb" for a command with
-// subcommands, "noun" for one without (audit, doctor).
+// commandSet is every command the binary has, as `kongkow schema` lists
+// them: "channel telegram add", "post publish", "doctor".
 func commandSet() []string {
 	var got []string
-	for _, n := range newRoot().Commands() {
-		if n.Hidden || metaCommands[n.Name()] {
-			continue
-		}
-		subs := 0
-		for _, v := range n.Commands() {
-			if !v.Hidden && v.Name() != "help" {
-				got = append(got, n.Name()+" "+v.Name())
-				subs++
-			}
-		}
-		if subs == 0 {
-			got = append(got, n.Name())
-		}
+	for _, c := range schemaOf(newRoot()).Commands {
+		got = append(got, c.Path)
 	}
 	sort.Strings(got)
 	return got
+}
+
+// allCommands is every command under root that is not help, at any depth.
+func allCommands(root *cobra.Command) []*cobra.Command {
+	var all []*cobra.Command
+	for _, c := range root.Commands() {
+		if c.Name() == "help" {
+			continue
+		}
+		all = append(all, c)
+		all = append(all, allCommands(c)...)
+	}
+	return all
 }
 
 func repoFile(t *testing.T, parts ...string) string {
@@ -75,12 +75,12 @@ func commandsSection(t *testing.T, body string) string {
 	return rest
 }
 
-var commandLine = regexp.MustCompile("(?m)^- `kongkow ([a-z-]+(?: [a-z-]+)?)`")
+var listedLine = regexp.MustCompile("(?m)^- `kongkow ([a-z-]+(?: [a-z-]+)*)`")
 
 func listedCommands(t *testing.T, file, body string) []string {
 	t.Helper()
 	var got []string
-	for _, m := range commandLine.FindAllStringSubmatch(commandsSection(t, body), -1) {
+	for _, m := range listedLine.FindAllStringSubmatch(commandsSection(t, body), -1) {
 		got = append(got, m[1])
 	}
 	if len(got) == 0 {
@@ -98,7 +98,9 @@ func TestAgentsListsEveryCommand(t *testing.T) {
 }
 
 // TestReadmeListsEveryCommand reads the command table: a first cell such as
-// `post draft / compose` stands for `post draft` and `post compose`.
+// `channel telegram add / list` stands for `channel telegram add` and
+// `channel telegram list`; each word after a slash takes the place of the
+// last word.
 func TestReadmeListsEveryCommand(t *testing.T) {
 	var got []string
 	for _, line := range strings.Split(commandsSection(t, repoFile(t, "README.md")), "\n") {
@@ -106,33 +108,21 @@ func TestReadmeListsEveryCommand(t *testing.T) {
 		if len(cells) < 3 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
 			continue
 		}
-		parts := strings.Fields(strings.ReplaceAll(cells[1], "`", ""))
-		if len(parts) == 0 || metaCommands[parts[0]] {
-			continue
-		}
-		if len(parts) == 1 {
-			got = append(got, parts[0])
-			continue
-		}
-		for _, v := range strings.Split(strings.Join(parts[1:], " "), " / ") {
-			got = append(got, parts[0]+" "+strings.TrimSpace(v))
+		alts := strings.Split(strings.Trim(strings.TrimSpace(cells[1]), "`"), " / ")
+		first := strings.Fields(alts[0])
+		got = append(got, strings.Join(first, " "))
+		prefix := strings.Join(first[:len(first)-1], " ")
+		for _, v := range alts[1:] {
+			got = append(got, strings.TrimSpace(prefix+" "+strings.TrimSpace(v)))
 		}
 	}
 	sameSet(t, "README.md", got, commandSet())
 }
 
 func TestEveryCommandHasHelp(t *testing.T) {
-	for _, n := range newRoot().Commands() {
-		if n.Hidden || n.Name() == "help" || n.Name() == "completion" {
-			continue
-		}
-		if n.Short == "" {
-			t.Errorf("%s has no short help", n.CommandPath())
-		}
-		for _, v := range n.Commands() {
-			if !v.Hidden && v.Name() != "help" && v.Short == "" {
-				t.Errorf("%s has no short help", v.CommandPath())
-			}
+	for _, c := range allCommands(newRoot()) {
+		if c.Short == "" {
+			t.Errorf("%s has no short help", c.CommandPath())
 		}
 	}
 }

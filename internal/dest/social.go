@@ -27,7 +27,7 @@ var bskyService = "https://bsky.social"
 
 // postText is the text sent to a network: title, body, then media paths,
 // except where the network gets the images themselves.
-func postText(d *store.Dest, c Content) string {
+func postText(d *store.Channel, c Content) string {
 	text := c.Body
 	if c.Title != "" {
 		text = c.Title + "\n\n" + c.Body
@@ -42,64 +42,64 @@ func postText(d *store.Dest, c Content) string {
 }
 
 // CheckLength says whether c fits the text limit of d's network.
-func CheckLength(d *store.Dest, c Content) error {
+func CheckLength(d *store.Channel, c Content) error {
 	limit := 0
-	switch d.Kind {
-	case store.DestMastodon:
+	switch d.Provider {
+	case store.Mastodon:
 		limit = mastodonLimit
-	case store.DestBluesky:
+	case store.Bluesky:
 		limit = blueskyLimit
 	}
 	if n := utf8.RuneCountInString(postText(d, c)); limit > 0 && n > limit {
-		return out.Errorf("%s allows %d characters; this post has %d", d.Kind, limit, n)
+		return out.Errorf("%s allows %d characters; this post has %d", d.Provider, limit, n)
 	}
 	return nil
 }
 
-// needToken resolves d's secret for the host d sends it to. The resolver
-// refuses a stored secret that was set for another kind or host, so the
-// check sits right before the value is read.
-func needToken(d *store.Dest, resolve ResolveToken, what string) (string, error) {
-	if d.Target == "" {
-		return "", out.Errorf("%s destination needs --target", d.Kind)
+// needLogin resolves d's credential for the host d sends it to. The
+// resolver refuses a credential that was added for another provider or
+// host, so the check sits right before the value is read.
+func needLogin(d *store.Channel, resolve ResolveToken, what string) (Login, error) {
+	if d.Provider == store.Telegram && d.Chat == "" {
+		return Login{}, out.Errorf("a telegram channel needs --chat")
 	}
-	if d.SecretRef == "" {
-		return "", out.Errorf("%s destination needs --secret-ref secret:NAME for the %s", d.Kind, what)
+	if d.Credential == "" {
+		return Login{}, out.Errorf("a %s channel needs --credential NAME for the %s", d.Provider, what)
 	}
-	host, err := SecretHost(d)
+	host, err := CredentialHost(d)
 	if err != nil {
-		return "", err
+		return Login{}, err
 	}
-	tok, err := resolve(d.SecretRef, d.Kind, host)
+	login, err := resolve(d.Credential, d.Provider, host)
 	if err != nil {
-		return "", err
+		return Login{}, err
 	}
-	if tok == "" {
-		return "", out.Errorf("%s %s is empty", d.Kind, what)
+	if login.Value == "" {
+		return Login{}, out.Errorf("the %s %s is empty", d.Provider, what)
 	}
-	return tok, nil
+	return login, nil
 }
 
-// SecretHost is the host that d sends its secret to: the Bot API for
-// Telegram, the instance for Mastodon, the Bluesky service for Bluesky.
-func SecretHost(d *store.Dest) (string, error) {
+// CredentialHost is the host that d sends its credential to: the Bot API
+// for Telegram, the instance for Mastodon, the Bluesky service for Bluesky.
+func CredentialHost(d *store.Channel) (string, error) {
 	base := ""
-	switch d.Kind {
-	case store.DestTelegram:
+	switch d.Provider {
+	case store.Telegram:
 		base = telegramBase
-	case store.DestBluesky:
+	case store.Bluesky:
 		base = bskyService
-	case store.DestMastodon:
+	case store.Mastodon:
 		var err error
-		if base, err = MastodonBase(d.Target); err != nil {
+		if base, err = MastodonBase(d.Server); err != nil {
 			return "", err
 		}
 	default:
-		return "", out.Errorf("a %s destination sends no secret", d.Kind)
+		return "", out.Errorf("a %s channel sends no credential", d.Provider)
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {
-		return "", out.Errorf("kongkow cannot read the %s address", d.Kind)
+		return "", out.Errorf("kongkow cannot read the %s address", d.Provider)
 	}
 	// one name per server: lower case, and no https port
 	return strings.TrimSuffix(strings.ToLower(u.Host), ":443"), nil
@@ -109,19 +109,19 @@ func SecretHost(d *store.Dest) (string, error) {
 func MastodonBase(target string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(target))
 	if err != nil || u.Host == "" {
-		return "", out.Errorf("mastodon --target must be the instance address, like https://mastodon.social")
+		return "", out.Errorf("mastodon --server must be the instance address, like https://mastodon.social")
 	}
 	if u.Scheme != "https" {
-		return "", out.Errorf("mastodon --target must use https")
+		return "", out.Errorf("mastodon --server must use https")
 	}
 	return u.Scheme + "://" + u.Host, nil
 }
 
-func publishMastodon(ctx context.Context, d *store.Dest, c Content, resolve ResolveToken) (*Result, error) {
+func publishMastodon(ctx context.Context, d *store.Channel, c Content, resolve ResolveToken) (*Result, error) {
 	if err := CheckLength(d, c); err != nil {
 		return nil, err
 	}
-	base, err := MastodonBase(d.Target)
+	base, err := MastodonBase(d.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -129,10 +129,11 @@ func publishMastodon(ctx context.Context, d *store.Dest, c Content, resolve Reso
 	if err != nil {
 		return nil, err
 	}
-	tok, err := needToken(d, resolve, "access token")
+	login, err := needLogin(d, resolve, "access token")
 	if err != nil {
 		return nil, err
 	}
+	tok := login.Value
 	var res struct {
 		URL string `json:"url"`
 	}
@@ -148,9 +149,6 @@ func publishMastodon(ctx context.Context, d *store.Dest, c Content, resolve Reso
 	if len(ids) > 0 {
 		payload["media_ids"] = ids
 	}
-	if v := d.Options["visibility"]; v != "" {
-		payload["visibility"] = v
-	}
 	if err := jsonCall(ctx, http.MethodPost, base+"/api/v1/statuses", tok, payload, &res); err != nil {
 		return nil, out.Errorf("mastodon: %w", err)
 	}
@@ -159,25 +157,26 @@ func publishMastodon(ctx context.Context, d *store.Dest, c Content, resolve Reso
 	if link != "" {
 		detail += " " + link
 	}
-	return &Result{Dest: d.Name, Kind: d.Kind, Target: base, URL: link, Detail: detail}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: base, URL: link, Detail: detail}, nil
 }
 
-func testMastodon(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, error) {
-	base, err := MastodonBase(d.Target)
+func testMastodon(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result, error) {
+	base, err := MastodonBase(d.Server)
 	if err != nil {
 		return nil, err
 	}
-	tok, err := needToken(d, resolve, "access token")
+	login, err := needLogin(d, resolve, "access token")
 	if err != nil {
 		return nil, err
 	}
+	tok := login.Value
 	var me struct {
 		Acct string `json:"acct"`
 	}
 	if err := jsonCall(ctx, http.MethodGet, base+"/api/v1/accounts/verify_credentials", tok, nil, &me); err != nil {
 		return nil, out.Errorf("mastodon: %w", err)
 	}
-	return &Result{Dest: d.Name, Kind: d.Kind, Target: base, Detail: "account @" + me.Acct}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: base, Detail: "account @" + me.Acct}, nil
 }
 
 type bskySession struct {
@@ -186,20 +185,24 @@ type bskySession struct {
 	Handle    string `json:"handle"`
 }
 
-func bskyLogin(ctx context.Context, d *store.Dest, resolve ResolveToken) (*bskySession, error) {
-	pass, err := needToken(d, resolve, "app password")
+func bskyLogin(ctx context.Context, d *store.Channel, resolve ResolveToken) (*bskySession, error) {
+	login, err := needLogin(d, resolve, "app password")
 	if err != nil {
 		return nil, err
 	}
+	if login.User == "" {
+		return nil, out.Errorf("the bluesky credential has no user name: a person sets the handle with `kongkow credential password edit NAME --user HANDLE`")
+	}
+	pass := login.Value
 	var s bskySession
-	body := map[string]any{"identifier": d.Target, "password": pass}
+	body := map[string]any{"identifier": login.User, "password": pass}
 	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.server.createSession", "", body, &s, pass); err != nil {
 		return nil, out.Errorf("bluesky: %w", err)
 	}
 	return &s, nil
 }
 
-func publishBluesky(ctx context.Context, d *store.Dest, c Content, resolve ResolveToken) (*Result, error) {
+func publishBluesky(ctx context.Context, d *store.Channel, c Content, resolve ResolveToken) (*Result, error) {
 	if err := CheckLength(d, c); err != nil {
 		return nil, err
 	}
@@ -238,15 +241,15 @@ func publishBluesky(ctx context.Context, d *store.Dest, c Content, resolve Resol
 	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.createRecord", s.AccessJwt, body, &res); err != nil {
 		return nil, out.Errorf("bluesky: %w", err)
 	}
-	return &Result{Dest: d.Name, Kind: d.Kind, Target: d.Target, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: s.Handle, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI}, nil
 }
 
-func testBluesky(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, error) {
+func testBluesky(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result, error) {
 	s, err := bskyLogin(ctx, d, resolve)
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Dest: d.Name, Kind: d.Kind, Target: d.Target, Detail: "account @" + s.Handle}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: s.Handle, Detail: "account @" + s.Handle}, nil
 }
 
 // jsonCall sends JSON (when body is set) with an optional bearer token and

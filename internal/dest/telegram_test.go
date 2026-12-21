@@ -28,10 +28,12 @@ func fakeTelegram(t *testing.T, reply string) *map[string]any {
 	return &got
 }
 
-func tokenResolver(ref, kind, host string) (string, error) { return "TOKEN", nil }
+func tokenResolver(ref, kind, host string) (Login, error) {
+	return Login{User: "me.bsky.social", Value: "TOKEN"}, nil
+}
 
-func tgDest() *store.Dest {
-	return &store.Dest{Name: "tg", Kind: store.DestTelegram, Target: "42", SecretRef: "secret:tg"}
+func tgDest() *store.Channel {
+	return &store.Channel{Name: "tg", Provider: store.Telegram, Chat: "42", Credential: "credential:tg"}
 }
 
 func TestTelegramPublish(t *testing.T) {
@@ -57,15 +59,15 @@ func TestTelegramError(t *testing.T) {
 	}
 }
 
-func TestTelegramNeedsTargetAndSecret(t *testing.T) {
+func TestTelegramNeedsChatAndCredential(t *testing.T) {
 	d := tgDest()
-	d.Target = ""
+	d.Chat = ""
 	if _, err := Publish(t.Context(), d, Content{Body: "x"}, tokenResolver); err == nil {
-		t.Fatal("want error without target")
+		t.Fatal("want error without chat")
 	}
 	d = tgDest()
-	d.SecretRef = ""
+	d.Credential = ""
 	if _, err := Publish(t.Context(), d, Content{Body: "x"}, tokenResolver); err == nil {
-		t.Fatal("want error without secret ref")
+		t.Fatal("want error without credential")
 	}
 }

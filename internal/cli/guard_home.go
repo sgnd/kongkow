@@ -42,17 +42,18 @@ func sameDir(a, b string) bool {
 }
 
 // homeFree are the commands that read no data, so they run anywhere.
-var homeFree = map[string]bool{"kongkow": true, "help": true, "completion": true, "version": true, "guide": true}
+var homeFree = map[string]bool{"kongkow": true, "help": true, "completion": true, "version": true, "schema": true}
+
+// readsNoData says whether cmd is one of the commands that read no data.
+func readsNoData(cmd *cobra.Command) bool {
+	top := strings.Fields(cmd.CommandPath())
+	return len(top) < 2 || homeFree[top[1]]
+}
 
 // guardHome stops an AI agent's command when its data folder is not
 // ~/.kongkow. The stop is final: exit 6, no --yes.
 func guardHome(cmd *cobra.Command) error {
-	top := strings.Fields(cmd.CommandPath())
-	name := "kongkow"
-	if len(top) > 1 {
-		name = top[1]
-	}
-	if homeFree[name] || !isAgent() {
+	if readsNoData(cmd) || !isAgent() {
 		return nil
 	}
 	h := store.Home()
@@ -61,6 +62,6 @@ func guardHome(cmd *cobra.Command) error {
 	}
 	return out.Errf(out.ExitPolicy, "OTHER_HOME",
 		"take KONGKOW_HOME and any changed HOME out of the command's environment and run it again; no flag lets an AI agent use another data folder",
-		"kongkow would use %s, not %s: its destinations, protection and audit log are not the usual ones, so an AI agent cannot use it",
+		"kongkow would use %s, not %s: its channels, protection and audit log are not the usual ones, so an AI agent cannot use it",
 		h, defaultHome())
 }

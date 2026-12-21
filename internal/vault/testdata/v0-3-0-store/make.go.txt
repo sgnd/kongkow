@@ -1,0 +1,74 @@
+// store.db beside this file was made by the code of tag
+// v0.3.0 with this test, copied into internal/cli of a v0.3.0 checkout as
+// fixture_make_test.go and run with
+//
+//	FIXTURE_HOME=<empty folder> go test ./internal/cli -run TestMakeFixture
+//
+// It drives the v0.3.0 commands themselves (executeArgs), as the released
+// binary runs them; the tests of that package turn the agent guard off, so
+// the data folder can be a new one. The store is in passphrase mode, so the
+// fixture is one file; a low work factor keeps the tests that open it fast.
+// The passphrase is in migrate_tree_test.go. Every value is made up; the ones in
+// the shape of a Telegram bot token or a Bluesky app password only look
+// like one. Nothing is sent to a network: the done and the failed job go to
+// file destinations.
+
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/sgnd/kongkow/internal/store"
+	"github.com/sgnd/kongkow/internal/vault"
+)
+
+func TestMakeFixture(t *testing.T) {
+	home := os.Getenv("FIXTURE_HOME")
+	if home == "" {
+		t.Skip("FIXTURE_HOME not set")
+	}
+	t.Setenv("KONGKOW_HOME", home)
+	t.Setenv("KONGKOW_VAULT_PASS", "made-up v0.3.0 fixture passphrase")
+	vault.PassphraseN = 1 << 10
+	store.Close()
+	t.Cleanup(store.Close)
+	outDir := filepath.Join(home, "out")
+	past := time.Now().Add(-time.Hour).Format("2006-01-02 15:04")
+	future := "2031-01-01 09:00"
+	run := func(want int, args ...string) map[string]any {
+		t.Helper()
+		return runJSON(t, want, args...)
+	}
+	run(0, "secret", "set", "tg-bot", "--kind", "telegram", "--value", "123456789:MADEupMADEupMADEupMADEupMADEup12345")
+	run(0, "secret", "set", "masto", "--kind", "mastodon", "--target", "https://mastodon.example", "--value", "MADE-UP-MASTODON")
+	run(0, "secret", "set", "bsky-pass", "--kind", "bluesky", "--value", "abcd-efgh-ijkl-mnop")
+	run(0, "secret", "set", "unused", "--kind", "telegram", "--value", "444444444:UNUSEDunusedUNUSEDunusedUNUSEDun123")
+
+	run(0, "dest", "add", "tg", "--kind", "telegram", "--target", "-1001", "--secret-ref", "secret:tg-bot", "--notes", "made up")
+	run(0, "dest", "add", "masto", "--kind", "mastodon", "--target", "https://mastodon.example", "--secret-ref", "secret:masto", "--slots", "09:00,18:00")
+	run(0, "dest", "add", "bsky", "--kind", "bluesky", "--target", "me.bsky.social", "--secret-ref", "secret:bsky-pass")
+	run(0, "dest", "add", "out", "--kind", "file", "--target", outDir, "--slots", "08:30")
+	run(0, "dest", "add", "safe", "--kind", "file", "--target", outDir, "--protected")
+	run(0, "dest", "add", "broken", "--kind", "file", "--target", "/dev/null/kongkow-fixture")
+
+	run(0, "collection", "add", "news", "--title", "News", "--tags", "a")
+	run(0, "collection", "add", "empty")
+	run(0, "post", "draft", "hello", "--title", "Hi", "--body", "Hello", "--collection", "news")
+	run(0, "post", "draft", "second", "--body", "Two", "--collection", "news", "--tags", "x,y")
+	run(0, "post", "draft", "alone", "--body", "Alone")
+	run(0, "bookmark", "add", "site", "--url", "https://example.com", "--title", "Example")
+
+	run(0, "post", "schedule", "hello", "--to", "tg,masto,bsky", "--at", future)
+	run(0, "post", "schedule", "alone", "--to", "out", "--at", past)
+	run(0, "post", "schedule", "second", "--to", "broken", "--at", past)
+	env := run(0, "post", "schedule", "second", "--to", "out", "--at", future)
+	id, _ := env["data"].(map[string]any)["id"].(string)
+	run(0, "post", "cancel", id)
+	run(1, "post", "status", "--run") // the job to broken fails
+	if _, err := os.Stat(filepath.Join(home, "store.key")); err == nil {
+		t.Fatal("the store is not in passphrase mode")
+	}
+}

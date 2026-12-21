@@ -131,7 +131,7 @@ func (e *saidErr) Unwrap() error { return e.err }
 // Plain is the text of err with no value quoted or escaped: for an error
 // made by Errorf or Errf, its format with each value as it is (an Errf
 // error after its code, as Error writes it), and for any other error, its
-// text. It is data to keep, such as a job's result or an
+// text. It is data to keep, such as a scheduled item's result or an
 // audit entry, which text output shows later by Show, so a value is quoted
 // once. A secret is taken out of a value before it goes into an error, so
 // Plain holds none that Error would not.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,11 +17,13 @@ import (
 	"github.com/sgnd/kongkow/internal/store"
 )
 
-func audit(st *store.State, command string, ok bool, extra map[string]any) {
-	if st != nil && !st.Settings.Audit {
+// audit writes one entry of the audit log, unless the setting audit is off
+// or nothing changed (a dry run).
+func audit(command string, ok bool, extra map[string]any) {
+	if g.dryRun {
 		return
 	}
-	if g.dryRun {
+	if st, err := store.Load(); err == nil && !st.Settings.Audit {
 		return
 	}
 	rec := map[string]any{
@@ -69,43 +73,186 @@ func (r auditResult) Text(w *out.Lines) {
 	for _, e := range r.Entries {
 		cmd, _ := e.Rec["command"].(string)
 		ok, _ := e.Rec["ok"].(bool)
-		when := out.Time(e.Time, "2006-01-02 15:04:05")
-		if msg, _ := e.Rec["error"].(string); msg != "" && !ok {
-			w.Linef("%d  %s  fail  %s  %s", e.Seq, when, cmd, dest.Redact(msg))
-			continue
-		}
-		mark := "ok"
+		mark := out.Said("ok")
 		if !ok {
 			mark = "fail"
 		}
-		w.Linef("%d  %s  %s  %s", e.Seq, when, mark, cmd)
+		line := out.Sayf("%d  %s  %s  %s", e.Seq, out.Time(e.Time, "2006-01-02 15:04:05"), mark, cmd)
+		if msg, _ := e.Rec["error"].(string); msg != "" && !ok {
+			line = out.Sayf("%s  %s", line, dest.Redact(msg))
+		}
+		if who, _ := e.Rec["actor"].(string); who != "" {
+			line = out.Sayf("%s  by %s", line, who)
+		}
+		w.Linef("%s", line)
 	}
 }
 
 func auditCmd() *cobra.Command {
-	var limit int
 	c := &cobra.Command{
 		Use:   "audit",
-		Short: "Show the local audit log",
-		Args:  cobra.NoArgs,
+		Short: "Read and check the local audit log of what was changed and published",
+	}
+	c.AddCommand(auditListCmd(), auditCheckCmd(), auditExportCmd())
+	return c
+}
+
+func auditListCmd() *cobra.Command {
+	var limit int
+	var since string
+	c := &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "The newest entries: who, what command, on what, the result",
+		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			if limit < 0 {
 				return out.Usage("--limit cannot be negative")
 			}
-			warnScrub(scrubAuditLog())
-			entries, err := readAudit(limit)
+			from, err := sinceTime(since)
 			if err != nil {
 				return err
 			}
-			out.P.Print("audit", auditResult{Entries: entries}, nil)
+			warnScrub(scrubAuditLog())
+			entries, err := readAudit(limit, from)
+			if err != nil {
+				return err
+			}
+			out.P.Print("audit list", auditResult{Entries: entries}, nil)
 			return nil
 		},
 	}
-	c.Flags().IntVar(&limit, "limit", 20, "how many newest entries to show (0 = all)")
+	c.Flags().IntVar(&limit, "limit", 20, "how many newest entries to show (0 is all)")
+	c.Flags().StringVar(&since, "since", "", "only entries from this time on (RFC 3339 or 2006-01-02 15:04)")
 	return c
 }
 
-func readAudit(limit int) ([]auditEntry, error) {
+// sinceTime is --since as a time, zero when it is not given.
+func sinceTime(since string) (time.Time, error) {
+	if since == "" {
+		return time.Time{}, nil
+	}
+	return parseTime(since)
+}
+
+type auditCheckResult struct {
+	Entries int  `json:"entries"`
+	OK      bool `json:"ok"`
+}
+
+func (r auditCheckResult) Text(w *out.Lines) {
+	w.Linef("the audit chain of %s is whole", countOf(r.Entries, "entry"))
+}
+
+func auditCheckCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check",
+		Short: "Check that the audit chain was not changed; exit 1 with the first bad entry when it was",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			n, err := checkAudit()
+			if err != nil {
+				return err
+			}
+			out.P.Print("audit check", auditCheckResult{Entries: n, OK: true}, nil)
+			return nil
+		},
+	}
+}
+
+// checkAudit reads every entry of the audit log, which checks each one
+// against the one before it and the last against the head the store keeps.
+func checkAudit() (int, error) {
+	d, err := store.DB(false)
+	if errors.Is(err, store.ErrNoStore) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	err = d.View(context.Background(), func(tx *sealdb.Tx) error {
+		last, err := tx.AuditLast()
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Audit(0, int(last)+1)
+		n = len(rows)
+		return err
+	})
+	if errors.Is(err, sealdb.ErrTampered) {
+		return n, out.Errf(out.ExitError, "STATE_CORRUPT",
+			"the audit log was changed outside kongkow; keep the data folder as it is, and compare it with a backup",
+			"audit entry %d or the end of the log does not match the chain: %v", n+1, err)
+	}
+	return n, err
+}
+
+func auditExportCmd() *cobra.Command {
+	var file, since string
+	c := &cobra.Command{
+		Use:   "export",
+		Short: "Save the audit log as JSON lines",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			if file == "" {
+				return out.Usage("need --file PATH")
+			}
+			from, err := sinceTime(since)
+			if err != nil {
+				return err
+			}
+			entries, err := readAudit(0, from)
+			if err != nil {
+				return err
+			}
+			slices.Reverse(entries) // oldest first, as a log reads
+			var b []byte
+			for _, e := range entries {
+				line, err := json.Marshal(e)
+				if err != nil {
+					return err
+				}
+				b = append(append(b, line...), '\n')
+			}
+			if g.dryRun {
+				out.P.Print("audit export", map[string]any{"file": file, "entries": len(entries), "action": "would_write"}, nil)
+				return nil
+			}
+			if err := writeNewFile(file, b); err != nil {
+				return err
+			}
+			out.P.Print("audit export", map[string]any{"file": file, "entries": len(entries), "action": "written"}, nil)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&file, "file", "", "the file to write; it must not exist")
+	c.Flags().StringVar(&since, "since", "", "only entries from this time on (RFC 3339 or 2006-01-02 15:04)")
+	return personOnly(c)
+}
+
+// writeNewFile writes b to a new file at path, mode 0600, and never over
+// a file that is there.
+func writeNewFile(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return out.Errf(out.ExitConflict, "EXISTS", "give a --file that does not exist yet", "%s exists; kongkow does not write over it", path)
+	}
+	if err == nil {
+		_, err = f.Write(b)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		return out.Errf(out.ExitError, "WRITE_FAILED", "check that you may write there", "%v", err)
+	}
+	return nil
+}
+
+// readAudit is the newest limit entries (0: all) from the time from on,
+// newest first, with tokens taken out of every text.
+func readAudit(limit int, from time.Time) ([]auditEntry, error) {
 	d, err := store.DB(false)
 	if errors.Is(err, store.ErrNoStore) {
 		return nil, nil
@@ -113,25 +260,18 @@ func readAudit(limit int) ([]auditEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	var last int64
-	err = d.View(context.Background(), func(tx *sealdb.Tx) error {
-		var err error
-		last, err = tx.AuditLast()
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	if last == 0 {
-		return nil, nil
-	}
-	after := int64(0)
-	if limit > 0 && int64(limit) < last {
-		after = last - int64(limit)
-	}
 	var rows []sealdb.AuditRow
 	err = d.View(context.Background(), func(tx *sealdb.Tx) error {
-		var err error
+		last, err := tx.AuditLast()
+		if err != nil || last == 0 {
+			return err
+		}
+		// without --since only the newest limit entries are read, so an
+		// older entry that cannot be read does not stop the list
+		after := int64(0)
+		if limit > 0 && from.IsZero() && int64(limit) < last {
+			after = last - int64(limit)
+		}
 		rows, err = tx.Audit(after, int(last-after)+1)
 		return err
 	})
@@ -139,7 +279,11 @@ func readAudit(limit int) ([]auditEntry, error) {
 		return nil, err
 	}
 	out := make([]auditEntry, 0, len(rows))
-	for _, r := range rows {
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if !from.IsZero() && r.Time.Before(from) {
+			break
+		}
 		var m map[string]any
 		if err := json.Unmarshal(r.Data, &m); err != nil {
 			m = map[string]any{"raw": dest.Redact(string(r.Data))}
@@ -150,13 +294,9 @@ func readAudit(limit int) ([]auditEntry, error) {
 			}
 		}
 		out = append(out, auditEntry{Seq: r.Seq, Time: r.Time, Rec: m})
-	}
-	// newest last in store; show newest first
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
+		if limit > 0 && len(out) == limit {
+			break
+		}
 	}
 	return out, nil
 }

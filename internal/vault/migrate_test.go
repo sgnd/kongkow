@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/sealdb"
 	"github.com/sgnd/kongkow/internal/store"
 )
@@ -111,11 +112,11 @@ func sameAsFixture(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	m := fileMaster(t, orig)
-	want, err := fileRecords(orig, m)
+	want, err := fileRecords(orig, m, v3Kinds)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := fileRecords(path, m)
+	got, err := fileRecords(path, m, v3Kinds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,24 +152,45 @@ func auditOf(t *testing.T, path string, m []byte) string {
 	return s
 }
 
-// secretRows reads the secret records of the store file at path.
-func secretRows(t *testing.T, path string) map[string]sealedEntry {
+// openAt opens the store file at path with its own key.
+func openAt(t *testing.T, path string) *sealdb.DB {
 	t.Helper()
-	meta, err := sealdb.Peek(context.Background(), path)
+	d, err := openFile(path, fileMaster(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, _, err := storeMaster(meta, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d, err := openFile(path, m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return d
+}
+
+// v3Rows reads the secrets of the format 1 or 2 store file at path.
+func v3Rows(t *testing.T, path string) map[string]*v3Entry {
+	t.Helper()
+	d := openAt(t, path)
 	defer d.Close()
-	rows, err := entryRows(d)
-	if err != nil {
+	var rows map[string]*v3Entry
+	if err := d.View(context.Background(), func(tx *sealdb.Tx) error {
+		var err error
+		rows, err = v3Secrets(tx)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+// credentialRows reads the credentials of the store file at path.
+func credentialRows(t *testing.T, path string) map[string]sealedEntry {
+	t.Helper()
+	d := openAt(t, path)
+	defer d.Close()
+	rows := map[string]sealedEntry{}
+	if err := d.View(context.Background(), func(tx *sealdb.Tx) error {
+		f, err := loadSealedTx(tx)
+		for name, e := range f.Entries {
+			rows[name] = e.sealed(name)
+		}
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return rows
@@ -184,25 +206,25 @@ func TestOldSecretsAreBoundOnlyWhenTheValueProvesItsKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]Info{
-		"tg-bot":    {Kind: "telegram", Host: "api.telegram.org"}, // a bot token, telegram destinations only
-		"bsky-pass": {Kind: "bluesky", Host: "bsky.social"},       // an app password, bluesky destinations only
-		"masto":     {},                                           // mastodon: the host comes from a destination, so it is not certain
-		"shared":    {},                                           // mastodon, two hosts
-		"mixed":     {},                                           // a bot token, but named by a telegram and a bluesky destination
-		"local":     {},                                           // mastodon over plain http
-		"half":      {},                                           // mastodon, one https and one plain http destination
-		"planted":   {},                                           // a bot token named only by a mastodon destination
-		"wrongkind": {},                                           // an app password named only by a telegram destination
-		"bsky-main": {},                                           // not in the shape of an app password
-		"tg-unused": {},                                           // a bot token no destination names
+		"tg-bot":    {Provider: "telegram", Host: "api.telegram.org"}, // a bot token, telegram destinations only
+		"bsky-pass": {Provider: "bluesky", Host: "bsky.social"},       // an app password, bluesky destinations only
+		"masto":     {},                                               // mastodon: the host comes from a destination, so it is not certain
+		"shared":    {},                                               // mastodon, two hosts
+		"mixed":     {},                                               // a bot token, but named by a telegram and a bluesky destination
+		"local":     {},                                               // mastodon over plain http
+		"half":      {},                                               // mastodon, one https and one plain http destination
+		"planted":   {},                                               // a bot token named only by a mastodon destination
+		"wrongkind": {},                                               // an app password named only by a telegram destination
+		"bsky-main": {},                                               // not in the shape of an app password
+		"tg-unused": {},                                               // a bot token no destination names
 	}
 	if len(list) != len(want) {
 		t.Fatalf("list %+v", list)
 	}
 	for _, i := range list {
 		w, ok := want[i.Name]
-		if !ok || i.Kind != w.Kind || i.Host != w.Host {
-			t.Errorf("%s: kind %q host %q, want %q %q", i.Name, i.Kind, i.Host, w.Kind, w.Host)
+		if !ok || i.Provider != w.Provider || i.Host != w.Host {
+			t.Errorf("%s: provider %q host %q, want %q %q", i.Name, i.Provider, i.Host, w.Provider, w.Host)
 		}
 	}
 	for name, value := range fixtureValues {
@@ -210,18 +232,18 @@ func TestOldSecretsAreBoundOnlyWhenTheValueProvesItsKind(t *testing.T) {
 			t.Errorf("%s: the value changed: %v", name, err)
 		}
 	}
-	if v, err := ResolveFor("secret:tg-bot", "telegram", "api.telegram.org"); err != nil || v != fixtureValues["tg-bot"] {
+	if v, err := ResolveFor("credential:tg-bot", "telegram", "api.telegram.org"); err != nil || v.Value != fixtureValues["tg-bot"] {
 		t.Fatalf("tg-bot: %v", err)
 	}
 	// a destination written under v0.2.0 may name a host that is not the
 	// person's: no command in the refusal carries that host
-	_, err = ResolveFor("secret:planted", "mastodon", "attacker.example")
+	_, err = ResolveFor("credential:planted", "mastodon", "attacker.example")
 	noFieldInACommand(t, refusedFor(t, err, fixtureValues["planted"]), "attacker.example", "planted")
-	_, err = ResolveFor("secret:masto", "mastodon", "mastodon.example")
+	_, err = ResolveFor("credential:masto", "mastodon", "mastodon.example")
 	noFieldInACommand(t, refusedFor(t, err, fixtureValues["masto"]), "mastodon.example", "masto")
 
 	// the old store is kept beside it, as it was, under a clear name
-	kept := filepath.Join(home, keptStoreName)
+	kept := filepath.Join(home, keptHosts)
 	fi, err := os.Stat(kept)
 	if err != nil {
 		t.Fatal(err)
@@ -231,8 +253,8 @@ func TestOldSecretsAreBoundOnlyWhenTheValueProvesItsKind(t *testing.T) {
 		t.Errorf("kept store mode %v", fi.Mode())
 	}
 	sameAsFixture(t, kept)
-	old := secretRows(t, kept)
-	now := secretRows(t, filepath.Join(home, store.StoreFile))
+	old := v3Rows(t, kept)
+	now := credentialRows(t, filepath.Join(home, store.StoreFile))
 	if len(old) != len(fixtureValues) || len(now) != len(fixtureValues) {
 		t.Fatalf("old %d, now %d secrets", len(old), len(now))
 	}
@@ -248,19 +270,19 @@ func TestOldSecretsAreBoundOnlyWhenTheValueProvesItsKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Dests) != 16 || st.Posts["hello"] == nil || st.Jobs["j1"] == nil {
-		t.Fatalf("dests %d posts %d jobs %d", len(st.Dests), len(st.Posts), len(st.Jobs))
+	if len(st.Channels) != 16 || st.Posts["hello"] == nil || st.Items["j1"] == nil {
+		t.Fatalf("channels %d posts %d items %d", len(st.Channels), len(st.Posts), len(st.Items))
 	}
 
 	// no binding at any later moment, and no second copy
 	if err := store.Update(func(s *store.State) error {
-		s.Dests["later"] = &store.Dest{Name: "later", Kind: store.DestTelegram, Target: "1005", SecretRef: "secret:tg-unused", CreatedAt: time.Now()}
+		s.Channels["later"] = &store.Channel{Name: "later", Provider: store.Telegram, Chat: "1005", Credential: "credential:tg-unused", CreatedAt: time.Now()}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	store.Close()
-	if err := CheckFor("secret:tg-unused", "telegram", "api.telegram.org"); err == nil {
+	if err := CheckFor("credential:tg-unused", "telegram", "api.telegram.org"); err == nil {
 		t.Fatal("an unbound secret was bound after the upgrade")
 	}
 	if names, _ := filepath.Glob(filepath.Join(home, "store*")); len(names) != 2 {
@@ -268,34 +290,47 @@ func TestOldSecretsAreBoundOnlyWhenTheValueProvesItsKind(t *testing.T) {
 	}
 }
 
-// A dry run changes nothing, the upgrade included.
+// A dry run changes nothing, the upgrade included: it stops with
+// MIGRATION_PENDING and says what the first real run moves.
 func TestDryRunDoesNotUpgrade(t *testing.T) {
 	home := fixtureHome(t)
 	store.DryRun = true
 	t.Cleanup(func() { store.DryRun = false })
-	if _, err := List(); err != nil {
-		t.Fatal(err)
+	_, err := List()
+	var e *out.Error
+	if !errors.As(err, &e) || e.Code != "MIGRATION_PENDING" || e.Exit != out.ExitConflict {
+		t.Fatalf("want MIGRATION_PENDING, got %v", err)
+	}
+	if !strings.Contains(e.Message, "16 channels, 11 credentials, 0 groups and 1 scheduled item") {
+		t.Errorf("the dry run does not say what moves: %q", e.Message)
 	}
 	if b, _ := os.ReadFile(filepath.Join(home, store.StoreFile)); !bytes.Equal(b, fixtureBytes(t)) {
 		t.Fatal("a dry run changed the store")
 	}
-	if _, err := os.Stat(filepath.Join(home, keptStoreName)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a dry run made a copy: %v", err)
+	for _, name := range []string{keptHosts, backupDir} {
+		if _, err := os.Stat(filepath.Join(home, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a dry run made %s: %v", name, err)
+		}
 	}
 }
 
-// A store that has nothing to bind gets no copy.
+// A store this kongkow makes needs no step, and gets no copy.
 func TestNewStoreNeedsNoCopy(t *testing.T) {
 	freshHome(t)
-	if err := Set("a", "v", "telegram", "api.telegram.org"); err != nil {
+	if err := Set("a", "v", Token, "", "telegram", "api.telegram.org"); err != nil {
 		t.Fatal(err)
 	}
 	store.Close()
 	if _, err := List(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(store.Path(keptStoreName)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("kept store: %v", err)
+	for _, name := range []string{keptHosts, backupDir} {
+		if _, err := os.Stat(store.Path(name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if f := formatOf(t, store.DBPath()); f != "3" {
+		t.Fatalf("a new store is format %s", f)
 	}
 }
 
@@ -324,10 +359,10 @@ func TestMigrationThatStopsLeavesTheOldStore(t *testing.T) {
 
 			migrateFault = nil
 			store.Close()
-			if err := CheckFor("secret:tg-bot", "telegram", "api.telegram.org"); err != nil {
+			if err := CheckFor("credential:tg-bot", "telegram", "api.telegram.org"); err != nil {
 				t.Fatal(err)
 			}
-			sameAsFixture(t, filepath.Join(home, keptStoreName))
+			sameAsFixture(t, filepath.Join(home, keptHosts))
 		})
 	}
 }
@@ -342,9 +377,8 @@ func formatOf(t *testing.T, path string) string {
 	return m["format"]
 }
 
-// The upgrade raises the store's format in its own commit, so kongkow
-// v0.2.0 (which opens format 1 only) refuses the store; a stopped upgrade
-// leaves format 1.
+// Each step raises the store's format in its own commit, so the kongkow
+// before it refuses the store; a stopped upgrade leaves format 1.
 func TestUpgradeRaisesTheFormat(t *testing.T) {
 	home := fixtureHome(t)
 	path := filepath.Join(home, store.StoreFile)
@@ -363,11 +397,14 @@ func TestUpgradeRaisesTheFormat(t *testing.T) {
 	if _, err := List(); err != nil {
 		t.Fatal(err)
 	}
-	if f := formatOf(t, path); f != "2" {
-		t.Fatalf("after the upgrade the format is %s, want 2", f)
+	if f := formatOf(t, path); f != "3" {
+		t.Fatalf("after the upgrade the format is %s, want 3", f)
 	}
-	if f := formatOf(t, filepath.Join(home, keptStoreName)); f != "1" {
+	if f := formatOf(t, filepath.Join(home, keptHosts)); f != "1" {
 		t.Fatalf("the kept copy is format %s, want 1", f)
+	}
+	if f := formatOf(t, filepath.Join(home, backupDir, keptTree)); f != "2" {
+		t.Fatalf("the copy kept before the move is format %s, want 2", f)
 	}
 }
 
@@ -413,7 +450,7 @@ func TestUpgradeStopsWhenTheStoreDiffersFromItsCopy(t *testing.T) {
 // the kept copy is whole.
 func TestUpgradeRemovesACutOffCopy(t *testing.T) {
 	home := fixtureHome(t)
-	tmp := filepath.Join(home, keptTemp)
+	tmp := filepath.Join(home, keptHostsTemp)
 	if err := os.WriteFile(tmp, fixtureBytes(t)[:4096], 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +460,7 @@ func TestUpgradeRemovesACutOffCopy(t *testing.T) {
 	if _, err := os.Stat(tmp); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the cut-off copy is still there: %v", err)
 	}
-	if rows := secretRows(t, filepath.Join(home, keptStoreName)); len(rows) != len(fixtureValues) {
+	if rows := v3Rows(t, filepath.Join(home, keptHosts)); len(rows) != len(fixtureValues) {
 		t.Fatalf("the kept copy holds %d secrets", len(rows))
 	}
 }
@@ -432,7 +469,7 @@ func TestUpgradeRemovesACutOffCopy(t *testing.T) {
 // commit, leaves that copy; the next run keeps it and makes no second one.
 func TestUpgradeAfterAStopMakesNoSecondCopy(t *testing.T) {
 	home := fixtureHome(t)
-	kept := filepath.Join(home, keptStoreName)
+	kept := filepath.Join(home, keptHosts)
 	var saved []byte
 	migrateFault = func(step string, _ *sealdb.Tx) error {
 		if step != "placed" {
@@ -488,7 +525,7 @@ func stderrOf(t *testing.T, fn func()) string {
 }
 
 // The run that upgrades names, once, the secrets it left tied to no host,
-// by name and never by value, with how to set them again.
+// by name and never by value, with how to add them again.
 func TestUpgradeNamesTheUnboundSecretsOnce(t *testing.T) {
 	fixtureHome(t)
 	first := stderrOf(t, func() {
@@ -506,8 +543,8 @@ func TestUpgradeNamesTheUnboundSecretsOnce(t *testing.T) {
 			t.Errorf("the notice names %s, which is bound: %q", name, first)
 		}
 	}
-	if !strings.Contains(first, "kongkow secret set NAME") {
-		t.Errorf("the notice does not say how to set them again: %q", first)
+	if !strings.Contains(first, "kongkow credential token edit NAME") {
+		t.Errorf("the notice does not say how to add them again: %q", first)
 	}
 	for _, v := range fixtureValues {
 		if strings.Contains(first, v) {
@@ -524,33 +561,6 @@ func TestUpgradeNamesTheUnboundSecretsOnce(t *testing.T) {
 	}
 }
 
-// A dry run before the first real run checks as the real run will: a
-// secret the upgrade ties to its host passes, the others are refused, and
-// nothing is written.
-func TestDryRunBeforeTheUpgradeChecksAsTheUpgradeWill(t *testing.T) {
-	home := fixtureHome(t)
-	store.DryRun = true
-	t.Cleanup(func() { store.DryRun = false })
-	msg := stderrOf(t, func() {
-		if err := CheckFor("secret:tg-bot", "telegram", "api.telegram.org"); err != nil {
-			t.Errorf("tg-bot: %v", err)
-		}
-	})
-	if !strings.Contains(msg, "ties 2 secrets") || !strings.Contains(msg, "planted") {
-		t.Errorf("the dry run does not say what the upgrade does: %q", msg)
-	}
-	if err := CheckFor("secret:bsky-pass", "bluesky", "bsky.social"); err != nil {
-		t.Errorf("bsky-pass: %v", err)
-	}
-	refusedFor(t, CheckFor("secret:planted", "mastodon", "attacker.example"), fixtureValues["planted"])
-	if b, _ := os.ReadFile(filepath.Join(home, store.StoreFile)); !bytes.Equal(b, fixtureBytes(t)) {
-		t.Fatal("a dry run changed the store")
-	}
-	if names, _ := filepath.Glob(filepath.Join(home, "store-before-*")); len(names) != 0 {
-		t.Fatalf("a dry run made a copy: %v", names)
-	}
-}
-
 // A secret name from a store older than the name rule is shown escaped in
 // the upgrade notice, so it cannot add a line of its own.
 func TestNoticeShowsOldNamesEscaped(t *testing.T) {
@@ -563,15 +573,18 @@ func TestNoticeShowsOldNamesEscaped(t *testing.T) {
 // fixedCommands are the commands a refusal or the upgrade notice may
 // give: none is built from a stored field.
 var fixedCommands = map[string]bool{
-	"kongkow secret set NAME --kind telegram":                                true,
-	"kongkow secret set NAME --kind bluesky":                                 true,
-	"kongkow secret set NAME --kind mastodon --target https://YOUR-INSTANCE": true,
-	"kongkow secret set NAME --kind KIND":                                    true,
-	"kongkow dest rm NAME":                                                   true,
-	"--kind bluesky":                                                         true,
-	"--kind mastodon --target https://INSTANCE":                              true,
-	"kongkow secret list":                                                    true,
-	"kongkow doctor":                                                         true,
+	"kongkow credential token add NAME --provider telegram":                                true,
+	"kongkow credential token add NAME --provider mastodon --server https://YOUR-INSTANCE": true,
+	"kongkow credential password add NAME --user HANDLE":                                   true,
+	"kongkow credential KIND add NAME":                                                     true,
+	"kongkow credential token edit NAME":                                                   true,
+	"kongkow credential password edit NAME":                                                true,
+	"kongkow credential token edit NAME --provider telegram":                               true,
+	"kongkow credential token edit NAME --provider mastodon --server https://INSTANCE":     true,
+	"kongkow credential password edit NAME --user HANDLE":                                  true,
+	"kongkow channel mastodon remove NAME":                                                 true,
+	"kongkow credential list":                                                              true,
+	"kongkow doctor":                                                                       true,
 }
 
 // onlyFixedCommands checks that every command between backticks in text is
@@ -595,13 +608,13 @@ func TestAnOldNameMakesNoCommand(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if !strings.Contains(notice, "kongkow secret set NAME") || !strings.Contains(notice, `"has space"`) {
+	if !strings.Contains(notice, "kongkow credential token edit NAME") || !strings.Contains(notice, `"has space"`) {
 		t.Errorf("the notice does not name the secrets or say what to do: %q", notice)
 	}
 	onlyFixedCommands(t, "the upgrade notice", notice)
 	for _, c := range []struct{ ref, kind, host string }{
-		{"secret:" + plantedName, "mastodon", "attacker.example"},
-		{"secret:" + plantedName, "telegram", "api.telegram.org"},
+		{"credential:" + plantedName, "mastodon", "attacker.example"},
+		{"credential:" + plantedName, "telegram", "api.telegram.org"},
 		{"env:" + plantedName, "mastodon", "attacker.example"},
 	} {
 		e := refusedFor(t, CheckFor(c.ref, c.kind, c.host), "MADE-UP-PLANTED")

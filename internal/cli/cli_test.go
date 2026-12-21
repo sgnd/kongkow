@@ -26,11 +26,11 @@ func TestSmokeFilePublish(t *testing.T) {
 	if err := os.MkdirAll(outDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if code := executeArgs([]string{"post", "draft", "n1", "--body", "hi", "-o", "json"}); code != 0 {
+	if code := executeArgs([]string{"post", "create", "n1", "--body", "hi", "-o", "json"}); code != 0 {
 		t.Fatalf("draft exit %d", code)
 	}
 	resetOut()
-	if code := executeArgs([]string{"dest", "add", "f1", "--kind", "file", "--target", outDir, "-o", "json"}); code != 0 {
+	if code := executeArgs([]string{"channel", "file", "add", "f1", "--dir", outDir, "-o", "json"}); code != 0 {
 		t.Fatalf("dest add exit %d", code)
 	}
 	resetOut()
@@ -53,11 +53,11 @@ func TestProtectedNeedsYes(t *testing.T) {
 	resetOut()
 	outDir := filepath.Join(home, "out")
 	_ = os.MkdirAll(outDir, 0o700)
-	if code := executeArgs([]string{"post", "draft", "n1", "--body", "hi", "-o", "json"}); code != 0 {
+	if code := executeArgs([]string{"post", "create", "n1", "--body", "hi", "-o", "json"}); code != 0 {
 		t.Fatal(code)
 	}
 	resetOut()
-	if code := executeArgs([]string{"dest", "add", "p1", "--kind", "file", "--target", outDir, "--protected", "-o", "json"}); code != 0 {
+	if code := executeArgs([]string{"channel", "file", "add", "p1", "--dir", outDir, "--protected", "-o", "json"}); code != 0 {
 		t.Fatal(code)
 	}
 	resetOut()

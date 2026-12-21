@@ -21,21 +21,21 @@ type recRef struct {
 }
 
 func (s *State) recs() []recRef {
-	out := make([]recRef, 0, len(s.Posts)+len(s.Dests)+len(s.Collections)+len(s.Bookmarks)+len(s.Jobs))
+	out := make([]recRef, 0, len(s.Posts)+len(s.Channels)+len(s.Groups)+len(s.Bookmarks)+len(s.Items))
 	for _, p := range s.Posts {
 		out = append(out, recRef{KindPost, p.Name, &p.Rec, p})
 	}
-	for _, d := range s.Dests {
-		out = append(out, recRef{KindDest, d.Name, &d.Rec, d})
+	for _, c := range s.Channels {
+		out = append(out, recRef{KindChannel, c.Name, &c.Rec, c})
 	}
-	for _, c := range s.Collections {
-		out = append(out, recRef{KindCollection, c.Name, &c.Rec, c})
+	for _, g := range s.Groups {
+		out = append(out, recRef{KindGroup, g.Name, &g.Rec, g})
 	}
 	for _, b := range s.Bookmarks {
 		out = append(out, recRef{KindBookmark, b.Name, &b.Rec, b})
 	}
-	for _, j := range s.Jobs {
-		out = append(out, recRef{KindJob, j.ID, &j.Rec, j})
+	for _, it := range s.Items {
+		out = append(out, recRef{KindSchedule, it.ID, &it.Rec, it})
 	}
 	return out
 }

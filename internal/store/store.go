@@ -1,5 +1,5 @@
-// Package store keeps kongkow state (posts, destinations, collections,
-// bookmarks, jobs, settings) in the sealed store under $KONGKOW_HOME
+// Package store keeps kongkow state (posts, channels, groups, bookmarks,
+// scheduled items, settings) in the sealed store under $KONGKOW_HOME
 // (default ~/.kongkow).
 package store
 
@@ -17,122 +17,124 @@ import (
 )
 
 const (
-	KindPost       = "post"
-	KindDraft      = KindPost // alias kept for older comments
-	KindDest       = "dest"
-	KindCollection = "collection"
-	KindBookmark   = "bookmark"
-	KindJob        = "job"
+	KindPost     = "post"
+	KindChannel  = "channel"
+	KindGroup    = "group"
+	KindBookmark = "bookmark"
+	KindSchedule = "schedule"
 )
 
-// Post is local content waiting to be published.
+// Post is local content waiting to be published. The groups it belongs to
+// are kept on the groups.
 type Post struct {
-	Name       string            `json:"name"`
-	Title      string            `json:"title,omitempty"`
-	Body       string            `json:"body,omitempty"`
-	Media      []string          `json:"media,omitempty"` // local file paths
-	Alt        []string          `json:"alt,omitempty"`   // alt text per media file, same order
-	Collection string            `json:"collection,omitempty"`
-	Tags       []string          `json:"tags,omitempty"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	Notes      string            `json:"notes,omitempty"`
-	CreatedAt  time.Time         `json:"created_at"`
-	UpdatedAt  time.Time         `json:"updated_at"`
-	Rec        Rec               `json:"-"`
+	Name      string    `json:"name"`
+	Title     string    `json:"title,omitempty"`
+	Body      string    `json:"body,omitempty"`
+	Media     []string  `json:"media,omitempty"` // local file paths
+	Alt       []string  `json:"alt,omitempty"`   // alt text per media file, same order
+	Tags      []string  `json:"tags,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rec       Rec       `json:"-"`
 }
 
-// Draft is an alias name used in early scaffold docs; prefer Post.
-type Draft = Post
-
-// Dest is a publish destination (Telegram, file sink, …).
-type Dest struct {
-	Name      string            `json:"name"`
-	Kind      string            `json:"kind"` // telegram | mastodon | bluesky | file
-	Target    string            `json:"target,omitempty"`
-	SecretRef string            `json:"secret_ref,omitempty"` // secret:NAME
-	Options   map[string]string `json:"options,omitempty"`
-	Protected bool              `json:"protected,omitempty"`
-	Slots     []string          `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
-	Tags      []string          `json:"tags,omitempty"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	Notes     string            `json:"notes,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
-	Rec       Rec               `json:"-"`
+// Channel is one place posts go: an account on a network, or a folder.
+// Exactly one of Chat, Server and Dir is the provider's own field.
+type Channel struct {
+	Name       string    `json:"name"`
+	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | file
+	Chat       string    `json:"chat,omitempty"`       // telegram: the chat ID
+	Server     string    `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
+	Dir        string    `json:"dir,omitempty"`        // file: the folder
+	Credential string    `json:"credential,omitempty"` // credential:NAME
+	Protected  bool      `json:"protected"`
+	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
+	Tags       []string  `json:"tags,omitempty"`
+	Notes      string    `json:"notes,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	Rec        Rec       `json:"-"`
 }
 
 const (
-	DestTelegram = "telegram"
-	DestFile     = "file"
-	DestMastodon = "mastodon"
-	DestBluesky  = "bluesky"
+	Telegram = "telegram"
+	Mastodon = "mastodon"
+	Bluesky  = "bluesky"
+	File     = "file"
 )
 
-var DestKinds = []string{DestTelegram, DestMastodon, DestBluesky, DestFile}
+// Providers are the providers of a channel, in the order help lists them.
+var Providers = []string{Telegram, Mastodon, Bluesky, File}
 
-// Collection groups posts.
-type Collection struct {
-	Name      string            `json:"name"`
-	Title     string            `json:"title,omitempty"`
-	Notes     string            `json:"notes,omitempty"`
-	Tags      []string          `json:"tags,omitempty"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
-	Rec       Rec               `json:"-"`
+// Group holds posts and channels by name.
+type Group struct {
+	Name      string    `json:"name"`
+	Title     string    `json:"title,omitempty"`
+	Posts     []string  `json:"posts,omitempty"`
+	Channels  []string  `json:"channels,omitempty"`
+	Tags      []string  `json:"tags,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rec       Rec       `json:"-"`
 }
 
 // Bookmark is a saved URL or reference.
 type Bookmark struct {
-	Name      string            `json:"name"`
-	URL       string            `json:"url"`
-	Title     string            `json:"title,omitempty"`
-	Notes     string            `json:"notes,omitempty"`
-	Tags      []string          `json:"tags,omitempty"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
-	Rec       Rec               `json:"-"`
+	Name      string    `json:"name"`
+	URL       string    `json:"url"`
+	Title     string    `json:"title,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	Tags      []string  `json:"tags,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rec       Rec       `json:"-"`
 }
 
-// Job is a local scheduled publish.
-type Job struct {
+// Item is a scheduled item: one post going to one channel at one time.
+type Item struct {
 	ID        string    `json:"id"`
 	Post      string    `json:"post"`
-	Dest      string    `json:"dest"`
+	Channel   string    `json:"channel"`
 	At        time.Time `json:"at"`
-	Status    string    `json:"status"` // pending | done | failed | cancelled
+	Status    string    `json:"status"`  // pending | running | done | failed | cancelled
+	HeldBy    string    `json:"held_by"` // local: this computer sends it
 	Result    string    `json:"result,omitempty"`
-	URL       string    `json:"url,omitempty"` // the live post, when the destination has a public page
+	URL       string    `json:"url,omitempty"` // the live post, when the channel has a public page
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Rec       Rec       `json:"-"`
 }
 
 const (
-	JobPending   = "pending"
-	JobRunning   = "running"
-	JobDone      = "done"
-	JobFailed    = "failed"
-	JobCancelled = "cancelled"
+	Pending   = "pending"
+	Running   = "running"
+	Done      = "done"
+	Failed    = "failed"
+	Cancelled = "cancelled"
+
+	HeldLocal = "local"
 )
 
+// Settings are kongkow's own settings (`kongkow config`).
 type Settings struct {
-	Audit bool `json:"audit"`
+	Audit       bool   `json:"audit"`
+	HorizonDays int    `json:"schedule_horizon_days"`
+	Output      string `json:"output,omitempty"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{Audit: true}
+	return Settings{Audit: true, HorizonDays: 30}
 }
 
 type State struct {
-	Posts       map[string]*Post       `json:"posts"`
-	Drafts      map[string]*Post       `json:"-"` // mirrors Posts for list helpers
-	Dests       map[string]*Dest       `json:"dests"`
-	Collections map[string]*Collection `json:"collections"`
-	Bookmarks   map[string]*Bookmark   `json:"bookmarks"`
-	Jobs        map[string]*Job        `json:"jobs"`
-	Settings    Settings               `json:"settings"`
+	Posts     map[string]*Post
+	Channels  map[string]*Channel
+	Groups    map[string]*Group
+	Bookmarks map[string]*Bookmark
+	Items     map[string]*Item
+	Settings  Settings
 
 	settingsRec Rec
 }
@@ -194,18 +196,17 @@ func (s *State) init() {
 	if s.Posts == nil {
 		s.Posts = map[string]*Post{}
 	}
-	s.Drafts = s.Posts
-	if s.Dests == nil {
-		s.Dests = map[string]*Dest{}
+	if s.Channels == nil {
+		s.Channels = map[string]*Channel{}
 	}
-	if s.Collections == nil {
-		s.Collections = map[string]*Collection{}
+	if s.Groups == nil {
+		s.Groups = map[string]*Group{}
 	}
 	if s.Bookmarks == nil {
 		s.Bookmarks = map[string]*Bookmark{}
 	}
-	if s.Jobs == nil {
-		s.Jobs = map[string]*Job{}
+	if s.Items == nil {
+		s.Items = map[string]*Item{}
 	}
 }
 
@@ -236,6 +237,28 @@ func Lock(name string) (unlock func(), err error) {
 		return nil, err
 	}
 	return func() { _ = flock.Unlock(lf); lf.Close() }, nil
+}
+
+// SchedulerLock is the lock file a running scheduler holds, so one data
+// folder has one scheduler.
+const SchedulerLock = ".scheduler.lock"
+
+// TryLock takes the lock file name only when no other process holds it;
+// ok is false when one does.
+func TryLock(name string) (unlock func(), ok bool, err error) {
+	if err := ensureHome(); err != nil {
+		return nil, false, err
+	}
+	lf, err := os.OpenFile(Path(name), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	ok, err = flock.TryLock(lf)
+	if err != nil || !ok {
+		lf.Close()
+		return nil, false, err
+	}
+	return func() { _ = flock.Unlock(lf); lf.Close() }, true, nil
 }
 
 func WriteFileAtomic(path string, b []byte, mode os.FileMode) (err error) {
@@ -274,54 +297,62 @@ func WriteFileAtomic(path string, b []byte, mode os.FileMode) (err error) {
 	return nil
 }
 
+// sortedBy is the values of m in the order of their names.
+func sortedBy[T any](m map[string]*T, name func(*T) string) []*T {
+	vs := make([]*T, 0, len(m))
+	for _, v := range m {
+		vs = append(vs, v)
+	}
+	sort.Slice(vs, func(i, j int) bool { return name(vs[i]) < name(vs[j]) })
+	return vs
+}
+
 func (s *State) SortedPosts() []*Post {
-	ps := make([]*Post, 0, len(s.Posts))
-	for _, p := range s.Posts {
-		ps = append(ps, p)
-	}
-	sort.Slice(ps, func(i, j int) bool { return ps[i].Name < ps[j].Name })
-	return ps
+	return sortedBy(s.Posts, func(p *Post) string { return p.Name })
 }
 
-func (s *State) SortedDrafts() []*Post { return s.SortedPosts() }
-
-func (s *State) SortedDests() []*Dest {
-	ds := make([]*Dest, 0, len(s.Dests))
-	for _, d := range s.Dests {
-		ds = append(ds, d)
-	}
-	sort.Slice(ds, func(i, j int) bool { return ds[i].Name < ds[j].Name })
-	return ds
+func (s *State) SortedChannels() []*Channel {
+	return sortedBy(s.Channels, func(c *Channel) string { return c.Name })
 }
 
-func (s *State) SortedCollections() []*Collection {
-	cs := make([]*Collection, 0, len(s.Collections))
-	for _, c := range s.Collections {
-		cs = append(cs, c)
-	}
-	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
-	return cs
+func (s *State) SortedGroups() []*Group {
+	return sortedBy(s.Groups, func(g *Group) string { return g.Name })
 }
 
 func (s *State) SortedBookmarks() []*Bookmark {
-	bs := make([]*Bookmark, 0, len(s.Bookmarks))
-	for _, b := range s.Bookmarks {
-		bs = append(bs, b)
-	}
-	sort.Slice(bs, func(i, j int) bool { return bs[i].Name < bs[j].Name })
-	return bs
+	return sortedBy(s.Bookmarks, func(b *Bookmark) string { return b.Name })
 }
 
-func (s *State) SortedJobs() []*Job {
-	js := make([]*Job, 0, len(s.Jobs))
-	for _, j := range s.Jobs {
-		js = append(js, j)
+// SortedItems is every scheduled item, soonest first.
+func (s *State) SortedItems() []*Item {
+	is := make([]*Item, 0, len(s.Items))
+	for _, it := range s.Items {
+		is = append(is, it)
 	}
-	sort.Slice(js, func(i, j int) bool {
-		if js[i].At.Equal(js[j].At) {
-			return js[i].ID < js[j].ID
+	sort.Slice(is, func(i, j int) bool {
+		if is[i].At.Equal(is[j].At) {
+			return is[i].ID < is[j].ID
 		}
-		return js[i].At.Before(js[j].At)
+		return is[i].At.Before(is[j].At)
 	})
-	return js
+	return is
+}
+
+// GroupsOf is the names of the groups that hold the post or channel name
+// (kind KindPost or KindChannel), sorted.
+func (s *State) GroupsOf(kind, name string) []string {
+	var gs []string
+	for _, g := range s.SortedGroups() {
+		members := g.Posts
+		if kind == KindChannel {
+			members = g.Channels
+		}
+		for _, m := range members {
+			if m == name {
+				gs = append(gs, g.Name)
+				break
+			}
+		}
+	}
+	return gs
 }

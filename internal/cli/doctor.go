@@ -54,102 +54,110 @@ func (r doctorReport) Text(w *out.Lines) {
 	}
 }
 
-// testDest checks one destination's token without posting. Tests replace it.
-var testDest = func(ctx context.Context, d *store.Dest) (*dest.Result, error) {
-	return dest.Test(ctx, d, vault.ResolveFor)
-}
-
 const (
 	tokenTestTimeout = 15 * time.Second
 	failedJobsWindow = 7 * 24 * time.Hour
 )
 
-// tokenChecks tests the token of every destination that has a pending job,
-// once each, so a dead token shows up before the job is due and not as a
-// silent failure at the hour of the post.
-func tokenChecks(ctx context.Context, st *store.State, test func(context.Context, *store.Dest) (*dest.Result, error)) []doctorCheck {
+// credentialChecks tests the credential of every channel that has a
+// pending item, once each, so a dead credential shows up before the item
+// is due and not as a silent failure at the hour of the post.
+func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 	seen := map[string]bool{}
 	var names []string
-	for _, j := range st.Jobs {
-		if j.Status == store.JobPending && !seen[j.Dest] {
-			seen[j.Dest] = true
-			names = append(names, j.Dest)
+	for _, it := range st.Items {
+		if it.Status == store.Pending && !seen[it.Channel] {
+			seen[it.Channel] = true
+			names = append(names, it.Channel)
 		}
 	}
 	if len(names) == 0 {
-		return []doctorCheck{{"tokens", true, "no scheduled jobs to check"}}
+		return []doctorCheck{{"credentials of scheduled channels", true, "no scheduled items to check"}}
 	}
 	sort.Strings(names)
 	var checks []doctorCheck
 	for _, n := range names {
-		d := st.Dests[n]
-		if d == nil {
-			checks = append(checks, doctorCheck{"token " + store.ShowName(n), false, out.Sayf("a scheduled job names the destination %s, which no longer exists; cancel the job with `kongkow post cancel JOB`", store.ShowName(n))})
+		c := st.Channels[n]
+		name := "channel " + store.ShowName(n)
+		if c == nil {
+			checks = append(checks, doctorCheck{name, false, out.Sayf("a scheduled item names the channel %s, which no longer exists; cancel the item with `kongkow schedule remove ID`", store.ShowName(n))})
 			continue
 		}
-		cctx, cancel := context.WithTimeout(ctx, tokenTestTimeout)
-		res, err := test(cctx, d)
-		cancel()
+		err := checkChannel(c)
+		var res *dest.Result
+		if err == nil {
+			cctx, cancel := context.WithTimeout(ctx, tokenTestTimeout)
+			res, err = testChannel(cctx, c)
+			cancel()
+		}
 		if err != nil {
-			var hint out.Said = "fix the token with `kongkow secret set`, then run doctor again"
+			var hint out.Said = "a person fixes the credential with `kongkow credential KIND edit NAME`, then runs doctor again"
 			if errors.Is(err, dest.ErrUnreachable) {
-				hint = "the service gave no answer, so the token was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
+				hint = "the service gave no answer, so the credential was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
 			}
-			checks = append(checks, doctorCheck{"token " + store.ShowName(n), false, out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})
+			checks = append(checks, doctorCheck{name, false, out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})
 			continue
 		}
-		checks = append(checks, doctorCheck{"token " + store.ShowName(n), true, out.Sayf("%s", res.Detail)})
+		checks = append(checks, doctorCheck{name, true, out.Sayf("%s", res.Detail)})
 	}
 	return checks
 }
 
-// secretsCheck lists the secrets tied to no host (stored by kongkow v0.2.0
-// and not tied by the upgrade): kongkow sends them nowhere until a person
-// sets them again.
-func secretsCheck() doctorCheck {
+// credentialsCheck lists the credentials tied to no host (stored by kongkow
+// v0.2.0 and not tied by the upgrade) and the passwords without a user:
+// kongkow sends them nowhere until a person adds them again.
+func credentialsCheck() doctorCheck {
 	list, err := vault.List()
 	if err != nil {
-		return doctorCheck{"secrets", false, out.Sayf("%s", err)}
+		return doctorCheck{"credentials", false, out.Sayf("%s", err)}
 	}
-	return looseSecretsCheck(list)
+	return looseCredentialsCheck(list)
 }
 
-// looseSecretsCheck is the secrets check of list.
-func looseSecretsCheck(list []vault.Info) doctorCheck {
-	var loose []out.Said
-	for _, s := range list {
-		if s.Kind == "" {
-			loose = append(loose, store.ShowName(s.Name))
+// looseCredentialsCheck is the credentials check of list.
+func looseCredentialsCheck(list []vault.Info) doctorCheck {
+	var loose, noUser []out.Said
+	for _, c := range list {
+		switch {
+		case c.Provider == "":
+			loose = append(loose, store.ShowName(c.Name))
+		case c.Kind == vault.Password && c.User == "":
+			noUser = append(noUser, store.ShowName(c.Name))
 		}
 	}
-	if len(loose) == 0 {
-		return doctorCheck{"secrets", true, out.Sayf("%s, each tied to its host", emptyOrCount(len(list), "secret"))}
+	switch {
+	case len(loose) > 0:
+		return doctorCheck{"credentials", false, out.Sayf("%s tied to no host, so kongkow sends %s nowhere: %s; a person who knows each value adds it again with `kongkow credential token edit NAME --provider telegram`, `--provider mastodon --server https://INSTANCE`, or `kongkow credential password edit NAME --user HANDLE`",
+			countOf(len(loose), "credential"), map[bool]string{true: "it", false: "them"}[len(loose) == 1], out.Join(loose, ", "))}
+	case len(noUser) > 0:
+		return doctorCheck{"credentials", false, out.Sayf("%s without a user name: %s; a person sets it with `kongkow credential password edit NAME --user HANDLE`",
+			countOf(len(noUser), "password"), out.Join(noUser, ", "))}
 	}
-	return doctorCheck{"secrets", false, out.Sayf("%s tied to no host, so kongkow sends %s nowhere: %s; a person who knows each value sets it again with `kongkow secret set NAME` and %s",
-		countOf(len(loose), "secret"), map[bool]string{true: "it", false: "them"}[len(loose) == 1], out.Join(loose, ", "), secretHelp)}
+	return doctorCheck{"credentials", true, out.Sayf("%s, each tied to its host", emptyOrCount(len(list), "credential"))}
 }
 
-// failedJobsCheck lists the jobs that failed in the last week, so a failure
-// seen only in a loop's log is still there when the person looks.
-func failedJobsCheck(st *store.State, now time.Time) doctorCheck {
+// failedItemsCheck lists the items that failed in the last week, so a
+// failure seen only in a scheduler's log is still there when the person
+// looks.
+func failedItemsCheck(st *store.State, now time.Time) doctorCheck {
 	var failed []out.Said
-	for _, j := range st.SortedJobs() {
-		if j.Status == store.JobFailed && now.Sub(j.UpdatedAt) < failedJobsWindow {
-			failed = append(failed, out.Sayf("%s (%s)", j.ID, dest.Redact(j.Result)))
+	for _, it := range st.SortedItems() {
+		if it.Status == store.Failed && now.Sub(it.UpdatedAt) < failedJobsWindow {
+			failed = append(failed, out.Sayf("%s (%s)", it.ID, dest.Redact(it.Result)))
 		}
 	}
 	if len(failed) == 0 {
-		return doctorCheck{"failed jobs", true, "none in the last 7 days"}
+		return doctorCheck{"failed items", true, "none in the last 7 days"}
 	}
-	return doctorCheck{"failed jobs", false, out.Sayf("%s failed in the last 7 days: %s; see `kongkow post status`", countOf(len(failed), "job"), out.Join(failed, ", "))}
+	return doctorCheck{"failed items", false, out.Sayf("%s failed in the last 7 days: %s; see `kongkow schedule list --status failed`", countOf(len(failed), "item"), out.Join(failed, ", "))}
 }
 
-// printNotices writes one line to stderr for every job that failed in a run.
-func printNotices(ran []jobRow) {
-	for _, j := range ran {
-		if j.Status == store.JobFailed {
-			out.Notef(os.Stderr, "NOTICE: job %s (%s to %s) failed: %s. See `kongkow post status`, fix it, and schedule the post again.",
-				j.ID, store.ShowName(j.Post), store.ShowName(j.Dest), dest.Redact(j.Result))
+// printNotices writes one line to stderr for every item that failed in a run.
+func printNotices(ran []*store.Item) {
+	for _, it := range ran {
+		if it.Status == store.Failed {
+			out.Notef(os.Stderr, "NOTICE: scheduled item %s (%s to %s) failed: %s. See `kongkow schedule show ID`, fix it, and publish the post again.",
+				it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), dest.Redact(it.Result))
 		}
 	}
 }
@@ -158,12 +166,12 @@ func doctorCmd() *cobra.Command {
 	var offline bool
 	c := &cobra.Command{
 		Use:   "doctor",
-		Short: "Check kongkow's setup, store and the tokens of scheduled posts",
-		Long:  `Check kongkow's setup and store, name each secret that is tied to no host (kongkow sends it nowhere until a person sets it again), and test the token of every destination that has a scheduled post, so a dead token shows up before the post is due. The token test asks each destination's service, so it needs the network; --offline skips it. A job that failed in the last 7 days is listed too.`,
+		Short: "Check the setup, the store, the vault, and the credential of every channel with a pending item",
+		Long:  `Checks kongkow's setup and store, names each credential that is tied to no host (kongkow sends it nowhere until a person adds it again), and tests the credential of every channel that has a pending scheduled item, so a dead one shows up before the post is due. That test asks each channel's network, so it needs the network; --offline skips it. An item that failed in the last 7 days is listed too.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := doctorReport{optional: map[string]bool{
-				"secrets": true, "posts": true, "dests": true, "collections": true, "bookmarks": true, "jobs": true, "failed jobs": true,
+				"credentials": true, "posts": true, "channels": true, "groups": true, "bookmarks": true, "scheduled items": true, "failed items": true,
 			}}
 			add := func(name out.Said, ok bool, detail out.Said) {
 				r.Checks = append(r.Checks, doctorCheck{name, ok, detail})
@@ -186,7 +194,7 @@ func doctorCmd() *cobra.Command {
 			case err != nil:
 				add("vault", false, out.Sayf("%s", err))
 			case str.NoVaultYet:
-				add("vault", true, "no secrets yet")
+				add("vault", true, "no credentials yet")
 			default:
 				detail := out.Sayf("mode %s", str.Mode)
 				ok := true
@@ -197,26 +205,26 @@ func doctorCmd() *cobra.Command {
 				}
 				add("vault", ok, detail)
 			}
-			sc := secretsCheck()
-			add(sc.Name, sc.OK, sc.Detail)
+			cc := credentialsCheck()
+			add(cc.Name, cc.OK, cc.Detail)
 			add("posts", true, emptyOrCount(len(st.Posts), "post"))
-			add("dests", true, emptyOrCount(len(st.Dests), "destination"))
-			add("collections", true, emptyOrCount(len(st.Collections), "collection"))
+			add("channels", true, emptyOrCount(len(st.Channels), "channel"))
+			add("groups", true, emptyOrCount(len(st.Groups), "group"))
 			add("bookmarks", true, emptyOrCount(len(st.Bookmarks), "bookmark"))
-			if stale := staleJobs(st); len(stale) > 0 {
-				add("jobs", false, out.Sayf("%s stuck running (%s): a run stopped mid-publish; "+
-					"check the destination, then `kongkow post cancel JOB` and schedule again if it was not sent",
-					countOf(len(stale), "job"), out.List(stale)))
+			if stale := staleItems(st); len(stale) > 0 {
+				add("scheduled items", false, out.Sayf("%s stuck running (%s): a run stopped mid-publish; "+
+					"check the channel, then `kongkow schedule remove ID` and publish again if it was not sent",
+					countOf(len(stale), "item"), out.List(stale)))
 			} else {
-				add("jobs", true, "none stuck")
+				add("scheduled items", true, "none stuck")
 			}
 			add("platform", true, out.Sayf("%s/%s", runtime.GOOS, runtime.GOARCH))
-			fc := failedJobsCheck(st, time.Now())
+			fc := failedItemsCheck(st, time.Now())
 			add(fc.Name, fc.OK, fc.Detail)
 			if offline {
-				add("tokens", true, "not tested (--offline)")
+				add("credentials of scheduled channels", true, "not tested (--offline)")
 			} else {
-				for _, tc := range tokenChecks(cmd.Context(), st, testDest) {
+				for _, tc := range credentialChecks(cmd.Context(), st) {
 					add(tc.Name, tc.OK, tc.Detail)
 				}
 			}
@@ -233,7 +241,7 @@ func doctorCmd() *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().BoolVar(&offline, "offline", false, "do not test the tokens of scheduled posts (no network)")
+	c.Flags().BoolVar(&offline, "offline", false, "do not test credentials (no network)")
 	return c
 }
 
