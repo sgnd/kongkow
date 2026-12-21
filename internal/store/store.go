@@ -5,7 +5,6 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sgnd/kongkow/internal/flock"
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/tmpclean"
 )
 
@@ -163,7 +163,7 @@ func ensureHome() error {
 			for i := len(made) - 1; i >= 0; i-- {
 				_ = os.Remove(made[i])
 			}
-			return fmt.Errorf("could not make %s private to you (%w); set KONGKOW_HOME to a folder on an NTFS drive", d, err)
+			return out.Errorf("could not make %s private to you (%w); set KONGKOW_HOME to a folder on an NTFS drive", d, err)
 		}
 	}
 	if len(made) == 0 {

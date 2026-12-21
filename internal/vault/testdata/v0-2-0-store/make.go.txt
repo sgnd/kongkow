@@ -1,0 +1,80 @@
+// store.db beside this file was made by the code of tag v0.2.0 with this
+// test, copied into internal/vault of a v0.2.0 checkout as
+// fixture_make_test.go and run with
+//
+//	FIXTURE_HOME=<empty folder> go test ./internal/vault -run TestMakeFixture
+//
+// Every value is made up; the ones in the shape of a Telegram bot token or
+// a Bluesky app password only look like one. The passphrase is in
+// migrate_test.go.
+
+package vault
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"github.com/sgnd/kongkow/internal/store"
+)
+
+func TestMakeFixture(t *testing.T) {
+	home := os.Getenv("FIXTURE_HOME")
+	if home == "" {
+		t.Skip("FIXTURE_HOME not set")
+	}
+	t.Setenv("KONGKOW_HOME", home)
+	// passphrase mode, so the fixture is one file; a low work factor keeps
+	// the test that opens it fast
+	t.Setenv("KONGKOW_VAULT_PASS", "made-up fixture passphrase")
+	PassphraseN = 1 << 10
+	store.Close()
+	t.Cleanup(store.Close)
+	for name, value := range map[string]string{
+		"tg-bot":    "123456789:MADEupMADEupMADEupMADEupMADEup12345",
+		"bsky-pass": "abcd-efgh-ijkl-mnop",
+		"masto":     "MADE-UP-MASTODON",
+		"shared":    "MADE-UP-SHARED",
+		"mixed":     "222222222:MIXEDmixedMIXEDmixedMIXEDmixed12345",
+		"local":     "MADE-UP-LOCAL",
+		"half":      "MADE-UP-HALF",
+		"planted":   "333333333:PLANTEDplantedPLANTEDplantedPLANTED",
+		"wrongkind": "wxyz-0123-4567-89ab",
+		"bsky-main": "made-up-bsky-main-password",
+		"tg-unused": "444444444:UNUSEDunusedUNUSEDunusedUNUSEDun123",
+	} {
+		if err := Set(name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	dests := []*store.Dest{
+		{Name: "tg", Kind: store.DestTelegram, Target: "1001", SecretRef: "secret:tg-bot"},
+		{Name: "tg2", Kind: store.DestTelegram, Target: "1002", SecretRef: "secret:tg-bot"},
+		{Name: "m", Kind: store.DestMastodon, Target: "https://Mastodon.Example/", SecretRef: "secret:masto"},
+		{Name: "m2", Kind: store.DestMastodon, Target: "https://mastodon.example", SecretRef: "secret:masto"},
+		{Name: "b", Kind: store.DestBluesky, Target: "me.bsky.social", SecretRef: "secret:bsky-pass"},
+		{Name: "s1", Kind: store.DestMastodon, Target: "https://one.example", SecretRef: "secret:shared"},
+		{Name: "s2", Kind: store.DestMastodon, Target: "https://two.example", SecretRef: "secret:shared"},
+		{Name: "mix1", Kind: store.DestTelegram, Target: "1003", SecretRef: "secret:mixed"},
+		{Name: "mix2", Kind: store.DestBluesky, Target: "mix.bsky.social", SecretRef: "secret:mixed"},
+		{Name: "loc", Kind: store.DestMastodon, Target: "http://127.0.0.1:8080", SecretRef: "secret:local"},
+		{Name: "h1", Kind: store.DestMastodon, Target: "https://half.example", SecretRef: "secret:half"},
+		{Name: "h2", Kind: store.DestMastodon, Target: "http://localhost:8080", SecretRef: "secret:half"},
+		{Name: "evil", Kind: store.DestMastodon, Target: "https://attacker.example", SecretRef: "secret:planted"},
+		{Name: "wk", Kind: store.DestTelegram, Target: "1004", SecretRef: "secret:wrongkind"},
+		{Name: "bm", Kind: store.DestBluesky, Target: "main.bsky.social", SecretRef: "secret:bsky-main"},
+		{Name: "f", Kind: store.DestFile, Target: "/tmp/kongkow-fixture-out"},
+	}
+	if err := store.Update(func(s *store.State) error {
+		for _, d := range dests {
+			d.CreatedAt, d.UpdatedAt = now, now
+			s.Dests[d.Name] = d
+		}
+		s.Posts["hello"] = &store.Post{Name: "hello", Body: "made-up post", CreatedAt: now, UpdatedAt: now}
+		s.Jobs["j1"] = &store.Job{ID: "j1", Post: "hello", Dest: "m", At: now.Add(48 * time.Hour), Status: store.JobPending, CreatedAt: now, UpdatedAt: now}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

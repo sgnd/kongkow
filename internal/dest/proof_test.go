@@ -1,7 +1,6 @@
 package dest
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/sgnd/kongkow/internal/store"
@@ -12,7 +11,7 @@ import (
 func TestMastodonResultHasURL(t *testing.T) {
 	replies := map[string]string{}
 	f := newFakeAPI(t, replies)
-	want := "https://" + strings.TrimPrefix(f.srv.URL, "http://") + "/@me/1"
+	want := f.srv.URL + "/@me/1"
 	replies["/api/v1/statuses"] = `{"url":"` + want + `"}`
 	d := &store.Dest{Name: "m", Kind: store.DestMastodon, Target: f.srv.URL, SecretRef: "secret:m"}
 	r, err := Publish(t.Context(), d, Content{Body: "x"}, secretResolver)

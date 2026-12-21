@@ -4,13 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 
 	"golang.org/x/crypto/scrypt"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 	"github.com/sgnd/kongkow/internal/tmpclean"
 )
@@ -32,7 +32,7 @@ func storeMaster(meta map[string]string, create bool) ([]byte, map[string]string
 		salt, err := hex.DecodeString(meta["salt"])
 		n, nerr := strconv.Atoi(meta["scrypt_n"])
 		if err != nil || len(salt) < 16 || nerr != nil || n < 2 {
-			return nil, nil, fmt.Errorf("%w: the store's passphrase settings are damaged", ErrKey)
+			return nil, nil, out.Errorf("%w: the store's passphrase settings are damaged", ErrKey)
 		}
 		k, err := scrypt.Key([]byte(p), salt, n, 8, 1, keyLen)
 		return k, nil, err
@@ -40,20 +40,20 @@ func storeMaster(meta map[string]string, create bool) ([]byte, map[string]string
 		kp := storeKeyFile()
 		b, err := os.ReadFile(kp)
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil, fmt.Errorf("%w: %s is missing, and the store cannot be opened without it; restore it from a backup", ErrKey, kp)
+			return nil, nil, out.Errorf("%w: %s is missing, and the store cannot be opened without it; restore it from a backup", ErrKey, kp)
 		}
 		if err != nil {
 			return nil, nil, err
 		}
 		if len(b) < keyLen {
-			return nil, nil, fmt.Errorf("%w: %s holds %d bytes, not %d", ErrKey, kp, len(b), keyLen)
+			return nil, nil, out.Errorf("%w: %s holds %d bytes, not %d", ErrKey, kp, len(b), keyLen)
 		}
 		return b[:keyLen], nil, nil
 	case "keychain":
 		// Scaffold: OS keychain support is not wired yet; use a key file or passphrase.
-		return nil, nil, fmt.Errorf("%w: this store uses the OS keychain; set KONGKOW_VAULT_PASS after migrating, or restore a keyfile store", ErrKey)
+		return nil, nil, out.Errorf("%w: this store uses the OS keychain; set KONGKOW_VAULT_PASS after migrating, or restore a keyfile store", ErrKey)
 	}
-	return nil, nil, fmt.Errorf("%w: the store names a key mode this kongkow does not know (%q); update kongkow", ErrKey, meta["key_mode"])
+	return nil, nil, out.Errorf("%w: the store names a key mode this kongkow does not know (%s); update kongkow", ErrKey, meta["key_mode"])
 }
 
 func newStoreMaster() ([]byte, map[string]string, error) {
@@ -76,7 +76,7 @@ func newStoreMaster() ([]byte, map[string]string, error) {
 		return nil, nil, err
 	}
 	if len(k) < keyLen {
-		return nil, nil, fmt.Errorf("%w: %s holds %d bytes, not %d", ErrKey, storeKeyFile(), len(k), keyLen)
+		return nil, nil, out.Errorf("%w: %s holds %d bytes, not %d", ErrKey, storeKeyFile(), len(k), keyLen)
 	}
 	return k[:keyLen], map[string]string{"key_mode": "keyfile"}, nil
 }

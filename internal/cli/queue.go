@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -28,7 +27,7 @@ func parseSlots(s string) ([]string, error) {
 		}
 		t, err := time.Parse("15:04", p)
 		if err != nil {
-			return nil, out.Usage("slot %q is not a time like 09:00", p)
+			return nil, out.Usage("slot %s is not a time like 09:00", out.Quote(p))
 		}
 		v := t.Format("15:04")
 		if !seen[v] {
@@ -45,8 +44,8 @@ func parseSlots(s string) ([]string, error) {
 func nextSlot(s *store.State, d *store.Dest, now time.Time) (time.Time, error) {
 	if len(d.Slots) == 0 {
 		return time.Time{}, out.Errf(out.ExitUsage, "NO_SLOTS",
-			fmt.Sprintf("set times with `kongkow dest edit %s --slots 09:00,13:00`", d.Name),
-			"destination %q has no queue slots", d.Name)
+			"set times with `kongkow dest edit NAME --slots 09:00,13:00`, NAME being the destination's name",
+			"destination %s has no queue slots", out.Quote(d.Name))
 	}
 	taken := map[time.Time]bool{}
 	for _, j := range s.Jobs {
@@ -67,7 +66,7 @@ func nextSlot(s *store.State, d *store.Dest, now time.Time) (time.Time, error) {
 	}
 	return time.Time{}, out.Errf(out.ExitConflict, "QUEUE_FULL",
 		"add slots or cancel jobs; `kongkow post status` shows them",
-		"every slot of %q in the next %d days is taken", d.Name, queueDays)
+		"every slot of %s in the next %d days is taken", out.Quote(d.Name), queueDays)
 }
 
 func postQueueCmd() *cobra.Command {
@@ -87,7 +86,7 @@ func postQueueCmd() *cobra.Command {
 				if p == nil {
 					return out.Errf(out.ExitNotFound, "POST_NOT_FOUND",
 						"check the name; `kongkow post list` shows posts",
-						"post %q is not in the store", args[0])
+						"post %s is not in the store", out.Quote(args[0]))
 				}
 				content := contentOf(p)
 				dests, err := checkDests(s, names, content, "scheduling a publish")

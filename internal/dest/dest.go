@@ -4,12 +4,13 @@ package dest
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
@@ -32,8 +33,10 @@ type Result struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// ResolveToken turns a secret reference into a token. The CLI passes vault.Resolve.
-type ResolveToken func(ref string) (string, error)
+// ResolveToken turns a secret reference into a token for one destination
+// kind and the host the token is sent to. The CLI passes vault.ResolveFor,
+// which refuses a stored secret that was set for another kind or host.
+type ResolveToken func(ref, kind, host string) (string, error)
 
 // Publish sends content to d. resolve is used for secret: refs.
 func Publish(ctx context.Context, d *store.Dest, c Content, resolve ResolveToken) (*Result, error) {
@@ -47,7 +50,7 @@ func Publish(ctx context.Context, d *store.Dest, c Content, resolve ResolveToken
 	case store.DestBluesky:
 		return publishBluesky(ctx, d, c, resolve)
 	default:
-		return nil, fmt.Errorf("destination kind %q is not supported", d.Kind)
+		return nil, out.Errorf("destination kind %s is not supported", out.Quote(d.Kind))
 	}
 }
 
@@ -57,7 +60,7 @@ func Test(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, er
 	case store.DestFile:
 		dir := strings.TrimSpace(d.Target)
 		if dir == "" {
-			return nil, fmt.Errorf("file destination needs --target DIR")
+			return nil, out.Errorf("file destination needs --target DIR")
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
@@ -67,22 +70,13 @@ func Test(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, er
 			return nil, err
 		}
 		if !fi.IsDir() {
-			return nil, fmt.Errorf("%s is not a directory", dir)
+			return nil, out.Errorf("%s is not a directory", dir)
 		}
 		return &Result{Dest: d.Name, Kind: d.Kind, Target: dir, Detail: "directory writable"}, nil
 	case store.DestTelegram:
-		if d.Target == "" {
-			return nil, fmt.Errorf("telegram destination needs --target CHAT_ID")
-		}
-		if d.SecretRef == "" {
-			return nil, fmt.Errorf("telegram destination needs --secret-ref secret:NAME")
-		}
-		token, err := resolve(d.SecretRef)
+		token, err := needToken(d, resolve, "bot token")
 		if err != nil {
 			return nil, err
-		}
-		if token == "" {
-			return nil, fmt.Errorf("telegram bot token is empty")
 		}
 		me, err := telegramGetMe(ctx, token)
 		if err != nil {
@@ -94,14 +88,14 @@ func Test(ctx context.Context, d *store.Dest, resolve ResolveToken) (*Result, er
 	case store.DestBluesky:
 		return testBluesky(ctx, d, resolve)
 	default:
-		return nil, fmt.Errorf("destination kind %q is not supported", d.Kind)
+		return nil, out.Errorf("destination kind %s is not supported", out.Quote(d.Kind))
 	}
 }
 
 func publishFile(d *store.Dest, c Content) (*Result, error) {
 	dir := strings.TrimSpace(d.Target)
 	if dir == "" {
-		return nil, fmt.Errorf("file destination needs --target DIR")
+		return nil, out.Errorf("file destination needs --target DIR")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -153,7 +147,7 @@ func writeNew(base, ext string, data []byte) (string, error) {
 	for i := 1; i <= 1000; i++ {
 		path := base + ext
 		if i > 1 {
-			path = fmt.Sprintf("%s_%d%s", base, i, ext)
+			path = base + "_" + strconv.Itoa(i) + ext
 		}
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, os.ErrExist) {
@@ -168,5 +162,5 @@ func writeNew(base, ext string, data []byte) (string, error) {
 		}
 		return path, f.Close()
 	}
-	return "", fmt.Errorf("%s%s and 1000 numbered names after it already exist", base, ext)
+	return "", out.Errorf("%s%s and 1000 numbered names after it already exist", base, ext)
 }

@@ -1,6 +1,6 @@
 # Command structure v1 (spec)
 
-Status: spec, not built. Target release: v0.3.0, after v0.2.0 is out.
+Status: spec, not built. Target release: v0.4.0, after v0.3.0 is out.
 Issue: [#19](https://github.com/sgnd/kongkow/issues/19).
 
 This spec replaces the grammar and verb table of
@@ -56,10 +56,10 @@ kongkow
 
 `channel file` has no `info`: a folder has no account to describe.
 
-Planned providers, not in v0.3.0: `threads`, `x`, `linkedin`. Each arrives
+Planned providers, not in v0.4.0: `threads`, `x`, `linkedin`. Each arrives
 as a new provider with the same eight verbs and its own typed flags.
 
-Also not in v0.3.0: `agent mcp start` and `agent mcp stop`. They keep their
+Also not in v0.4.0: `agent mcp start` and `agent mcp stop`. They keep their
 place in the tree and ship with the roadmap step "Agents over MCP"
 ([plan.md](../plan.md)).
 
@@ -130,7 +130,7 @@ section 6. Times are RFC 3339 or `YYYY-MM-DD HH:MM` in local time.
 | `version` | | Version, contract number and home folder. |
 | `schema` | | Every command, flag, error code and exit code, machine-readable. The skill, the docs and the tree page are checked against it. |
 
-Settings in v0.3.0:
+Settings in v0.4.0:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -290,7 +290,7 @@ publish person only.
 |---|---|---|
 | `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|all` (default `all`), `--project` | Writes the skill for the agent. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
 | `agent skill uninstall` | the same flags | Removes what `install` wrote, and nothing else. |
-| `agent mcp start` | | Ships after v0.3.0, with the roadmap step "Agents over MCP" ([plan.md](../plan.md)). Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
+| `agent mcp start` | | Ships after v0.4.0, with the roadmap step "Agents over MCP" ([plan.md](../plan.md)). Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
 | `agent mcp stop` | | Ships with `agent mcp start`. Stops a running MCP server. |
 | `audit list` | `--limit N` (default 20, 0 is all), `--since TIME` | Newest entries: who, what command, on what, the result. |
 | `audit check` | | Checks the audit chain was not changed. Exit 1 with the first bad entry when it was. |
@@ -406,7 +406,7 @@ name.
 
 ## 9. Old to new
 
-| v0.2.0 | v0.3.0 |
+| v0.2.0 | v0.4.0 |
 |---|---|
 | `dest add NAME --kind K --target T --secret-ref secret:S` | `channel K add NAME <typed flags> --credential S` |
 | `dest edit\|list\|show\|rm\|test` | `channel K edit\|list\|show\|remove\|test` |
@@ -430,14 +430,14 @@ name.
 ## 10. Store migration
 
 The store under `KONGKOW_HOME` moves from format N to N+1 in one step, the
-first time a v0.3.0 command that writes is run.
+first time a v0.4.0 command that writes is run.
 
 | Step | Rule |
 |---|---|
 | 1 | Take the single-instance lock. Refuse when a scheduler is running. |
-| 2 | Copy the store and the vault to `backup-before-v0-3-0/` in the home folder, mode 600. |
+| 2 | Copy the store and the vault to `backup-before-v0-4-0/` in the home folder, mode 600. |
 | 3 | Each destination becomes a channel: `kind` to `provider`; `target` to `chat`, `server` or `dir` by provider. For bluesky the old `target` (the handle) becomes the `user` of its credential. |
-| 4 | Each vault secret becomes a credential of the kind its channel needs: `token` for telegram and mastodon, `password` for bluesky. A secret no destination uses becomes a `token`. `secret:NAME` becomes `credential:NAME`. |
+| 4 | Each vault secret becomes a credential of the kind its channel needs: `token` for telegram and mastodon, `password` for bluesky. A secret no destination uses becomes a `token`. `secret:NAME` becomes `credential:NAME`. Each credential keeps the host its secret is tied to (v0.3.0), and a secret tied to no host stays tied to none. |
 | 5 | Each collection becomes a group; each post's `collection` becomes membership of that group. |
 | 6 | Each job becomes a scheduled item with `held_by: local`; `dest` becomes `channel`. |
 | 7 | Write the new format number and one audit entry that names the counts moved. |
@@ -445,7 +445,7 @@ first time a v0.3.0 command that writes is run.
 - The migration is all or nothing: on any error the backup is put back and
   the command fails with `STATE_CORRUPT` and a hint.
 - It never prints or logs a value.
-- A v0.2.0 binary that opens the new store fails with `STORE_NEWER`, as it
+- A v0.3.0 binary that opens the new store fails with `STORE_NEWER`, as it
   does today.
 - `--dry-run` on any command reports that a migration would run and what it
   would move, and changes nothing.
@@ -470,7 +470,7 @@ first time a v0.3.0 command that writes is run.
 | No old names | any help text, output field, error code or doc holds `dest`, `secret`, `collection`, `guide`, `--kind`, `--target`, `--secret-ref`, `--reveal` as a command, flag or field |
 | No value out | a credential value, set in a test, appears in any output, error, log, audit entry, export header or process argument |
 | Publish is atomic in checks | one failing channel sends nothing to the others |
-| Migration | a v0.2.0 home with each provider, a protected channel, an unused secret, a collection and jobs in every status migrates to the expected v0.3.0 home; a forced failure restores the backup byte for byte |
+| Migration | a v0.2.0 home with each provider, a protected channel, an unused secret, a collection and jobs in every status migrates to the expected v0.4.0 home; a forced failure restores the backup byte for byte |
 | Skill matches | the command list in `skills/kongkow/SKILL.md` and `AGENTS.md` equals `schema` |
 | Agents can use it | ten fixed tasks (add a post, dry-run, publish to a file channel, schedule, move a scheduled item, cancel it, list what failed, read a channel's limits, find why a publish was refused, install the skill in a project) pass with two agent models and one person |
 

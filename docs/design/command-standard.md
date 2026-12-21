@@ -13,11 +13,102 @@ Examples:
 kongkow post draft hello --body 'Hi'
 kongkow post publish hello --to local
 kongkow dest add tg --kind telegram --target 123 --secret-ref secret:tg
-kongkow secret set tg
+kongkow secret set tg --kind telegram
 ```
 
 Top-level commands include: `version`, `doctor`, `list`, `guide`, `secret`,
 `dest`, `post`, `collection`, `bookmark`, `audit`.
+
+## Names
+
+As of v0.3.0, a name a person chooses (a secret, a destination, a post, a
+collection, a bookmark, and the name in `secret:NAME`) is 1 to 64
+characters of `a-z`, `0-9`, `-` and `_`, starting with a letter or digit.
+`set`, `add` and `draft` refuse any other new name with `USAGE`. A name
+stored by an earlier version keeps working wherever a person names
+something that exists, `secret set` and `secret:NAME` included.
+
+Every value from outside kongkow (a stored field, a flag, a service's
+answer, an error from the system) reaches text output through `out.Show`:
+as it is when it holds only ASCII letters, digits and `._-/:@%+=,~` (one
+word, enough for a name, a host, a path, a time or a link), otherwise in
+double quotes with line breaks, tabs, control and invisible characters,
+backticks, `$` and `!` escaped, so nothing in it reads as a line of its
+own, as kongkow's own words or as a command. A value with a space is
+always quoted.
+
+In text output (errors, hints, warnings, notices, the `NOTICE` line,
+lists, `post status`, `doctor`, `audit`) a quoted value wider than 38
+columns is cut: its start and its end stay inside the quotes, `…` marks
+the cut, and the number of characters of the whole value follows the
+quotes, as in `"mkdir /home/me/pos…: not a directory" (120 characters)`.
+At a terminal, `out.Wrap` fills a line to the width, at most 80 columns,
+and breaks it only at a space outside quotes and outside that mark; a
+wrapped line is indented 2 columns. So on a terminal 40 columns wide or
+wider a quoted value opens and closes on one row, and no row starts with
+text from inside one. 38 is that narrowest width less the indent. A value
+of plain characters has no space and is shown whole, so a link or a path
+stays usable. JSON keeps every value whole.
+
+The show commands (`dest show`, `post show`, `collection show`,
+`bookmark show`) write a field too wide for a line whole, on rows of its
+own after its key, each starting with `  | ` and escaped as above, the
+way `post show` writes a post's body. A body line wider than a row goes
+on on the next marked row.
+
+Code builds text with `out.Sayf`, `out.Errorf`, `out.Errf` and
+`out.Lines`. They show every argument that is not a number or a bool,
+whatever its type, and take only a constant as the format. An error that
+is kept to be shown later (a job's result, an audit entry, a failed
+destination in `post publish`) is saved as `out.Plain` writes it: the
+service's or the system's own text with the secret taken out, no value
+quoted, so it is quoted once when shown.
+
+`TestOutsideTextGoesThroughOut` in `internal/out` reads the code outside
+that package with its types, so another name for an import, a type alias
+or a local variable hides nothing. It fails on:
+
+- a call into `fmt`, `log`, `log/slog`, `text/template`, `html/template`
+  or `reflect`; any `Print` method but the printer's; `cobra.CheckErr`
+  and the writers cobra hands out;
+- `os.Stdout` or `os.Stderr` used for anything but its `Fd` or as an
+  argument of a function of `out`; `os.OpenFile`, `os.Create` or
+  `os.WriteFile` of a constant name under `/dev/` or `CON`, `CONOUT$`,
+  `CONERR$`;
+- a raw system call or a write of `syscall`, `golang.org/x/sys/unix` or
+  `golang.org/x/sys/windows` (`Syscall*`, `RawSyscall*`, `Write*`,
+  `Pwrite*`, `Sendfile`, `Splice`, `Tee`, `Vmsplice`), `os.NewFile`,
+  `Printer.W`, and anything of `unsafe`;
+- the builtin `print` and `println`, and `panic` with text that is not a
+  constant;
+- an `out.Error` made or changed by hand, or `Error.Map` with a function
+  kongkow does not declare (a function literal or a variable);
+- `out.Said`, `errors.New` or a format made from text that is not a
+  constant; a conversion to a type that holds `out.Said`; a generic
+  function made for such a type; a text function taken as a value;
+- a pointer to a value that holds `out.Said` handed to a function of
+  another module, such as `json.Unmarshal`, which could write into it.
+
+`TestTheRuleCatchesEveryBypass` plants each of these in
+`internal/out/testdata/bypass` and fails when one is not caught.
+
+What the test does not see: a terminal opened by a name built at run
+time; the body of a declared function passed to `Error.Map`; a method of
+a generic type made for `out.Said`; cgo, assembly and `go:linkname`; a
+child process that inherits the terminal; and code in another module.
+No code in kongkow does any of these today. The test reads the files
+that build on the system it runs on. CI runs it on Linux and Windows, so
+`internal/sealdb/sync_darwin.go` is read only when the tests run on a
+Mac.
+
+A new target, title, path, tag, URL or note that holds a control
+character is refused with `USAGE`; a post's body is text and keeps line
+breaks and tabs, and `post show` marks each of its lines with `  | `. JSON keeps the exact value and writes invisible and
+control characters as `\u` escapes.
+
+A hint never copies a name, a host or another stored field into a
+command: it writes `NAME` or `https://YOUR-INSTANCE`, and the prose names
+the thing.
 
 ## Verbs
 
@@ -37,7 +128,6 @@ Top-level commands include: `version`, `doctor`, `list`, `guide`, `secret`,
 - `-o json|text`: output format (default: text at a terminal, json when piped)
 - `--dry-run`: show what would change / publish without doing it
 - `--yes`: person confirmed a protected action
-- `--reveal`: person at a terminal asked to see a secret
 
 No `--json`, `--quiet` or TUI.
 

@@ -17,8 +17,7 @@ Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 - **Your own schedule.** Daily post times per destination, and a
   scheduler that runs on your machine.
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
-  key on this computer. A destination refers to its token by name, so an
-  AI agent can publish without reading it.
+  key on this computer. No kongkow command prints a stored token.
 - **Readable text for you, JSON for an agent.**
 - **A record of everything** that was published or changed, and by whom.
 - **One file to install**, no account, no telemetry.
@@ -60,7 +59,7 @@ kongkow audit --limit 10
 Telegram (token in the vault, never on the command line):
 
 ```bash
-kongkow secret set tg_bot          # paste the bot token at the prompt
+kongkow secret set tg_bot --kind telegram   # paste the bot token at the prompt
 kongkow dest add tg --kind telegram --target CHAT_ID --secret-ref secret:tg_bot
 kongkow dest test tg
 kongkow post publish hello --to tg
@@ -69,12 +68,17 @@ kongkow post publish hello --to tg
 Mastodon (an access token with `write:statuses`) and Bluesky (an app password):
 
 ```bash
-kongkow secret set masto
+kongkow secret set masto --kind mastodon --target https://mastodon.social
 kongkow dest add masto --kind mastodon --target https://mastodon.social --secret-ref secret:masto
-kongkow secret set bsky
+kongkow secret set bsky --kind bluesky
 kongkow dest add bsky --kind bluesky --target you.bsky.social --secret-ref secret:bsky
 kongkow post publish hello --to masto,bsky --dry-run
 ```
+
+A secret is set for one kind of destination and its host: Telegram's and
+Bluesky's own service, or your Mastodon instance (https only). kongkow
+sends it to that host and nowhere else. To use a value with another host,
+set it again.
 
 ## Commands
 
@@ -84,11 +88,11 @@ kongkow post publish hello --to masto,bsky --dry-run
 | `post publish` | Send a post to one or more destinations; prints the live link of each |
 | `post schedule / queue / cancel / status` | Schedule a post, take the next daily slot, cancel, and list jobs (`status --run` sends the due ones and shows each live link) |
 | `dest add / edit / list / show / rm / test` | Telegram, Mastodon, Bluesky and file destinations |
-| `secret set / list / show / rm` | The encrypted vault for tokens |
+| `secret set / list / show / rm` | The encrypted vault for tokens, each set for one destination kind and host; `show` says whether a secret is there, its host and when it was set, never its value |
 | `collection add / list / show / rm` | Group posts |
 | `bookmark add / list / show / rm` | Keep links |
 | `audit` | The local record of what was published or changed |
-| `doctor` | Check the store, the vault and the token of every destination with a scheduled post (`--offline` skips the token test) |
+| `doctor` | Check the store, the vault (and name each secret tied to no host) and the token of every destination with a scheduled post (`--offline` skips the token test) |
 | `guide install` | Teach Claude Code, Codex, Cursor and Gemini CLI to use kongkow |
 | `version` / `list` / `guide` / `completion` | About kongkow, the playbook, shell completion |
 
@@ -100,9 +104,8 @@ Run it under launchd or systemd on your own machine:
 
 `post publish` prints the proof of each post: the live link (Mastodon,
 Bluesky, a public Telegram channel), the file path, or the message number
-for a private Telegram chat. A scheduled post
-keeps its proof, and `post status` shows it. A job
-that fails writes a `NOTICE` line to stderr, and `kongkow doctor` lists
+for a private Telegram chat. A scheduled post keeps its proof, and
+`post status` shows it. A job that fails writes a `NOTICE` line to stderr, and `kongkow doctor` lists
 failures of the last 7 days and tests the token of every destination that
 has a scheduled post, so a dead token shows up before the post is due.
 
@@ -121,11 +124,18 @@ kongkow guide install --dry-run  # show where it would write
 It writes the kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else. It sends nothing anywhere. Unlike komando's
-installer it adds no guard hook: kongkow protects `~/.kongkow` itself. Run it
-again after an update: a changed file is kept as `.bak`.
+installer it adds no guard hook. kongkow stops an AI agent's command when its
+data folder is not your usual `~/.kongkow` (exit 6, and no flag lets it
+through). Run it again after an update: a changed file is kept as `.bak`.
+
+What kongkow does not stop: an AI agent runs as your user, so it can read
+your files, `~/.kongkow` and its `store.key` included. kongkow has no command
+that shows a stored secret, and it sends a secret only to the host it was
+set for (exit 6, and no flag lets it through); a person who needs a value,
+or wants it for another host, sets it again with `secret set`.
 
 See [AGENTS.md](AGENTS.md) and `skills/kongkow/SKILL.md`. Prefer `-o json`,
-never add `--yes` or `--reveal` on your own, and do not read `~/.kongkow`.
+never add `--yes` on your own, and do not read `~/.kongkow`.
 
 ## License
 

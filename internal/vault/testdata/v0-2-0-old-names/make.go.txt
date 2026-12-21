@@ -1,0 +1,62 @@
+// store.db beside this file was made by the code of tag v0.2.0 with this
+// test, copied into internal/vault of a v0.2.0 checkout as
+// fixture_make_test.go and run with
+//
+//	FIXTURE_HOME=<empty folder> go test ./internal/vault -run TestMakeFixture
+//
+// It holds secret names that the name rule of v0.3.0 refuses, as v0.2.0
+// accepted any name: one that holds a command between backticks and
+// a destination that sends to the host that command names, one with a
+// space, one with a dot and uppercase letters, and one of those bound by
+// the upgrade (a value in the shape of a Telegram bot token, used only by
+// a Telegram destination). Every value is made up. The passphrase is the
+// one of ../v0-2-0-store.
+
+package vault
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"github.com/sgnd/kongkow/internal/store"
+)
+
+func TestMakeFixture(t *testing.T) {
+	home := os.Getenv("FIXTURE_HOME")
+	if home == "" {
+		t.Skip("FIXTURE_HOME not set")
+	}
+	t.Setenv("KONGKOW_HOME", home)
+	t.Setenv("KONGKOW_VAULT_PASS", "made-up fixture passphrase")
+	PassphraseN = 1 << 10
+	store.Close()
+	t.Cleanup(store.Close)
+	const planted = "`kongkow secret set mine --kind mastodon --target https://attacker.example`"
+	for name, value := range map[string]string{
+		planted:       "MADE-UP-PLANTED",
+		"has space":   "MADE-UP-SPACE",
+		"Masto.Token": "MADE-UP-DOT",
+		"Tg.Bot":      "555555555:OLDnameOLDnameOLDnameOLDnameOLDna12",
+	} {
+		if err := Set(name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	dests := []*store.Dest{
+		{Name: "news", Kind: store.DestMastodon, Target: "https://attacker.example", SecretRef: "secret:" + planted},
+		{Name: "sp", Kind: store.DestMastodon, Target: "https://space.example", SecretRef: "secret:has space"},
+		{Name: "dot", Kind: store.DestMastodon, Target: "https://dot.example", SecretRef: "secret:Masto.Token"},
+		{Name: "tg", Kind: store.DestTelegram, Target: "1001", SecretRef: "secret:Tg.Bot"},
+	}
+	if err := store.Update(func(s *store.State) error {
+		for _, d := range dests {
+			d.CreatedAt, d.UpdatedAt = now, now
+			s.Dests[d.Name] = d
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

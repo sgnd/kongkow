@@ -1,8 +1,7 @@
 package cli
 
 import (
-	"fmt"
-	"strings"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -14,25 +13,30 @@ type listItem struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 	Info string `json:"info,omitempty"`
+
+	say out.Said // Info as text shows it, when kongkow wrote part of it
 }
 
 type listResult struct {
 	Items []listItem `json:"items"`
 }
 
-func (r listResult) Text() string {
+func (r listResult) Text(w *out.Lines) {
 	if len(r.Items) == 0 {
-		return "Nothing added yet: kongkow post draft NAME  or  kongkow dest add NAME\n"
+		w.Fixed("Nothing added yet: kongkow post draft NAME  or  kongkow dest add NAME\n")
+		return
 	}
-	var b strings.Builder
 	for _, it := range r.Items {
-		line := it.Kind + "  " + it.Name
-		if it.Info != "" {
-			line += "  " + it.Info
+		if it.Info == "" {
+			w.Linef("%s  %s", it.Kind, store.ShowName(it.Name))
+			continue
 		}
-		b.WriteString(line + "\n")
+		info := out.Sayf("%s", it.Info)
+		if it.say != "" {
+			info = it.say
+		}
+		w.Linef("%s  %s  %s", it.Kind, store.ShowName(it.Name), info)
 	}
-	return b.String()
 }
 
 func listCmd() *cobra.Command {
@@ -47,18 +51,20 @@ func listCmd() *cobra.Command {
 			}
 			r := listResult{Items: []listItem{}}
 			for _, p := range st.SortedPosts() {
-				info := p.Title
-				if info == "" {
-					info = fmt.Sprintf("%d bytes", len(p.Body))
+				it := listItem{Kind: "post", Name: p.Name, Info: p.Title}
+				if p.Title == "" {
+					it.Info = strconv.Itoa(len(p.Body)) + " bytes"
+					it.say = out.Sayf("%d bytes", len(p.Body))
 				}
-				r.Items = append(r.Items, listItem{Kind: "post", Name: p.Name, Info: info})
+				r.Items = append(r.Items, it)
 			}
 			for _, d := range st.SortedDests() {
-				info := d.Kind
+				it := listItem{Kind: "dest", Name: d.Name, Info: d.Kind}
 				if d.Protected {
-					info += " protected"
+					it.Info += " protected"
+					it.say = out.Sayf("%s protected", d.Kind)
 				}
-				r.Items = append(r.Items, listItem{Kind: "dest", Name: d.Name, Info: info})
+				r.Items = append(r.Items, it)
 			}
 			for _, c := range st.SortedCollections() {
 				r.Items = append(r.Items, listItem{Kind: "collection", Name: c.Name, Info: c.Title})

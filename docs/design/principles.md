@@ -5,7 +5,7 @@ safe when in doubt, and every error says what to do next.**
 
 Related: [command-standard.md](command-standard.md), [message-style.md](message-style.md),
 [code-layout.md](code-layout.md), [extensions.md](extensions.md).
-Planned: [command-structure-v1.md](command-structure-v1.md), the tree of v0.3.0.
+Planned: [command-structure-v1.md](command-structure-v1.md), the tree of v0.4.0.
 
 ## 1. What kongkow is
 
@@ -28,14 +28,17 @@ kongkow is **not**:
 ```
 post         = local content (title, body, media paths, collection)
 destination  = where to publish (kind: telegram | mastodon | bluesky | file)
-secret       = vault value, referenced as secret:NAME
+secret       = vault value for one destination kind and host, referenced as secret:NAME
 job          = local scheduled publish
 ```
 
 ## 2. Safety
 
 - Secrets never appear in argv; use `secret:NAME`.
-- `--reveal` and `--yes` mean a person said yes.
+- `--yes` means a person said yes.
+- No command prints a stored secret value.
+- A secret goes only to the destination kind and host it was set for; no
+  flag changes that. Setting it again is the only way to move it.
 - Protected destinations need `--yes` to edit, remove or publish.
 - Agents prefer JSON envelopes; people can use `-o text`.
 

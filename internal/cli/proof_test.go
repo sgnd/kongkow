@@ -36,7 +36,7 @@ func TestStatusTextShowsURLAndFailure(t *testing.T) {
 		{ID: "b", Post: "p", Dest: "m", At: time.Now(), Status: store.JobFailed, Result: "mastodon: 401"},
 		{ID: "c", Post: "p", Dest: "f", At: time.Now(), Status: store.JobDone, Result: "/out/a.md"},
 	}}
-	got := r.Text()
+	got := textOf(r)
 	for _, want := range []string{"https://m.example/@me/1", "mastodon: 401", "/out/a.md"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("status text lacks %q:\n%s", want, got)
@@ -46,7 +46,7 @@ func TestStatusTextShowsURLAndFailure(t *testing.T) {
 
 func TestStatusTextDropsControlCharactersFromRemoteText(t *testing.T) {
 	r := statusResult{Jobs: []jobRow{{ID: "a", Post: "p", Dest: "m", At: time.Now(), Status: store.JobDone, URL: "https://x.example/\x1b[2Jhi"}}}
-	if strings.Contains(r.Text(), "\x1b") {
+	if strings.Contains(textOf(r), "\x1b") {
 		t.Error("a control character from a server reached the terminal")
 	}
 }

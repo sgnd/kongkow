@@ -1,6 +1,7 @@
 package sealdb
 
 import (
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/redact"
 
 	"bytes"
@@ -8,7 +9,6 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/sgnd/kongkow/internal/sealrow"
@@ -42,11 +42,11 @@ func auditSum(seq int64, plain []byte) [sumLen]byte {
 func (t *Tx) openAudit(seq, tm int64, id string, sealed []byte) ([]byte, error) {
 	plain, err := t.key.Open(sealrow.Row{ID: id, Type: auditType, Version: uint64(seq)}, sealed)
 	if err != nil {
-		return nil, fmt.Errorf("audit %d: %w: %w", seq, ErrTampered, err)
+		return nil, out.Errorf("audit %d: %w: %w", seq, ErrTampered, err)
 	}
 	if len(plain) < headLen || int64(binary.BigEndian.Uint64(plain[1:])) != tm ||
 		(plain[0] == chained && len(plain) < headLen+sumLen) {
-		return nil, fmt.Errorf("audit %d: %w", seq, ErrTampered)
+		return nil, out.Errorf("audit %d: %w", seq, ErrTampered)
 	}
 	return plain, nil
 }
@@ -117,7 +117,7 @@ func (t *Tx) Audit(after int64, limit int) ([]AuditRow, error) {
 	}
 	defer rows.Close()
 	var (
-		out  []AuditRow
+		got  []AuditRow
 		prev *[sumLen]byte
 		last auditHead
 	)
@@ -132,37 +132,37 @@ func (t *Tx) Audit(after int64, limit int) ([]AuditRow, error) {
 			return nil, err
 		}
 		if seq != want {
-			return out, fmt.Errorf("audit %d (want %d): %w", seq, want, ErrTampered)
+			return got, out.Errorf("audit %d (want %d): %w", seq, want, ErrTampered)
 		}
 		want = seq + 1
 		plain, err := t.openAudit(seq, tm, id, sealed)
 		if err != nil {
-			return out, err
+			return got, err
 		}
 		data := plain[headLen:]
 		if plain[0] == chained {
 			if prev != nil && [sumLen]byte(data[:sumLen]) != *prev {
-				return out, fmt.Errorf("audit %d: %w", seq, ErrTampered)
+				return got, out.Errorf("audit %d: %w", seq, ErrTampered)
 			}
 			data = data[sumLen:]
 		}
 		last = auditHead{seq: seq, sum: auditSum(seq, plain)}
 		prev = &last.sum
-		out = append(out, AuditRow{Seq: seq, Time: time.Unix(0, tm), Data: data})
+		got = append(got, AuditRow{Seq: seq, Time: time.Unix(0, tm), Data: data})
 	}
 	if err := rows.Err(); err != nil {
-		return out, err
+		return got, err
 	}
 	// the end of the log must be the head the index keeps
-	if len(out) < limit {
-		if len(out) == 0 && after >= s.head.seq {
-			return out, nil
+	if len(got) < limit {
+		if len(got) == 0 && after >= s.head.seq {
+			return got, nil
 		}
 		if last != s.head {
-			return out, fmt.Errorf("audit after %d: %w", last.seq, ErrTampered)
+			return got, out.Errorf("audit after %d: %w", last.seq, ErrTampered)
 		}
 	}
-	return out, nil
+	return got, nil
 }
 
 // RedactAudit hides Telegram bot tokens (redact.Token) in every audit entry
@@ -211,7 +211,7 @@ func (t *Tx) rewriteAudit(fn func(data []byte) []byte) (int, int64, error) {
 		}
 		if e.seq != want {
 			rows.Close()
-			return 0, 0, fmt.Errorf("audit %d (want %d): %w", e.seq, want, ErrTampered)
+			return 0, 0, out.Errorf("audit %d (want %d): %w", e.seq, want, ErrTampered)
 		}
 		want++
 		if e.plain, err = t.openAudit(e.seq, e.tm, e.id, sealed); err != nil {
@@ -220,7 +220,7 @@ func (t *Tx) rewriteAudit(fn func(data []byte) []byte) (int, int64, error) {
 		}
 		if e.plain[0] == chained && prev != nil && [sumLen]byte(e.plain[headLen:headLen+sumLen]) != *prev {
 			rows.Close()
-			return 0, 0, fmt.Errorf("audit %d: %w", e.seq, ErrTampered)
+			return 0, 0, out.Errorf("audit %d: %w", e.seq, ErrTampered)
 		}
 		sum := auditSum(e.seq, e.plain)
 		prev = &sum
@@ -232,7 +232,7 @@ func (t *Tx) rewriteAudit(fn func(data []byte) []byte) (int, int64, error) {
 	}
 	rows.Close()
 	if len(all) > 0 && (auditHead{seq: all[len(all)-1].seq, sum: *prev}) != s.head {
-		return 0, 0, fmt.Errorf("audit head: %w", ErrTampered)
+		return 0, 0, out.Errorf("audit head: %w", ErrTampered)
 	}
 
 	changed := 0

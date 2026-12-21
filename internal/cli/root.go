@@ -3,7 +3,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"runtime/debug"
 	"strconv"
@@ -26,7 +25,6 @@ type globalFlags struct {
 	pretty bool
 	dryRun bool
 	yes    bool
-	reveal bool
 }
 
 var g globalFlags
@@ -121,11 +119,13 @@ func newRoot() *cobra.Command {
 			return cmd.Help()
 		},
 	}
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return out.Usage("%v", err)
+	})
 	root.PersistentFlags().StringVarP(&g.output, "output", "o", "", "json|text (default: text at a terminal, json when piped)")
 	root.PersistentFlags().BoolVar(&g.pretty, "pretty", false, "indent JSON")
 	root.PersistentFlags().BoolVar(&g.dryRun, "dry-run", false, "show what would change without writing")
 	root.PersistentFlags().BoolVar(&g.yes, "yes", false, "confirm a change that needs a person's yes")
-	root.PersistentFlags().BoolVar(&g.reveal, "reveal", false, "show a secret value (person at a terminal only)")
 
 	root.AddCommand(
 		versionCmd(),
@@ -153,9 +153,9 @@ func toErr(err error) *out.Error {
 	return e.Map(dest.Redact)
 }
 
-func countOf(n int, singular string) string {
+func countOf(n int, singular string) out.Said {
 	if n == 1 {
-		return "1 " + singular
+		return out.Sayf("1 %s", singular)
 	}
-	return fmt.Sprintf("%d %ss", n, singular)
+	return out.Sayf("%d %ss", n, singular)
 }

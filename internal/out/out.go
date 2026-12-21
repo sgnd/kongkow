@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
@@ -39,19 +41,23 @@ type Error struct {
 	Final      bool   `json:"-"`
 
 	say, sayHint string
+	plain        string // the message as Plain writes it
 	cancelled    bool
 	need         []string
 }
 
-func (e *Error) Say(msg, hint string) *Error { e.say, e.sayHint = msg, hint; return e }
-func (e *Error) PlainHint() *Error           { e.sayHint = ""; return e }
-func (e *Error) Cancel(msg string) *Error    { e.say, e.cancelled = msg, true; return e }
+func (e *Error) Say(msg, hint Said) *Error {
+	e.say, e.sayHint = string(msg), string(hint)
+	return e
+}
+func (e *Error) PlainHint() *Error      { e.sayHint = ""; return e }
+func (e *Error) Cancel(msg Said) *Error { e.say, e.cancelled = string(msg), true; return e }
 
 // Map returns a copy of e with every text a person or agent sees passed
 // through fn. The code and exit code stay.
 func (e *Error) Map(fn func(string) string) *Error {
 	c := *e
-	for _, s := range []*string{&c.Message, &c.Hint, &c.Thing, &c.Suggestion, &c.say, &c.sayHint} {
+	for _, s := range []*string{&c.Message, &c.Hint, &c.Thing, &c.Suggestion, &c.say, &c.sayHint, &c.plain} {
 		*s = fn(*s)
 	}
 	return &c
@@ -71,7 +77,7 @@ func (e *Error) TextHint() string {
 }
 func (e *Error) Error() string               { return e.Code + ": " + e.Message }
 func (e *Error) NoFlag() *Error              { e.Final = true; return e }
-func (e *Error) WithHint(h string) *Error    { e.Hint = h; return e }
+func (e *Error) WithHint(h Said) *Error      { e.Hint = string(h); return e }
 func (e *Error) About(thing string) *Error   { e.Thing = thing; return e }
 func (e *Error) Need(flags ...string) *Error { e.need = append(e.need, flags...); return e }
 
@@ -113,8 +119,10 @@ func DefaultHint(exit int) string {
 
 const UsageHint = "run with --help for the command reference"
 
-func Errf(exit int, code, hint, format string, a ...any) *Error {
-	return &Error{Code: code, Message: fmt.Sprintf(format, a...), Hint: hint, Exit: exit}
+// Errf is a typed error. Its message is Sayf's text, so every value in it
+// is shown by Show; its hint is kongkow's own text.
+func Errf(exit int, code string, hint Said, format string, a ...any) *Error {
+	return &Error{Code: code, Message: string(Sayf(format, a...)), Hint: string(hint), Exit: exit, plain: fmt.Sprintf(format, plainArgs(a)...)}
 }
 
 func Usage(format string, a ...any) *Error {
@@ -157,12 +165,11 @@ type Printer struct {
 	cutAt   int
 	cutNote bool
 
-	Secrets  func() map[string]string
-	NoRedact bool
-	Mask     bool
-	once     sync.Once
-	hmu      sync.RWMutex
-	hide     []hidden
+	Secrets func() map[string]string
+	Mask    bool
+	once    sync.Once
+	hmu     sync.RWMutex
+	hide    []hidden
 }
 
 type hidden struct {
@@ -217,9 +224,6 @@ func (p *Printer) forgetAdded() {
 }
 
 func (p *Printer) Redact(s string) string {
-	if p.NoRedact {
-		return s
-	}
 	for _, h := range p.hideList() {
 		s = strings.ReplaceAll(s, h.raw, h.label)
 	}
@@ -227,9 +231,6 @@ func (p *Printer) Redact(s string) string {
 }
 
 func (p *Printer) redactJSON(b []byte) []byte {
-	if p.NoRedact {
-		return b
-	}
 	for _, h := range p.hideList() {
 		b = bytes.ReplaceAll(b, []byte(h.json), []byte(h.label))
 	}
@@ -237,8 +238,6 @@ func (p *Printer) redactJSON(b []byte) []byte {
 }
 
 var P = &Printer{Format: "json", W: os.Stdout, Start: time.Now()}
-
-type Texter interface{ Text() string }
 
 func (p *Printer) meta() Meta {
 	p.mu.Lock()
@@ -272,8 +271,6 @@ func ApprovalFlag(e *Error) string {
 		return "--allow-dangerous"
 	case "PROTECTED_TARGET", "SAFETY_SETTING", "SECRET_DESTINATION", "CONFIRM_REQUIRED":
 		return "--yes"
-	case "REVEAL_NEEDS_PERSON":
-		return "--reveal"
 	}
 	return ""
 }
@@ -301,11 +298,13 @@ func (p *Printer) Reset() {
 	p.forgetAdded()
 }
 
-func (p *Printer) Warn(msg string) {
+// Warnf adds a warning to the envelope and prints it on stderr as one line.
+func (p *Printer) Warnf(format string, a ...any) {
+	msg := string(Sayf(format, a...))
 	p.mu.Lock()
 	p.warns = append(p.warns, msg)
 	p.mu.Unlock()
-	fmt.Fprintln(os.Stderr, Marks("Warning: "+Wrap(noteText(p.Redact(msg)), len("Warning: "), StderrWidth())))
+	fmt.Fprintln(os.Stderr, labelled("Warning: ", p.line(msg), StderrWidth()))
 }
 
 func (p *Printer) Cut(n int) {
@@ -332,22 +331,23 @@ func (p *Printer) Print(command string, data any, softErr *Error) {
 		if p.DryRun {
 			fmt.Fprintln(os.Stderr, "Dry run: nothing was changed")
 			if p.blocked != nil {
-				fmt.Fprintf(os.Stderr, "Without --dry-run this stops here: [%s] %s\n", p.blocked.Code, Marks(noteText(p.Redact(p.blocked.Message))))
+				fmt.Fprintln(os.Stderr, labelled("Without --dry-run this stops here: ["+p.blocked.Code+"] ", p.line(p.blocked.Message), StderrWidth()))
 				p.hint(p.blocked.hintOrDefault())
 			}
 		}
+		var w Lines
 		if t, ok := data.(Texter); ok {
-			s := SafeText(p.Redact(t.Text()))
-			fmt.Fprint(p.W, s)
-			if s != "" && !strings.HasSuffix(s, "\n") {
-				fmt.Fprintln(p.W)
-			}
+			t.Text(&w)
 		} else if data != nil {
-			s := renderText(data)
-			fmt.Fprint(p.W, SafeText(p.Redact(s)))
-			if s == "" {
+			w.Fields(data)
+			if w.String() == "" {
 				fmt.Fprintln(os.Stderr, "Nothing to show")
 			}
+		}
+		s := w.render(p.Redact, StdoutWidth())
+		fmt.Fprint(p.W, s)
+		if s != "" && !strings.HasSuffix(s, "\n") {
+			fmt.Fprintln(p.W)
 		}
 		p.printCut()
 		if softErr != nil {
@@ -361,7 +361,7 @@ func (p *Printer) Print(command string, data any, softErr *Error) {
 func (p *Printer) Fail(command string, err error) int {
 	var e *Error
 	if !errors.As(err, &e) {
-		e = &Error{Code: "ERROR", Message: err.Error(), Exit: ExitError}
+		e = Errf(ExitError, "ERROR", "", "%v", err)
 	}
 	if p.Format == "text" {
 		p.printErr(e, true)
@@ -372,7 +372,7 @@ func (p *Printer) Fail(command string, err error) int {
 }
 
 func (p *Printer) printErr(e *Error, stopped bool) {
-	msg := Marks(noteText(p.Redact(e.TextMessage())))
+	msg := p.line(e.TextMessage())
 	if e.cancelled {
 		fmt.Fprintln(os.Stderr, msg)
 		return
@@ -387,15 +387,23 @@ func (p *Printer) printErr(e *Error, stopped bool) {
 			msg += "; nothing was changed"
 		}
 	}
-	fmt.Fprintln(os.Stderr, label+Wrap(msg, len(label), StderrWidth()))
+	fmt.Fprintln(os.Stderr, labelled(label, msg, StderrWidth()))
 	p.hint(e.TextHint())
 	fmt.Fprintf(os.Stderr, "(code %s, exit %d)\n", e.Code, e.Exit)
 }
 
 func (p *Printer) hint(h string) {
 	if h != "" {
-		fmt.Fprintf(os.Stderr, "Hint: %s\n", Marks(Wrap(noteText(p.Redact(h)), len("Hint: "), StderrWidth())))
+		fmt.Fprintln(os.Stderr, labelled("Hint: ", p.line(h), StderrWidth()))
 	}
+}
+
+// line is text for one line of stderr: secrets hidden, every character
+// that is not printable escaped, kongkow's marks written as the terminal
+// can show them, and then a long value cut (see fit), so the cut counts
+// the columns the terminal shows.
+func (p *Printer) line(text string) string {
+	return fit(Marks(oneLine(p.Redact(text))))
 }
 
 func (p *Printer) writeJSON(v any) {
@@ -406,53 +414,42 @@ func (p *Printer) writeJSON(v any) {
 		enc.SetIndent("", "  ")
 	}
 	_ = enc.Encode(v)
-	_, _ = p.W.Write(p.redactJSON(b.Bytes()))
+	_, _ = p.W.Write(jsonInert(p.redactJSON(b.Bytes())))
 }
 
-func renderText(data any) string {
-	b, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Sprint(data)
+// jsonInert writes, as \u escapes, the characters that encoding/json leaves
+// raw and a terminal acts on or that reorder or hide text: DEL, the C1
+// controls, and every other character that is not printable. A JSON parser
+// reads them back to the same value. Outside strings JSON holds only ASCII,
+// so every such character is inside a string.
+func jsonInert(b []byte) []byte {
+	var out []byte
+	for i := 0; i < len(b); {
+		r, n := utf8.DecodeRune(b[i:])
+		if r < 0x7f || strconv.IsPrint(r) || r == utf8.RuneError && n == 1 {
+			out = append(out, b[i:i+n]...)
+			i += n
+			continue
+		}
+		if r > 0xffff {
+			r1, r2 := utf16.EncodeRune(r)
+			out = fmt.Appendf(out, `\u%04x\u%04x`, r1, r2)
+		} else {
+			out = fmt.Appendf(out, `\u%04x`, r)
+		}
+		i += n
 	}
-	var v any
-	_ = json.Unmarshal(b, &v)
-	var sb strings.Builder
-	writeAny(&sb, v, "")
-	return sb.String()
+	return out
 }
 
-func writeAny(sb *strings.Builder, v any, indent string) {
-	switch t := v.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			if t[k] == nil {
-				continue
-			}
-			switch c := t[k].(type) {
-			case map[string]any, []any:
-				fmt.Fprintf(sb, "%s%s:\n", indent, k)
-				writeAny(sb, c, indent+"  ")
-			default:
-				fmt.Fprintf(sb, "%s%s: %v\n", indent, k, c)
-			}
-		}
-	case []any:
-		for _, item := range t {
-			switch item.(type) {
-			case map[string]any:
-				var sub strings.Builder
-				writeAny(&sub, item, indent+"  ")
-				sb.WriteString(strings.Replace(sub.String(), indent+"  ", indent+"- ", 1))
-			default:
-				fmt.Fprintf(sb, "%s- %v\n", indent, item)
-			}
-		}
-	default:
-		fmt.Fprintf(sb, "%s%v\n", indent, t)
+// safeLines is the last step of kongkow's own text in a result: a
+// character that is not printable, other than a line break or a tab, is
+// written as an escape. Such text is a constant, so nothing is left for it
+// to do unless one holds such a character by mistake.
+func safeLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = escape(l, true)
 	}
+	return strings.Join(lines, "\n")
 }
