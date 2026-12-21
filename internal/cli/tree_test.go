@@ -158,6 +158,9 @@ func TestNoOldNames(t *testing.T) {
 			if slices.Contains(oldNames, f.Name) || f.Name == "kind" {
 				t.Errorf("%s has the old flag --%s", c.Path, f.Name)
 			}
+			if f.Name == "value" || f.Name == "token" || f.Name == "password" {
+				t.Errorf("%s --%s would put a credential in a process argument", c.Path, f.Name)
+			}
 			if strings.Contains(f.Usage, "secret:") || strings.Contains(f.Usage, "destination") {
 				t.Errorf("%s --%s help says %q", c.Path, f.Name, f.Usage)
 			}
