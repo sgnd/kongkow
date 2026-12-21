@@ -113,11 +113,11 @@ sha256_of() {
 # release workflow signs nothing until every line holds its sha256
 # (CONTRIBUTING.md, "The release signing key").
 UNSIGNED="
-v0.0.1 PIN-GOES-HERE
-v0.1.0 PIN-GOES-HERE
-v0.1.1 PIN-GOES-HERE
-v0.2.0 PIN-GOES-HERE
-v0.3.0 PIN-GOES-HERE
+v0.0.1 ff1336bda4d535e8099a3f8cba9279b8898bfee10e7d9f82dca2cfc299f656fa
+v0.1.0 751fa42d60cc96bb3ff0428823708e9c2f4c438d13486d9501880382889312b2
+v0.1.1 33c9b5e9e2267238df1b97a11482f8caa831d1f3e451d4a02f86a040997ba219
+v0.2.0 1a4f71f2da5742e7dfd376379ed6a59d728def85cf6369af576f7a4752b99832
+v0.3.0 dfff13c86a0e28dd1b11c0e3e85ea5bed44e9bbf096b7417dad97c8a11a9bd11
 "
 
 # old_release VERSION: the sha256 of the checksums.txt that VERSION was
