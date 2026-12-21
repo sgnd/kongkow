@@ -3,7 +3,7 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
-## v0.4.0 - 2026-12-21
+## v0.4.0 - 2026-12-22
 
 Changed, breaking: kongkow has a new command structure, the same grammar as komando. `kongkow channel PROVIDER VERB NAME` for the networks and folders you connect, `kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the rest. Every renamed command is gone, with no alias: its old name is a usage error (exit 2). A command whose name did not change (`post edit`, `post show`, `bookmark add`) runs as before, and `ls`, `rm` and `mv` are synonyms of `list`, `remove` and `rename`, so `post rm` still runs. Scripts, launchd and systemd files, and your AI agent's skill need the new commands (table below). `kongkow schema` lists every command, flag, error code and exit code.
 
