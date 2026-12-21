@@ -5,28 +5,26 @@ Words: [message-style.md](message-style.md).
 
 ## Grammar
 
-`kongkow <noun> <verb> [ITEM] [args] [flags]`
+The tree and every verb are in [command-structure-v1.md](command-structure-v1.md);
+`kongkow schema` lists the tree as built.
 
-Examples:
+| Kind of thing | Form | Example |
+|---|---|---|
+| What you connect | `kongkow channel PROVIDER VERB NAME` | `kongkow channel telegram add tg --chat 123 --credential tg-bot` |
+| kongkow's own | `kongkow NOUN VERB [NAME]` | `kongkow post publish hello --to tg` |
+| Built-in and cross-type | `kongkow VERB` | `kongkow list`, `kongkow test tg`, `kongkow status` |
 
-```
-kongkow post draft hello --body 'Hi'
-kongkow post publish hello --to local
-kongkow dest add tg --kind telegram --target 123 --secret-ref secret:tg
-kongkow secret set tg --kind telegram
-```
-
-Top-level commands include: `version`, `doctor`, `list`, `guide`, `secret`,
-`dest`, `post`, `collection`, `bookmark`, `audit`.
+A word that is no command, a removed one included, is a usage error at
+every level.
 
 ## Names
 
-As of v0.3.0, a name a person chooses (a secret, a destination, a post, a
-collection, a bookmark, and the name in `secret:NAME`) is 1 to 64
-characters of `a-z`, `0-9`, `-` and `_`, starting with a letter or digit.
-`set`, `add` and `draft` refuse any other new name with `USAGE`. A name
-stored by an earlier version keeps working wherever a person names
-something that exists, `secret set` and `secret:NAME` included.
+A name a person chooses (a credential, a channel, a post, a group, a
+bookmark, and the name `--credential` takes) is 1 to 64 characters of
+`a-z`, `0-9`, `-` and `_`, starting with a letter or digit. `add`,
+`create` and `rename` refuse any other new name with `USAGE`. A name stored
+by an earlier version keeps working wherever a person names something that
+exists, `credential KIND edit` and `--credential` included.
 
 Every value from outside kongkow (a stored field, a flag, a service's
 answer, an error from the system) reaches text output through `out.Show`:
@@ -38,7 +36,7 @@ own, as kongkow's own words or as a command. A value with a space is
 always quoted.
 
 In text output (errors, hints, warnings, notices, the `NOTICE` line,
-lists, `post status`, `doctor`, `audit`) a quoted value wider than 38
+lists, `schedule list`, `status`, `doctor`, `audit list`) a quoted value wider than 38
 columns is cut: its start and its end stay inside the quotes, `…` marks
 the cut, and the number of characters of the whole value follows the
 quotes, as in `"mkdir /home/me/pos…: not a directory" (120 characters)`.
@@ -50,8 +48,8 @@ text from inside one. 38 is that narrowest width less the indent. A value
 of plain characters has no space and is shown whole, so a link or a path
 stays usable. JSON keeps every value whole.
 
-The show commands (`dest show`, `post show`, `collection show`,
-`bookmark show`) write a field too wide for a line whole, on rows of its
+The show commands (`channel PROVIDER show`, `post show`, `group show`,
+`bookmark show`, `schedule show`) write a field too wide for a line whole, on rows of its
 own after its key, each starting with `  | ` and escaped as above, the
 way `post show` writes a post's body. A body line wider than a row goes
 on on the next marked row.
@@ -59,8 +57,8 @@ on on the next marked row.
 Code builds text with `out.Sayf`, `out.Errorf`, `out.Errf` and
 `out.Lines`. They show every argument that is not a number or a bool,
 whatever its type, and take only a constant as the format. An error that
-is kept to be shown later (a job's result, an audit entry, a failed
-destination in `post publish`) is saved as `out.Plain` writes it: the
+is kept to be shown later (a scheduled item's result, an audit entry, a
+failed channel in `post publish`) is saved as `out.Plain` writes it: the
 service's or the system's own text with the secret taken out, no value
 quoted, so it is quoted once when shown.
 
@@ -101,7 +99,7 @@ that build on the system it runs on. CI runs it on Linux and Windows, so
 `internal/sealdb/sync_darwin.go` is read only when the tests run on a
 Mac.
 
-A new target, title, path, tag, URL or note that holds a control
+A new chat, server, folder, title, path, tag, URL, user or note that holds a control
 character is refused with `USAGE`; a post's body is text and keeps line
 breaks and tabs, and `post show` marks each of its lines with `  | `. JSON keeps the exact value and writes invisible and
 control characters as `\u` escapes.
@@ -112,22 +110,15 @@ the thing.
 
 ## Verbs
 
-| Verb | Meaning |
-|---|---|
-| list / show | read |
-| add / draft / compose | create |
-| edit | change |
-| rm | remove |
-| test | check a destination |
-| publish | send a post now |
-| schedule / status | local jobs |
-| set / show / rm | vault secrets |
+The closed list of verbs, one meaning each, is section 3 of
+[command-structure-v1.md](command-structure-v1.md). `ls`, `rm` and `mv`
+are accepted for `list`, `remove` and `rename`.
 
 ## Flags
 
 - `-o json|text`: output format (default: text at a terminal, json when piped)
 - `--dry-run`: show what would change / publish without doing it
-- `--yes`: person confirmed a protected action
+- `--yes`: a person confirmed an action that needs one; from an AI agent it does not count
 
 No `--json`, `--quiet` or TUI.
 

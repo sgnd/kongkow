@@ -15,9 +15,9 @@ in without turning kongkow into a required online client.
    `internal/sync` (package does not exist yet). The CLI would call it only
    when configured; offline use stays complete without it.
 
-2. **TeamDirectory**: optional shared destination or collection names for
-   a team. Would never replace the local vault; secrets stay local unless a
-   person explicitly opts into a future shared secret store.
+2. **TeamDirectory**: optional shared channel or group names for a team.
+   Would never replace the local vault; credentials stay local unless a
+   person explicitly opts into a future shared credential store.
 
 3. **Identity / SSO**: out of scope for the OSS binary. Any future login
    (including third-party IdPs) belongs in a separate commercial surface,

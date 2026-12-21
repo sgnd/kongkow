@@ -1,11 +1,10 @@
 # Command structure v1 (spec)
 
-Status: spec, not built. Target release: v0.4.0, after v0.3.0 is out.
+Status: built in v0.4.0, with the departures of section 15.
 Issue: [#19](https://github.com/sgnd/kongkow/issues/19).
 
-This spec replaces the grammar and verb table of
-[command-standard.md](command-standard.md) when it is built. Until then
-that file describes the released tree. Wider rules stay in
+This spec holds the grammar and the verbs; [command-standard.md](command-standard.md)
+holds the rules for names and text output. Wider rules stay in
 [principles.md](principles.md); words stay in [message-style.md](message-style.md).
 
 The structure follows the command structure of
@@ -490,3 +489,33 @@ first time a v0.4.0 command that writes is run.
   "Agents over MCP".
 - `credential store` (secrets kept in an outside manager).
 - Everything paid: sync, hosted scheduler, approval, teams.
+
+## 15. As built in v0.4.0
+
+Where this spec and the code of v0.3.0 disagreed, the code of v0.3.0 won on
+security and this spec on the command tree. Each place:
+
+| Spec | Built | Why |
+|---|---|---|
+| `update`, `export`, `import`, `config vault keychain`, `config vault passphrase` | not built; listed in [plan.md](../plan.md) | `update` needs the release signing key that `install.sh` checks, which is not made yet; the vault commands and the export key wait for the step "Vault: a key kongkow generates"; a keychain needs a way into the OS keychain without cgo |
+| `channel bluesky --server` | not built: Bluesky channels use bsky.social | a credential goes only to the host it was added for (v0.3.0); another service changes that host, the links and the handle lookup, and waits for its own change |
+| Mastodon items held by the server (`held_by: server`) | every item is `held_by: local` | the roadmap step "Posts that go out with the laptop closed" |
+| `credential KIND add NAME` with `--user` only | a token takes `--provider telegram`, or `--provider mastodon --server https://INSTANCE`; a password takes `--user` and is for Bluesky | v0.3.0 ties each credential to the provider and host it is for, and sends it nowhere else |
+| an agent is also a process without a terminal | an agent is a process with an agent variable set | `credential add` reads a piped value, and cron runs `schedule start --once`; a process without a terminal counts as a person |
+| a failed move puts the backup back, with `STATE_CORRUPT` | the move is one write step that commits only after a read-back; a stop changes nothing; `WRITE_FAILED` when the backup cannot be written, `STATE_CORRUPT` otherwise | nothing is written in place before the commit, so there is nothing to put back |
+| the move runs on the first command that writes | it runs on the first command that opens the store | no command of v0.4.0 reads the records of v0.3.0, as v0.3.0 upgraded v0.2.0 stores |
+| `--dry-run` reports what the move would do | it does, and stops with `MIGRATION_PENDING` (exit 8) | the commands read only a moved store, so a dry run cannot show their result |
+| the backup holds the store and the vault | `backup-before-v0-4-0/store.db`: the vault is inside the store; `store.key` is not copied | the key does not change in the move; a second copy of it would be one more place to leak it |
+| a secret tied to no host takes the kind its channel needs | so, and a token when its channels need several kinds or none | |
+| the handle of a Bluesky destination becomes the user of its credential | so, when the Bluesky destinations that name it agree on one handle; otherwise the password has no user, and the move and `doctor` say so | nothing is bound anew |
+| error codes of section 8 | also `CREDENTIAL_NOT_FOR_HOST` (exit 6, was `SECRET_NOT_FOR_HOST`), `MIGRATION_PENDING` (exit 8), `CONFIRM_REQUIRED` for the guarded `channel edit` flags | the refusal of v0.3.0 stays, renamed |
+| a person's `channel P edit` of where it sends needs `--yes` | so; an AI agent is refused | |
+| `post publish` to a protected channel: agent refused | so, also with `--yes`; in v0.3.0 an agent's `--yes` passed | |
+| `list` record field `kind` | `type` | `kind` is the kind of a credential in contract 2 |
+| `post` records keep their groups | the groups keep their members; `post show` and `post list` give `groups` | one place for membership |
+| a post sent now has `published` in `post show` | a post sent now is kept as a done scheduled item | `post show` and `schedule list` read one history |
+| `schedule.horizon-days` | default 30 (v0.3.0 looked 60 days ahead) | |
+| `status`: failed items not yet looked at | failed in the last 7 days, as `doctor` | kongkow keeps no "looked at" mark |
+| `audit list`: who, what, on what, the result | so; entries written by v0.3.0 keep their own words | the audit chain is not rewritten |
+| `completion` | removed | the tree is this spec's |
+

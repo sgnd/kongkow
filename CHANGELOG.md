@@ -3,6 +3,59 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v0.4.0 - 2026-12-21
+
+Changed, breaking: kongkow has a new command structure, the same grammar as komando. `kongkow channel PROVIDER VERB NAME` for the networks and folders you connect, `kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the rest. Every old command is gone, with no alias: an old command is a usage error (exit 2). Scripts, launchd and systemd files, and your AI agent's skill need the new commands (table below). `kongkow schema` lists every command, flag, error code and exit code.
+
+What to do after the update:
+
+- Stop the scheduler of v0.3.0 (`post status --run`) before you update, then run it again as `kongkow schedule start` ([docs/self-host.md](docs/self-host.md)).
+- The first command moves your store in `~/.kongkow` to v0.4.0, once, and says what it moved: destinations become channels, secrets credentials, collections groups and jobs scheduled items. Each credential keeps its value and the host its secret was tied to; one tied to no host stays tied to none. The store as it was stays in `~/.kongkow/backup-before-v0-4-0/store.db`; kongkow never reads it, and you delete it once v0.4.0 works for you (it holds every old value). A move that is cut off changes nothing, and the next command moves the store again. v0.3.0 and older refuse the moved store (`STORE_NEWER`): to go back, put the backup in place of `store.db`, and lose every change made since.
+- A command with `--dry-run` on a store that is not moved yet changes nothing and stops with `MIGRATION_PENDING` (exit 8): run `kongkow doctor` once without it.
+- Run `kongkow agent skill install` again (with `--project` where you used it), so your AI agent learns the new commands.
+- A Bluesky handle moves from the destination to its password credential. When the move could not tell the handle (no Bluesky destination named the secret, or several with different handles), it says so: set it with `kongkow credential password edit NAME --user HANDLE`.
+- Output is contract 2: `dest` is `channel`, `kind` is `provider`, `target` is `chat`, `server` or `dir`, `secret_ref` is `credential` (`credential:NAME`), `collection` is `group`, a job is a scheduled item. Error codes: `DEST_NOT_FOUND` is `CHANNEL_NOT_FOUND`, `SECRET_NOT_FOUND` is `CREDENTIAL_NOT_FOUND`, `SECRET_NOT_FOR_HOST` is `CREDENTIAL_NOT_FOR_HOST`, `COLLECTION_NOT_FOUND` is `GROUP_NOT_FOUND`, `JOB_NOT_FOUND` is `SCHEDULE_NOT_FOUND`, `JOB_NOT_PENDING` is `SCHEDULE_NOT_PENDING`, `PROTECTED_TARGET` is `PROTECTED_CHANNEL`.
+
+| v0.3.0 | v0.4.0 |
+|---|---|
+| `dest add NAME --kind K --target T --secret-ref secret:S` | `channel K add NAME --chat T` (telegram), `--server T` (mastodon), `--dir T` (file), with `--credential S`; bluesky takes `--credential S` only |
+| `dest edit\|list\|show\|rm\|test` | `channel K edit\|list\|show\|remove\|test` |
+| `secret set NAME --kind telegram` | `credential token add NAME --provider telegram` |
+| `secret set NAME --kind mastodon --target https://INSTANCE` | `credential token add NAME --provider mastodon --server https://INSTANCE` |
+| `secret set NAME --kind bluesky` | `credential password add NAME --user HANDLE` |
+| `secret set NAME` again (a new value) | `credential token\|password edit NAME` |
+| `secret list`, `secret show NAME`, `secret rm NAME` | `credential list`, `credential KIND show NAME`, `credential KIND remove NAME` |
+| `secret set ... --value V` | removed: the value is typed hidden at a terminal or piped on stdin |
+| `post draft`, `post compose` | `post create` |
+| `post rm` | `post remove` |
+| `post schedule NAME --to D --at T` | `post publish NAME --to D --at T` |
+| `post queue NAME --to D` | `post publish NAME --to D --next-slot` |
+| `post status` | `schedule list`, `status` |
+| `post status --run [--every 1m]` | `schedule start --once`, `schedule start --every 1m` |
+| `post cancel JOB` | `schedule remove ID` |
+| `collection add\|list\|show\|rm` | `group create\|list\|show\|remove` |
+| `--collection NAME` | `--group NAME` |
+| `bookmark rm` | `bookmark remove` |
+| `guide` | the skill file |
+| `guide install [--project]` | `agent skill install [--project]` |
+| `audit [--limit N]` | `audit list [--limit N]` |
+| `completion` | removed |
+
+New:
+
+- `rename` for every channel, post, credential, group and bookmark, everywhere it is named; `edit` for bookmarks and groups.
+- Groups hold posts and channels: `--to @GROUP` publishes to the channels of a group.
+- `post show` says where a post has gone, with the live links, and what is still scheduled. A post sent now is kept as a done scheduled item.
+- `post publish` to several channels exits 0 only when every one succeeded; a partial result exits 5 and says which are done.
+- `schedule edit` moves a pending item, `schedule stop` stops the running scheduler, and one scheduler runs per data folder. Before each round the scheduler tests the credential of every channel with a due item.
+- `channel PROVIDER info` reads the account and its limits from the network. `test` tests every channel, or those named, of a group, or a pattern. `status` says whether the scheduler runs, what is next and what failed.
+- `config get|set|show`: `audit` (a safety setting), `schedule.horizon-days` (how far `--next-slot` looks, now 30 days by default, was 60) and `output`.
+- `audit check` checks the audit chain; `audit export` saves the log as JSON lines.
+- `agent skill install --agent claude-code|codex|cursor|gemini-cli` and `agent skill uninstall`.
+- An AI agent can no longer add a credential or a networked channel, change where a channel sends, rename or remove a channel, publish to or move an item of a protected channel, or change a safety setting: it gets `NEEDS_PERSON` (exit 6) with the command for a person to run, and `--yes` from an agent does not count.
+
+Not in this release, each waiting for its own step: `update`, `export`, `import`, `config vault keychain` and `config vault passphrase`, a Bluesky server other than bsky.social, Mastodon posts held by the Mastodon server, and `agent mcp start|stop` ([docs/plan.md](docs/plan.md)).
+
 ## v0.3.0 - 2026-12-20
 
 Update now: this release has security fixes. `secret show` no longer prints a secret's value; it says whether the secret is in the vault and when it was set. The `--reveal` flag is gone. To change a value, set it again with `secret set`.
