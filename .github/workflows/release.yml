@@ -15,18 +15,25 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
-  # The release, with an archive per platform, checksums.txt and signed
-  # build provenance.
+  # The release, with an archive per platform, a signed checksums.txt and
+  # signed build provenance.
   release:
     name: Release
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # holds the secret RELEASE_SIGNING_KEY; only v* tags may use it
+    # (CONTRIBUTING.md, "The release signing key")
+    environment: release
     permissions:
       contents: write     # create the release
       id-token: write     # sign the build provenance (Sigstore)
       attestations: write # store it on GitHub
     steps:
+      # a tag is any ref git accepts, and the steps below put it into shell
+      # programs and into checksums.txt, so nothing but vX.Y.Z goes on
+      - name: Check the tag
+        run: '[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be vX.Y.Z"; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -49,7 +56,24 @@ jobs:
 
           Check a download: `gh attestation verify FILE --repo sgnd/kongkow`
           NOTES
+      # the first line of checksums.txt names the version, so the
+      # signature covers it
       - run: make dist VERSION="$GITHUB_REF_NAME"
+      # install.sh joins checksums.txt (it is not a release asset), so the
+      # signature covers the installer too; install.sh looks archives up by
+      # name and skips that line
+      - name: Add install.sh to checksums.txt
+        run: sha256sum install.sh >> dist/checksums.txt
+      # install.sh refuses a release whose checksums.txt is not signed with
+      # the key on its KEYS line; the script checks the signature with that
+      # line, and that install.sh pins every unsigned release, before
+      # anything is published
+      - name: Sign checksums.txt
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: go run ./scripts/releasesig sign dist/checksums.txt "$GITHUB_REF_NAME"
+      # build provenance: anyone can check that a download came from this
+      # workflow with `gh attestation verify FILE --repo sgnd/kongkow`
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

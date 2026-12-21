@@ -70,3 +70,59 @@ CLA-Signed-By: <login> (#<number>, <YYYY-MM-DD>)
 
 Never delete the `cla-signatures` branch: it holds the signatures given to
 the old bot before 2026-11-23.
+
+## The release signing key
+
+For maintainers. [`install.sh`](install.sh) installs a release after v0.3.0
+only when its `checksums.txt` is signed with a key whose public half is
+on the `KEYS="..."` line of `install.sh`. The private half is the secret
+`RELEASE_SIGNING_KEY` of the GitHub environment `release`, which only `v*`
+tags may use. The [release workflow](.github/workflows/release.yml) signs
+with it and writes `checksums.txt.sig`; it stops before it publishes
+anything when the secret is missing, when its public key is not on the
+`KEYS` line, or when the `UNSIGNED` list of `install.sh` still holds
+`PIN-GOES-HERE`.
+
+Releases v0.0.1 to v0.3.0 have no signature. The `UNSIGNED` list of
+`install.sh` holds the sha256 of the `checksums.txt` each was released
+with, and `install.sh` installs one of them only with exactly that file.
+Each pinned file is kept in `scripts/releasesig/testdata/<version>/`, and
+a test checks that the file and the pin agree. To check a pin against the
+file GitHub serves today:
+
+```bash
+gh release download v0.3.0 --repo sgnd/kongkow --pattern checksums.txt --dir /tmp/kongkow-pin
+shasum -a 256 /tmp/kongkow-pin/checksums.txt
+```
+
+Set the key up once, in a terminal in this repository (Go and `gh`
+installed, `gh auth login` done):
+
+1. Make the key. The private key goes into the file you name, never on the
+   screen:
+
+   ```bash
+   go run ./scripts/releasesig new ~/kongkow-release.key
+   ```
+
+   It prints the public key (44 characters ending in `=`). Put it on the
+   `KEYS="..."` line of `install.sh` with a pull request, merged before the
+   tag.
+2. Make the environment `release`, usable only by `v*` tags:
+
+   ```bash
+   gh api -X PUT repos/sgnd/kongkow/environments/release -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/sgnd/kongkow/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+   ```
+3. Store the private key as the environment's secret:
+
+   ```bash
+   gh secret set RELEASE_SIGNING_KEY --env release --repo sgnd/kongkow < ~/kongkow-release.key
+   ```
+4. Keep a copy of the key file in a password manager, then delete the file:
+
+   ```bash
+   rm ~/kongkow-release.key
+   ```
+   GitHub never shows the secret again. Without the key, no later release
+   can be signed with the key that `install.sh` holds.
