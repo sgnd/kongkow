@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -148,12 +149,26 @@ func TestADryRunBeforeTheMoveChangesNothing(t *testing.T) {
 
 // What a person sees on the first command after the update to v0.4.0: the
 // notice of the move, then the store in the new words.
+// The data folder's path has a space and a letter outside ASCII, so a path
+// that the notice quoted would be cut; the kept store is named whole.
 func TestTheFirstCommandAfterTheUpdate(t *testing.T) {
-	home := v3Store(t)
+	home := filepath.Join(t.TempDir(), "my kongkow data é", "a folder deep enough to be cut")
+	if err := os.MkdirAll(filepath.Dir(home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	if err := os.Rename(v3Store(t), home); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KONGKOW_HOME", home)
 	code, text := runAll(t, "channel", "telegram", "list", "-o", "text")
 	if code != 0 || !strings.Contains(text, "Warning: kongkow moved this store to v0.4.0: 6 channels, 4 credentials, 2 groups and 6 scheduled items") ||
-		!strings.Contains(text, "backup-before-v0-4-0") || !strings.Contains(text, "tg  telegram  -1001") {
+		!strings.Contains(text, " backup-before-v0-4-0/store.db ") || !strings.Contains(text, "tg  telegram  -1001") {
 		t.Fatalf("exit %d: %s", code, text)
+	}
+	// the notice sends the person to config show for the data folder
+	if _, text := runAll(t, "config", "show", "-o", "text"); !strings.Contains(strings.ReplaceAll(text, "\n  | ", ""), strings.Trim(out.Show(home), `"`)) {
+		t.Fatalf("config show does not name the data folder whole: %s", text)
 	}
 	env := runJSON(t, 0, "post", "show", "hello")
 	got, _ := json.Marshal(env["data"])
@@ -276,6 +291,7 @@ var fixedCommands = map[string]bool{
 	"--provider mastodon --server https://INSTANCE":                                        true,
 	"kongkow credential list":                                                              true,
 	"kongkow doctor":                                                                       true,
+	"kongkow config show":                                                                  true,
 }
 
 // commandsIn are the spans between backticks in s: what a person or an
@@ -406,4 +422,40 @@ func TestAnOldNameCanBeAddedAgainAndReferenced(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The refusal of a credential tied to no host names a command that works:
+// run as the hint gives it, with its placeholders filled, it exits 0, and
+// the channel's credential then passes. A token named by a Bluesky channel
+// cannot become a password, so that hint adds one.
+func TestTheHintForACredentialOfNoHostWorks(t *testing.T) {
+	for _, c := range []struct {
+		name, cred, provider, host, fixed string
+	}{
+		{"telegram token", "mixed", "telegram", "api.telegram.org", "mixed"},
+		{"mastodon token", "masto", "mastodon", "mastodon.example", "masto"},
+		{"bluesky password", "bsky-main", "bluesky", "bsky.social", "bsky-main"},
+		{"bluesky channel, token", "mixed", "bluesky", "bsky.social", "new-pass"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			oldStore(t)
+			err := vault.CheckFor("credential:"+c.cred, c.provider, c.host)
+			var e *out.Error
+			if !errors.As(err, &e) || e.Code != "CREDENTIAL_NOT_FOR_HOST" {
+				t.Fatalf("want CREDENTIAL_NOT_FOR_HOST, got %v", err)
+			}
+			cmds := commandsIn(e.Hint)
+			if len(cmds) == 0 || !strings.Contains(e.Hint, "asks for") {
+				t.Fatalf("the hint names no command, or not that it asks for the value: %q", e.Hint)
+			}
+			line := strings.NewReplacer("NAME", c.fixed, "HANDLE", "me.bsky.social", "https://INSTANCE", "https://mastodon.example").Replace(cmds[0])
+			old := readValue
+			readValue = func() (string, error) { return "MADE-UP-VALUE", nil }
+			defer func() { readValue = old }()
+			run(t, 0, strings.Fields(strings.TrimPrefix(line, "kongkow "))...)
+			if err := vault.CheckFor("credential:"+c.fixed, c.provider, c.host); err != nil {
+				t.Fatalf("after %s: %v", line, err)
+			}
+		})
+	}
 }

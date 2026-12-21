@@ -585,6 +585,7 @@ var fixedCommands = map[string]bool{
 	"kongkow channel mastodon remove NAME":                                                 true,
 	"kongkow credential list":                                                              true,
 	"kongkow doctor":                                                                       true,
+	"kongkow config show":                                                                  true,
 }
 
 // onlyFixedCommands checks that every command between backticks in text is

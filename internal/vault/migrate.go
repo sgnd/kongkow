@@ -75,7 +75,7 @@ func pending(d *sealdb.DB) error {
 		return err
 	}
 	return out.Errf(out.ExitConflict, "MIGRATION_PENDING",
-		out.Sayf("run `kongkow doctor` once without --dry-run: it moves the store and keeps the old one in %s", store.Path(backupDir)),
+		out.Sayf("run `kongkow doctor` once without --dry-run: it moves the store and keeps the old one in %s in the data folder", out.Said(backupDir+"/"+keptTree)),
 		"this store was made by an older kongkow; the first command without --dry-run moves it to this version (%s), so a dry run cannot show its result",
 		movedCounts(counts))
 }
@@ -91,8 +91,35 @@ func (e *copyError) Unwrap() error { return e.err }
 // writeFailed is what a step that could not write its copy says.
 func writeFailed(doing out.Said, ce *copyError, temp string) error {
 	return out.Errf(out.ExitError, "WRITE_FAILED",
-		out.Sayf("free disk space, and check that you may write in %s; if %s is a folder, remove or rename it; then run kongkow again", store.Home(), temp),
+		out.Sayf("free disk space, and check that you may write in %s; if %s is a folder, remove or rename it; then run kongkow again", store.Home(), inHome(temp)),
 		"kongkow could not %s, and changed nothing: it could not write its copy of the store: %v", doing, ce.err)
+}
+
+// inHome is path, a file kongkow made in the data folder, named from
+// there with forward slashes. Every part of that name is kongkow's own, so
+// it is bare (see out.Show) and a notice shows it whole, where the full
+// path, with a space or a backslash in it, would be quoted and cut.
+func inHome(path string) string {
+	rel, err := filepath.Rel(store.Home(), path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return path
+	}
+	return filepath.ToSlash(rel)
+}
+
+// dropCopies removes, when *err is set, the copy a step was making at tmp
+// and the kept copy it placed: the store was not changed, so neither is
+// needed. A step defers it inside its write step, so it runs under the
+// store's write lock: a run that never got the lock (another kongkow held
+// it, maybe while making a copy of the same name) removes nothing.
+func dropCopies(err *error, tmp string, kept *string, placed *bool) {
+	if *err == nil {
+		return
+	}
+	os.Remove(tmp)
+	if *placed {
+		os.Remove(*kept)
+	}
 }
 
 func fault(step string, tx *sealdb.Tx) error {

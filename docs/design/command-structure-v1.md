@@ -387,7 +387,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
 | `SCHEDULE_NOT_PENDING` | 8 | editing or removing an item that is done | `JOB_NOT_PENDING` |
-| `SCHEDULER_RUNNING` | 8 | a second `schedule start` in one home | new |
+| `SCHEDULER_RUNNING` | 8 | a second `schedule start` in one home, or the move of a v0.3.0 store while a scheduler of either version sends | new |
 | `POST_SCHEDULED` | 8 | removing a post with a pending item | new |
 | `PROTECTED_CHANNEL` | 6 | a protected channel without a person's `--yes` | `PROTECTED_TARGET` |
 | `NEEDS_PERSON` | 6 | a person-only command run by an agent | kept |

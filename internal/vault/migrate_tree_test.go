@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -460,5 +461,153 @@ func TestAV020StoreGetsBothSteps(t *testing.T) {
 	}
 	if it := st.Items["j1"]; it == nil || it.Channel != "m" || it.Status != store.Pending || !it.At.Equal(time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)) {
 		t.Fatalf("item j1 %+v", it)
+	}
+}
+
+// A run that does not get the store's write lock (another kongkow holds it
+// past the busy timeout, maybe in the middle of its own move) leaves the
+// copy of the same name alone: that copy is the other run's.
+func TestAMoveWithoutTheLockLeavesTheCopyAlone(t *testing.T) {
+	for _, c := range []struct {
+		name, tmp string
+		home      func(*testing.T) string
+		step      func(*sealdb.DB, []byte) error
+	}{
+		{"v0.4.0 move", filepath.Join(backupDir, keptTree+".new"), v3Home, moveTree},
+		{"v0.3.0 hosts", keptHostsTemp, fixtureHome, func(d *sealdb.DB, m []byte) error {
+			_, err := bindOldSecrets(d, m)
+			return err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := c.home(t)
+			path := filepath.Join(home, store.StoreFile)
+			d := openAt(t, path)
+			defer d.Close()
+			tmp := filepath.Join(home, c.tmp)
+			if err := os.MkdirAll(filepath.Dir(tmp), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(tmp, []byte("the other run's copy"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d.NoWrites = errors.New("database is locked")
+			if err := c.step(d, fileMaster(t, path)); err == nil {
+				t.Fatal("want the step to fail")
+			}
+			if b, err := os.ReadFile(tmp); err != nil || string(b) != "the other run's copy" {
+				t.Fatalf("the other run's copy: %q %v", b, err)
+			}
+		})
+	}
+}
+
+// A v0.3.0 scheduler holds no lock of this kongkow, but the item it sends
+// is "running". The move refuses while an item was claimed in the last 10
+// minutes (v0.3.0's own limit for a stuck item), and changes nothing; an
+// older one is stuck, and moves as it is.
+func TestTheMoveRefusesWhileAV030SchedulerSends(t *testing.T) {
+	home := v3Home(t)
+	path := filepath.Join(home, store.StoreFile)
+	claimed := ""
+	claim := func(at time.Time) {
+		t.Helper()
+		d := openAt(t, path)
+		defer d.Close()
+		if err := d.Update(context.Background(), func(tx *sealdb.Tx) error {
+			jobs, err := listAs[v3JobRecord](tx, v3Job)
+			if err != nil || len(jobs) == 0 {
+				return fmt.Errorf("no job: %v", err)
+			}
+			i := slices.IndexFunc(jobs, func(j rowOf[v3JobRecord]) bool {
+				return j.id == claimed || claimed == "" && j.v.Status == "pending"
+			})
+			if i < 0 {
+				return errors.New("no pending job")
+			}
+			j := jobs[i].v
+			j.Status, j.UpdatedAt = "running", at
+			b, err := json.Marshal(j)
+			if err != nil {
+				return err
+			}
+			claimed = jobs[i].id
+			_, err = tx.Put(v3Job, claimed, b)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim(time.Now().UTC().Add(-time.Minute))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Load()
+	var e *out.Error
+	if !errors.As(err, &e) || e.Code != "SCHEDULER_RUNNING" || !strings.Contains(e.Message, "v0.3.0") {
+		t.Fatalf("want SCHEDULER_RUNNING for a v0.3.0 scheduler, got %v", err)
+	}
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, before) {
+		t.Fatal("the store changed")
+	}
+	store.Close()
+	claim(time.Now().UTC().Add(-11 * time.Minute))
+	if _, err := store.Load(); err != nil {
+		t.Fatalf("a stuck item stops the move: %v", err)
+	}
+}
+
+// Two Bluesky destinations with different handles name one password: the
+// move cannot tell its handle, so it gives it none and says so. A file
+// destination that names a secret (v0.3.0 let one) sends with none, so its
+// channel names no credential.
+func TestTheMoveGuessesNoHandleAndNoFileCredential(t *testing.T) {
+	home := v3Home(t)
+	path := filepath.Join(home, store.StoreFile)
+	d := openAt(t, path)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	if err := d.Update(context.Background(), func(tx *sealdb.Tx) error {
+		for _, v := range []v3Destination{
+			{Name: "bsky2", Kind: store.Bluesky, Target: "other.bsky.social", SecretRef: "secret:bsky-pass"},
+			{Name: "fsec", Kind: store.File, Target: t.TempDir(), SecretRef: "secret:tg-bot"},
+		} {
+			v.CreatedAt, v.UpdatedAt = now, now
+			b, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Put(v3Dest, "", b); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	notice := stderrOf(t, func() {
+		if _, err := store.Load(); err != nil {
+			t.Error(err)
+		}
+	})
+	if !strings.Contains(notice, "1 password has no user name") || !strings.Contains(notice, "bsky-pass") {
+		t.Errorf("the notice does not name the password with no handle: %q", notice)
+	}
+	list, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range list {
+		if c.Name == "bsky-pass" && (c.Kind != Password || c.User != "") {
+			t.Errorf("bsky-pass: %+v, want a password with no user", c)
+		}
+	}
+	st, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := st.Channels["fsec"]; f == nil || f.Provider != store.File || f.Credential != "" {
+		t.Fatalf("channel fsec %+v", f)
 	}
 }

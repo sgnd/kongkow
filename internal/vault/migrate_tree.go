@@ -141,7 +141,8 @@ func moveTree(d *sealdb.DB, master []byte) error {
 	var noUser []string
 	kept, placed, ran := "", false, false
 	tmp := store.Path(backupDir, keptTree+".new")
-	err := d.Update(context.Background(), func(tx *sealdb.Tx) error {
+	err := d.Update(context.Background(), func(tx *sealdb.Tx) (err error) {
+		defer dropCopies(&err, tmp, &kept, &placed)
 		// under the write lock: another kongkow may have done it
 		if n, err := tx.Format(); err != nil || n >= 3 {
 			return err
@@ -157,6 +158,17 @@ func moveTree(d *sealdb.DB, master []byte) error {
 				"a scheduler runs on this data folder, and kongkow moves the store only while none does")
 		}
 		defer unlock()
+		// a kongkow v0.3.0 scheduler holds none of this kongkow's locks:
+		// the item it sends shows it
+		if n, err := v3Sending(tx, time.Now()); err != nil || n > 0 {
+			if err != nil {
+				return err
+			}
+			return out.Errf(out.ExitConflict, "SCHEDULER_RUNNING",
+				"stop the scheduler of kongkow v0.3.0 (its post status --run --every loop, or the service that runs it), then run the command again",
+				"a scheduler of kongkow v0.3.0 is sending %s on this data folder, and kongkow moves the store only while none does",
+				countOf(n, "scheduled item"))
+		}
 		if counts, err = oldCounts(tx); err != nil {
 			return err
 		}
@@ -203,11 +215,6 @@ func moveTree(d *sealdb.DB, master []byte) error {
 		return tx.AppendAudit(entry)
 	})
 	if err != nil {
-		// the store was not changed, so a copy made by this run is not needed
-		os.Remove(tmp)
-		if placed {
-			os.Remove(kept)
-		}
 		var ce *copyError
 		var oe *out.Error
 		switch {
@@ -223,13 +230,30 @@ func moveTree(d *sealdb.DB, master []byte) error {
 	if !ran {
 		return nil
 	}
-	out.P.Warnf("kongkow moved this store to v0.4.0: %s. The store as it was is kept in %s; kongkow never reads it, and you remove it once this version works for you.",
-		movedCounts(counts), kept)
+	out.P.Warnf("kongkow moved this store to v0.4.0: %s. The store as it was is kept in %s in the data folder (`kongkow config show` names it); kongkow never reads it, and you remove it once this version works for you.",
+		movedCounts(counts), inHome(kept))
 	if len(noUser) > 0 {
-		out.P.Warnf("%s %s no user name: no Bluesky channel named %s, or several with different handles%s. A person sets the handle with `kongkow credential password edit NAME --user HANDLE`.",
+		out.P.Warnf("%s %s no user name: no Bluesky channel named %s, or several with different handles%s. A person sets the handle with `kongkow credential password edit NAME --user HANDLE`, which asks for the app password again.",
 			countOf(len(noUser), "password"), plural(len(noUser), "has", "have"), plural(len(noUser), "it", "them"), listed(noUser))
 	}
 	return nil
+}
+
+// v3StaleAfter is how long kongkow v0.3.0 lets a job stay running before
+// its doctor calls it stuck: a job claimed later than that is being sent.
+const v3StaleAfter = 10 * time.Minute
+
+// v3Sending is the number of jobs a v0.3.0 scheduler claimed less than
+// v3StaleAfter before now.
+func v3Sending(tx *sealdb.Tx, now time.Time) (int, error) {
+	jobs, err := listAs[v3JobRecord](tx, v3Job)
+	n := 0
+	for _, j := range jobs {
+		if j.v.Status == "running" && now.Sub(j.v.UpdatedAt) < v3StaleAfter {
+			n++
+		}
+	}
+	return n, err
 }
 
 // convert reads the records of a v0.3.0 store and makes those of this
@@ -427,9 +451,6 @@ func write(tx *sealdb.Tx, m *moved) error {
 	}
 	return nil
 }
-
-// treeKinds are the record kinds of a format 3 store.
-var treeKinds = []string{credentialType, store.KindPost, store.KindChannel, store.KindGroup, store.KindBookmark, store.KindSchedule, store.KindSettings}
 
 // readBackTree proves that the store holds, record for record, what the
 // step makes from the copy kept: every record arrived, none is left of a

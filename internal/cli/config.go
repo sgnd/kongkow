@@ -159,8 +159,8 @@ func (r configShowResult) Text(w *out.Lines) {
 		}
 		w.Linef("%s = %s  (default %s): %s", s.Key, s.Value, def, s.Meaning)
 	}
-	w.Linef("home: %s", r.Home)
-	w.Linef("store: %s", r.Store)
+	// whole: the notice of the move names its backup from the home folder
+	w.Record(map[string]string{"home": r.Home, "store": r.Store})
 }
 
 func configShowCmd() *cobra.Command {

@@ -111,7 +111,8 @@ type plan struct {
 func bindOldSecrets(d *sealdb.DB, master []byte) ([]string, error) {
 	var p plan
 	kept, placed := "", false
-	err := d.Update(context.Background(), func(tx *sealdb.Tx) error {
+	err := d.Update(context.Background(), func(tx *sealdb.Tx) (err error) {
+		defer dropCopies(&err, store.Path(keptHostsTemp), &kept, &placed)
 		// under the write lock: another kongkow may have done it
 		if done, err := hostsDone(tx); err != nil || done {
 			return err
@@ -155,11 +156,6 @@ func bindOldSecrets(d *sealdb.DB, master []byte) ([]string, error) {
 		return err
 	})
 	if err != nil {
-		// the store was not changed, so a copy made by this run is not needed
-		os.Remove(store.Path(keptHostsTemp))
-		if placed {
-			os.Remove(kept)
-		}
 		var ce *copyError
 		if errors.As(err, &ce) {
 			return nil, writeFailed("tie the vault's credentials to their hosts", ce, store.Path(keptHostsTemp))

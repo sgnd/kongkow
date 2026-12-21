@@ -336,6 +336,20 @@ func addCommand(provider string) out.Said {
 	return "`kongkow credential KIND add NAME`"
 }
 
+// editCommand is the command, with placeholders, that ties a credential of
+// the kind a channel of provider needs to that channel's host.
+func editCommand(provider string) out.Said {
+	switch provider {
+	case store.Telegram:
+		return "`kongkow credential token edit NAME --provider telegram`"
+	case store.Mastodon:
+		return "`kongkow credential token edit NAME --provider mastodon --server https://INSTANCE`"
+	case store.Bluesky:
+		return "`kongkow credential password edit NAME --user HANDLE`"
+	}
+	return "`kongkow credential KIND edit NAME`"
+}
+
 // notForHost is the refusal to send a credential to host. No flag lets it
 // through: a person who knows the value adds it for that host.
 //
@@ -349,20 +363,20 @@ func notForHost(name, provider, host string, e *entry) error {
 	if provider == store.Mastodon {
 		check = out.Sayf(". This channel sends to %s: if you did not add it, remove it with `kongkow channel mastodon remove NAME`, NAME being the channel's name", out.Quote(host))
 	}
-	var edit out.Said = "`kongkow credential token edit NAME`"
-	if KindFor(provider) == Password {
-		edit = "`kongkow credential password edit NAME`"
-	}
 	var err *out.Error
 	switch {
 	case e == nil:
 		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
 			"a person adds the value with "+add+" and gives the channel --credential NAME"+check,
 			"%s is not a credential of the vault: kongkow sends only vault credentials, each to the host it was added for", out.Quote(name))
+	case e.Provider == "" && e.Kind == KindFor(provider):
+		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
+			out.Sayf("a person who knows the value adds it again with %s, NAME being the credential's name %s; the command asks for the value%s", editCommand(provider), out.Quote(name), check),
+			"credential %s is not tied to a host, so kongkow sends it nowhere", out.Quote(name))
 	case e.Provider == "":
 		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
-			out.Sayf("a person who knows the value adds it again with %s, NAME being the credential's name %s%s", edit, out.Quote(name), check),
-			"credential %s is not tied to a host, so kongkow sends it nowhere", out.Quote(name))
+			out.Sayf("a %s channel logs in with a %s: a person adds one with %s, which asks for the value, and gives the channel --credential NAME%s", provider, KindFor(provider), add, check),
+			"credential %s is a %s tied to no host, so kongkow sends it nowhere", out.Quote(name), e.Kind)
 	default:
 		err = out.Errf(out.ExitPolicy, "CREDENTIAL_NOT_FOR_HOST",
 			"a credential goes only to the host it was added for; a person who knows the value for this host adds it under a name of its own with "+add+" and gives the channel --credential NAME"+check,
