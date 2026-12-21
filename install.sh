@@ -21,12 +21,9 @@ set -eu
 REPO="sgnd/kongkow"
 # The kongkow project's release keys: Ed25519 public keys in base64, with a
 # space between two. The release workflow signs with the private key and
-# checks the signature with this line before it publishes anything. The
-# line stays empty until the maintainer makes the key and puts its public
-# half here (CONTRIBUTING.md, "The release signing key"); until then a
-# signed release is refused, and the release workflow stops before it
-# publishes one.
-KEYS=""
+# checks the signature with this line before it publishes anything
+# (CONTRIBUTING.md, "The release signing key").
+KEYS="zR1BPYqMvHg6VN4YNP/srBX8svRTvIUQXZiTrxcscck="
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in
