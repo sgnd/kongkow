@@ -74,7 +74,7 @@ Future (not in this open-source CLI)
   This binary stays local-first; there is no efolusi.com API client here.
 
 License
-  AGPL-3.0; a commercial license is also available (COMMERCIAL-LICENSE.md).
+  AGPL-3.0; a commercial license is also available (COMMERCIAL_LICENSE.md).
 `
 
 type guideResult struct {
