@@ -4,7 +4,7 @@
 set -eu
 
 bin=$1
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/kongkow-smoke.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export KONGKOW_HOME="$work/home" KONGKOW_OUTPUT=json
 
@@ -17,7 +17,6 @@ step() {
 # a tiny PNG header is enough for the image checks
 printf '\211PNG\r\n\032\n\000\000\000\rIHDR' >"$work/pic.png"
 mkdir -p "$work/out"
-soon=$(date -u -d '+2 seconds' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v+2S '+%Y-%m-%dT%H:%M:%SZ')
 
 step version
 "$bin" schema >/dev/null && echo "== kongkow schema: ok" && echo
@@ -30,8 +29,11 @@ step post edit hello --body 'Hello again'
 step post publish hello --to out --dry-run
 step post publish hello --to out
 step post publish hello --to out --next-slot
+# taken right before its one step, with room for a slow runner; the
+# scheduler then waits until it has passed
+soon=$(date -u -d '+15 seconds' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v+15S '+%Y-%m-%dT%H:%M:%SZ')
 step post publish hello --to out --at "$soon"
-sleep 3
+sleep 16
 step schedule start --once
 step schedule list
 step status

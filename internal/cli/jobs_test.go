@@ -30,6 +30,17 @@ func setupJobs(t *testing.T) string {
 	return outDir
 }
 
+// unwritableDir is a folder that cannot be made on any system: its
+// parent is a regular file.
+func unwritableDir(t *testing.T) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(f, "kongkow-test")
+}
+
 func run(t *testing.T, want int, args ...string) {
 	t.Helper()
 	resetOut()
@@ -232,7 +243,7 @@ func TestPublishToMany(t *testing.T) {
 // done, so a retry can name only the rest.
 func TestAPartialPublishExits5(t *testing.T) {
 	setupJobs(t)
-	run(t, 0, "channel", "file", "add", "bad", "--dir", "/dev/null/kongkow-test")
+	run(t, 0, "channel", "file", "add", "bad", "--dir", unwritableDir(t))
 	env := runJSON(t, out.ExitRemote, "post", "publish", "n1", "--to", "f1,bad")
 	rows, _ := env["data"].(map[string]any)["results"].([]any)
 	status := map[string]any{}
@@ -365,5 +376,33 @@ func TestAltText(t *testing.T) {
 	st, _ = store.Load()
 	if len(st.Posts["a"].Alt) != 0 {
 		t.Fatalf("alt kept after new media: %q", st.Posts["a"].Alt)
+	}
+}
+
+// A due item of a protected channel needs a person's --yes: an AI agent's
+// --yes does not count, so its scheduler fails the item and writes nothing.
+// A person's --yes sends it.
+func TestAnAgentsSchedulerSendsNothingToAProtectedChannel(t *testing.T) {
+	outDir := setupJobs(t)
+	id := addDue(t, "n1", "f1")
+	if err := store.Update(func(s *store.State) error { s.Channels["f1"].Protected = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	asAgent(t, filepath.Dir(outDir))
+	run(t, 1, "schedule", "start", "--once", "--yes")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "protected") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("an agent's scheduler wrote %d files to a protected channel", len(ents))
+	}
+
+	agentVars = []string{"KONGKOW_TEST_NO_AGENT"}
+	if err := store.Update(func(s *store.State) error { s.Items[id].Status = store.Pending; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "schedule", "start", "--once", "--yes")
+	if it := onlyItem(t); it.Status != store.Done {
+		t.Fatalf("a person's --yes: status %q, result %q", it.Status, it.Result)
 	}
 }

@@ -42,7 +42,7 @@ func sameDir(a, b string) bool {
 }
 
 // homeFree are the commands that read no data, so they run anywhere.
-var homeFree = map[string]bool{"kongkow": true, "help": true, "completion": true, "version": true, "schema": true}
+var homeFree = map[string]bool{"kongkow": true, "help": true, "version": true, "schema": true}
 
 // readsNoData says whether cmd is one of the commands that read no data.
 func readsNoData(cmd *cobra.Command) bool {

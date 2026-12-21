@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -172,7 +173,7 @@ func TestAuditCheckAndExport(t *testing.T) {
 	if len(lines) != 3 || !strings.Contains(lines[0], `"seq":1`) || !strings.Contains(lines[1], `"channel file add"`) {
 		t.Fatalf("export: %q", b)
 	}
-	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(file); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("export mode %v", fi.Mode())
 	}
 	run(t, out.ExitConflict, "audit", "export", "--file", file)
@@ -198,7 +199,7 @@ func TestAuditCheckAndExport(t *testing.T) {
 func TestTestPicksChannels(t *testing.T) {
 	setupJobs(t)
 	run(t, 0, "channel", "file", "add", "f2", "--dir", t.TempDir())
-	run(t, 0, "channel", "file", "add", "bad", "--dir", "/dev/null/kongkow-test")
+	run(t, 0, "channel", "file", "add", "bad", "--dir", unwritableDir(t))
 	run(t, 0, "group", "create", "g")
 	run(t, 0, "group", "edit", "g", "--add", "f2")
 	count := func(want int, args ...string) {
@@ -222,8 +223,8 @@ func TestTestPicksChannels(t *testing.T) {
 // status says whether the scheduler runs and what is next.
 func TestVersionAndStatus(t *testing.T) {
 	home := setupJobs(t)
-	if got := dataOf(t, 0, "version"); !strings.Contains(got, `"contract":2`) || !strings.Contains(got, filepath.Dir(home)) {
-		t.Fatalf("version: %s", got)
+	if v, _ := runJSON(t, 0, "version")["data"].(map[string]any); v["contract"] != float64(2) || v["home"] != filepath.Dir(home) {
+		t.Fatalf("version: %v", v)
 	}
 	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", "2031-01-01 09:00")
 	got := dataOf(t, 0, "status")
