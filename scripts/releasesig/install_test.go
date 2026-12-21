@@ -140,10 +140,17 @@ func runInstall(t *testing.T, script string, rel release, checker string, env ..
 	// release does not have fails as curl -f does on a 404
 	write(filepath.Join(bin, "curl"), `#!/bin/sh
 out=
+proto=
+redir=
 while [ $# -gt 1 ]; do
   [ "$1" = -o ] && out=$2
+  [ "$1" = --proto ] && proto=$2
+  [ "$1" = --proto-redir ] && redir=$2
   shift
 done
+# install.sh must ask for HTTPS only, also after a redirect
+[ "$proto" = =https ] && [ "$redir" = =https ] || exit 1
+case $1 in https://*) ;; *) exit 1 ;; esac
 [ -n "$out" ] && [ -f "$SERVED/${1##*/}" ] || exit 22
 cp "$SERVED/${1##*/}" "$out"
 `, 0o755)

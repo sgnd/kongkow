@@ -87,14 +87,13 @@ Releases v0.0.1 to v0.3.0 have no signature. The `UNSIGNED` list of
 `install.sh` holds the sha256 of the `checksums.txt` each was released
 with, and `install.sh` installs one of them only with exactly that file.
 Each pinned file is kept in `scripts/releasesig/testdata/<version>/`, and
-a test checks that the file and the pin agree. To fill in the pins:
+a test checks that the file and the pin agree. To check a pin against the
+file GitHub serves today:
 
 ```bash
-for v in v0.0.1 v0.1.0 v0.1.1 v0.2.0 v0.3.0; do gh release download "$v" --repo sgnd/kongkow --pattern checksums.txt --dir "scripts/releasesig/testdata/$v"; done
-shasum -a 256 scripts/releasesig/testdata/*/checksums.txt
+gh release download v0.3.0 --repo sgnd/kongkow --pattern checksums.txt --dir /tmp/kongkow-pin
+shasum -a 256 /tmp/kongkow-pin/checksums.txt
 ```
-
-Then put each sha256 in place of `PIN-GOES-HERE` on its version's line.
 
 Set the key up once, in a terminal in this repository (Go and `gh`
 installed, `gh auth login` done):
@@ -120,6 +119,10 @@ installed, `gh auth login` done):
    ```bash
    gh secret set RELEASE_SIGNING_KEY --env release --repo sgnd/kongkow < ~/kongkow-release.key
    ```
-4. Keep a copy of the key file in a password manager, then delete the file.
+4. Keep a copy of the key file in a password manager, then delete the file:
+
+   ```bash
+   rm ~/kongkow-release.key
+   ```
    GitHub never shows the secret again. Without the key, no later release
    can be signed with the key that `install.sh` holds.
