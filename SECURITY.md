@@ -21,6 +21,7 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 ## How kongkow keeps you safe
 
 - Passwords and tokens live in an encrypted vault in `~/.kongkow/`. A channel names its credential (`--credential NAME`, `credential:NAME` in JSON); no command takes a value as an argument. An AI agent runs as your user and can read your files, `~/.kongkow` included: kongkow does not stop that.
+- By default the vault key is a file kongkow makes, `~/.kongkow/store.key`. With `KONGKOW_VAULT_PASS` set when the store is made, the key comes from that passphrase (scrypt) instead, and it is only as strong as the passphrase you choose: kongkow accepts any one that is not empty, and `kongkow doctor` warns when it is shorter than 15 characters.
 - Adding a credential or a networked channel, changing where a channel sends, renaming or removing a channel, publishing to a protected channel and changing a safety setting are a person's: an AI agent gets `NEEDS_PERSON` (exit 6), and `--yes` from an agent does not count.
 - An AI agent's kongkow uses your usual data folder, `~/.kongkow`. With another `KONGKOW_HOME` it stops (exit 6), and no flag lets it through. A link from `~/.kongkow` to your folder counts as the usual folder.
 - No command prints a stored credential. `credential KIND show` says its kind, its host, when it changed and the channels that use it.
