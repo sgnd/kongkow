@@ -91,7 +91,7 @@ a test checks that the file and the pin agree. To check a pin against the
 file GitHub serves today:
 
 ```bash
-gh release download v0.3.0 --repo sgnd/kongkow --pattern checksums.txt --dir /tmp/kongkow-pin
+gh release download v0.3.0 --repo sgnd/kongkow --pattern checksums.txt --dir /tmp/kongkow-pin --clobber
 shasum -a 256 /tmp/kongkow-pin/checksums.txt
 ```
 

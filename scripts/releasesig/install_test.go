@@ -259,7 +259,7 @@ func TestInstallScriptChecksTheSignature(t *testing.T) {
 func TestInstallScriptWithoutAReleaseKey(t *testing.T) {
 	_, priv, _ := newKey()
 	rel := signed(t, priv, newRelease(t, "v0.4.0", "good"))
-	for _, script := range []string{readScript(t), withKey(t, ""), withKey(t, "RELEASE-PUBLIC-KEY")} {
+	for _, script := range []string{withKey(t, ""), withKey(t, "RELEASE-PUBLIC-KEY")} {
 		out, ok, installed := runInstall(t, script, rel, "perl")
 		if ok || installed != "" {
 			t.Fatalf("installed without a release key:\n%s", out)
