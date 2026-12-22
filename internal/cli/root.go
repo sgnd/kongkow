@@ -279,7 +279,7 @@ func toErr(err error) *out.Error {
 	case errors.Is(err, dest.ErrUnreachable) && !errors.Is(err, context.Canceled):
 		e = out.Errf(out.ExitConnect, "CONNECT_FAILED", "check the network and the channel's address, then try again", "%v", err)
 	case errors.Is(err, dest.ErrRefused):
-		e = out.Errf(out.ExitRemote, "REMOTE_REFUSED", "read the service's message; a person fixes the credential with `kongkow credential KIND edit NAME`", "%v", err)
+		e = out.Errf(out.ExitRemote, "REMOTE_REFUSED", "read the service's message: a refused credential is fixed by a person with `kongkow credential KIND edit NAME`; a rate limit or a server error passes with time", "%v", err)
 	default:
 		e = out.Errf(out.ExitError, "ERROR", "read the message; `kongkow doctor` checks this computer's setup", "%v", err)
 	}

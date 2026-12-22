@@ -10,8 +10,9 @@ on:
 permissions:
   contents: read
 
-# one release at a time: two tags pushed together are released one after
-# the other, and neither run is cancelled
+# one release at a time: a second tag waits for the first. GitHub keeps only
+# one waiting run, so with three tags pushed at once the middle one is
+# cancelled and has to be run again
 concurrency:
   group: release
   cancel-in-progress: false

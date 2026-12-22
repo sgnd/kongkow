@@ -28,6 +28,12 @@ func scrubErr(err error, address string, secrets ...string) error {
 			noAnswer = &unreachable{timeout: ue.Timeout(), cancelled: errors.Is(ue.Err, context.Canceled)}
 		}
 	}
+	// A timeout while the body is read is not a *url.Error: Go reports it
+	// as a plain error whose Timeout() is true.
+	var te interface{ Timeout() bool }
+	if noAnswer == nil && (ue == nil || ue.Op != "parse") && errors.As(err, &te) && te.Timeout() {
+		noAnswer = &unreachable{timeout: true}
+	}
 	wasRefused := errors.Is(err, ErrRefused)
 	clean := hideErr(err, secrets...)
 	switch {
