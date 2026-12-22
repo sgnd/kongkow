@@ -12,7 +12,7 @@ No code changes since v0.6.0.
 What 1.0.0 states plainly:
 
 - The stops for an AI agent and protected channels are experimental and best effort: kongkow knows an agent only by the variables its tool sets ([SECURITY.md](SECURITY.md)).
-- On Linux and Windows the vault key is a file beside the store; a program that runs as your user can read both. Keep no real token in a kongkow vault on a computer where an AI session runs as the same user.
+- On every system (macOS, Linux and Windows) the vault key is a file beside the store; a program that runs as your user can read both. Keep no real token in a kongkow vault on a computer where an AI session runs as the same user.
 - `update`, `export`, `import`, `config vault keychain|passphrase`, a Bluesky server other than bsky.social and `agent mcp` are not in this release; each may come in a minor release ([docs/plan.md](docs/plan.md)).
 
 Rollback: install v0.6.0 with `KONGKOW_VERSION=v0.6.0`. Nothing else changes: the store and the commands are the same.
