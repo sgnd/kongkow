@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,4 +152,123 @@ func TestAPassphraseStoreSaysItIsLocked(t *testing.T) {
 	}
 	usePassphrase(t, "a made-up passphrase of some length")
 	runJSON(t, 0, "post", "show", "p")
+}
+
+// pathsOf adds the field paths of v, written as dataFields writes them.
+func pathsOf(v any, prefix string, paths map[string]bool) {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			paths[prefix+k] = true
+			pathsOf(x, prefix+k+".", paths)
+		}
+	case []any:
+		p := strings.TrimSuffix(prefix, ".") + "[]."
+		for _, x := range v {
+			pathsOf(x, p, paths)
+		}
+	}
+}
+
+// listed reports whether path is in fields, or sits inside a listed field
+// that lists no fields of its own (a map, whose keys vary).
+func listed(path string, fields []string) bool {
+	if slices.Contains(fields, path) {
+		return true
+	}
+	for _, f := range fields {
+		inside := strings.HasPrefix(path, f+".") || strings.HasPrefix(path, f+"[].")
+		if inside && !slices.ContainsFunc(fields, func(g string) bool { return strings.HasPrefix(g, f+".") || strings.HasPrefix(g, f+"[].") }) {
+			return true
+		}
+	}
+	return false
+}
+
+// Every command of the schema lists the fields of its data, and what each
+// command prints holds no field its list lacks.
+func TestSchemaListsTheDataFields(t *testing.T) {
+	sc := schemaOf(newRoot())
+	used := map[string]bool{}
+	for _, c := range sc.Commands {
+		used[dataKey(c.Path)] = true
+		if len(c.Data) == 0 {
+			t.Errorf("%s lists no data fields", c.Path)
+		}
+	}
+	for k := range printed {
+		if !used[k] {
+			t.Errorf("printed names %q, which is no command", k)
+		}
+	}
+
+	outDir := setupJobs(t)
+	setCred(t, "tg", "MADE-UP", "telegram")
+	run(t, 0, "channel", "telegram", "add", "tg", "--chat", "1", "--credential", "tg")
+	run(t, 0, "group", "create", "g", "--title", "G")
+	run(t, 0, "group", "edit", "g", "--add", "n1,f1")
+	run(t, 0, "post", "publish", "n1", "--to", "@g")
+	future := time.Now().Add(48 * time.Hour).Format("2006-01-02 15:04")
+	runs := [][]string{
+		{"list"}, {"status"}, {"version"}, {"schema"}, {"doctor", "--offline"}, {"config", "show"}, {"config", "get", "audit"},
+		{"bookmark", "add", "b", "--url", "https://example.com"}, {"bookmark", "edit", "b", "--title", "B"},
+		{"bookmark", "show", "b"}, {"bookmark", "list"}, {"bookmark", "rename", "b", "b2"}, {"bookmark", "remove", "b2"},
+		{"channel", "file", "add", "f2", "--dir", outDir}, {"channel", "file", "edit", "f2", "--notes", "x"},
+		{"channel", "file", "show", "f1"}, {"channel", "telegram", "show", "tg"}, {"channel", "file", "list"},
+		{"channel", "file", "test", "f1"}, {"channel", "file", "rename", "f2", "f3"}, {"channel", "file", "remove", "f3"},
+		{"channel", "telegram", "info", "tg", "--dry-run"},
+		{"credential", "list"}, {"credential", "token", "list"}, {"credential", "token", "show", "tg"},
+		{"group", "show", "g"}, {"group", "list"}, {"group", "create", "g2"}, {"group", "rename", "g2", "g3"}, {"group", "remove", "g3"},
+		{"post", "create", "p2", "--body", "x"}, {"post", "edit", "p2", "--title", "T"}, {"post", "list"}, {"post", "show", "n1"},
+		{"post", "rename", "p2", "p3"}, {"post", "remove", "p3"}, {"post", "publish", "n1", "--to", "f1", "--dry-run"},
+		{"post", "publish", "n1", "--to", "f1", "--at", future}, {"schedule", "list"}, {"schedule", "start", "--once"},
+		{"schedule", "stop"}, {"test", "f1"}, {"audit", "list"}, {"audit", "check"},
+		{"audit", "export", "--file", filepath.Join(t.TempDir(), "audit.jsonl")},
+	}
+	for _, args := range runs {
+		env := runJSON(t, 0, args...)
+		path, _ := env["command"].(string)
+		paths := map[string]bool{}
+		pathsOf(env["data"], "", paths)
+		want := dataFields(path)
+		for p := range paths {
+			if !listed(p, want) {
+				t.Errorf("%v prints %s, which the schema of %q does not list (%v)", args, p, path, want)
+			}
+		}
+	}
+	id := addDue(t, "n1", "f1")
+	if err := store.Update(func(s *store.State) error { s.Items[id].At = time.Now().Add(time.Hour); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"schedule", "show", id}, {"schedule", "edit", id, "--at", future}, {"schedule", "remove", id}} {
+		env := runJSON(t, 0, args...)
+		paths := map[string]bool{}
+		pathsOf(env["data"], "", paths)
+		for p := range paths {
+			if want := dataFields(args[0] + " " + args[1]); !listed(p, want) {
+				t.Errorf("%v prints %s, which the schema does not list (%v)", args, p, want)
+			}
+		}
+	}
+}
+
+// audit list and audit export give each entry's time in UTC, as every other
+// time kongkow prints, whatever the computer's zone.
+func TestAuditTimeIsUTC(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("east", 7*3600)
+	t.Cleanup(func() { time.Local = old })
+	freshCLI(t)
+	runJSON(t, 0, "post", "create", "p", "--body", "hi")
+	env := runJSON(t, 0, "audit", "list")
+	entries, _ := env["data"].(map[string]any)["entries"].([]any)
+	if len(entries) == 0 {
+		t.Fatal("no audit entry")
+	}
+	for _, e := range entries {
+		if tm := fmt.Sprint(e.(map[string]any)["time"]); !strings.HasSuffix(tm, "Z") {
+			t.Errorf("audit time %s is not UTC", tm)
+		}
+	}
 }

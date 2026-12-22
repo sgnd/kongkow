@@ -81,7 +81,8 @@ add it again under a name of its own.
 
 The grammar: `kongkow channel PROVIDER VERB NAME` for what you connect,
 `kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the
-rest. `kongkow schema` lists every command, flag, error code and exit code.
+rest. `kongkow schema` lists every command with its flags and the fields of its
+`data`, and every error code and exit code.
 Coming from v0.3.0? The [CHANGELOG](CHANGELOG.md) has the table of old to
 new commands.
 
@@ -110,7 +111,7 @@ new commands.
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
 | `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use kongkow |
 | `version` | Version, output contract and home folder |
-| `schema` | Every command, flag, error code and exit code, machine-readable |
+| `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
 
 ## Run the scheduler
 

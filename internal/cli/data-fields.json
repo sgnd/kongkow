@@ -1,0 +1,438 @@
+{
+  "agent skill install": [
+    "files",
+    "files[].action",
+    "files[].backup",
+    "files[].path"
+  ],
+  "agent skill uninstall": [
+    "files",
+    "files[].action",
+    "files[].backup",
+    "files[].path"
+  ],
+  "audit check": [
+    "entries",
+    "ok"
+  ],
+  "audit export": [
+    "action",
+    "entries",
+    "file"
+  ],
+  "audit list": [
+    "entries",
+    "entries[].record",
+    "entries[].seq",
+    "entries[].time"
+  ],
+  "bookmark add": [
+    "action",
+    "name"
+  ],
+  "bookmark edit": [
+    "action",
+    "name"
+  ],
+  "bookmark list": [
+    "bookmarks",
+    "bookmarks[].name",
+    "bookmarks[].tags",
+    "bookmarks[].title",
+    "bookmarks[].url"
+  ],
+  "bookmark remove": [
+    "action",
+    "name"
+  ],
+  "bookmark rename": [
+    "action",
+    "name",
+    "new"
+  ],
+  "bookmark show": [
+    "created_at",
+    "name",
+    "notes",
+    "tags",
+    "title",
+    "updated_at",
+    "url"
+  ],
+  "channel PROVIDER add": [
+    "action",
+    "name",
+    "provider"
+  ],
+  "channel PROVIDER edit": [
+    "action",
+    "name",
+    "provider"
+  ],
+  "channel PROVIDER info": [
+    "account",
+    "action",
+    "channel",
+    "image_bytes",
+    "images",
+    "provider",
+    "text_limit"
+  ],
+  "channel PROVIDER list": [
+    "channels",
+    "channels[].chat",
+    "channels[].created_at",
+    "channels[].credential",
+    "channels[].dir",
+    "channels[].name",
+    "channels[].notes",
+    "channels[].protected",
+    "channels[].provider",
+    "channels[].server",
+    "channels[].slots",
+    "channels[].tags",
+    "channels[].updated_at"
+  ],
+  "channel PROVIDER remove": [
+    "action",
+    "cancelled",
+    "name",
+    "provider"
+  ],
+  "channel PROVIDER rename": [
+    "action",
+    "name",
+    "new",
+    "provider"
+  ],
+  "channel PROVIDER show": [
+    "chat",
+    "created_at",
+    "credential",
+    "dir",
+    "groups",
+    "name",
+    "notes",
+    "protected",
+    "provider",
+    "server",
+    "slots",
+    "tags",
+    "updated_at"
+  ],
+  "channel PROVIDER test": [
+    "channel",
+    "code",
+    "detail",
+    "error",
+    "ok",
+    "provider",
+    "to"
+  ],
+  "config get": [
+    "default",
+    "key",
+    "meaning",
+    "safety",
+    "value"
+  ],
+  "config set": [
+    "default",
+    "key",
+    "meaning",
+    "safety",
+    "value"
+  ],
+  "config show": [
+    "home",
+    "settings",
+    "settings[].default",
+    "settings[].key",
+    "settings[].meaning",
+    "settings[].safety",
+    "settings[].value",
+    "store"
+  ],
+  "credential KIND add": [
+    "action",
+    "host",
+    "kind",
+    "name",
+    "provider"
+  ],
+  "credential KIND edit": [
+    "action",
+    "host",
+    "kind",
+    "name",
+    "provider"
+  ],
+  "credential KIND list": [
+    "credentials",
+    "credentials[].host",
+    "credentials[].kind",
+    "credentials[].name",
+    "credentials[].provider",
+    "credentials[].updated_at",
+    "credentials[].used_by",
+    "credentials[].user"
+  ],
+  "credential KIND remove": [
+    "action",
+    "name"
+  ],
+  "credential KIND rename": [
+    "action",
+    "name",
+    "new"
+  ],
+  "credential KIND show": [
+    "host",
+    "kind",
+    "name",
+    "provider",
+    "updated_at",
+    "used_by",
+    "user"
+  ],
+  "credential list": [
+    "credentials",
+    "credentials[].host",
+    "credentials[].kind",
+    "credentials[].name",
+    "credentials[].provider",
+    "credentials[].updated_at",
+    "credentials[].used_by",
+    "credentials[].user"
+  ],
+  "doctor": [
+    "checks",
+    "checks[].detail",
+    "checks[].name",
+    "checks[].ok"
+  ],
+  "group create": [
+    "action",
+    "name"
+  ],
+  "group edit": [
+    "action",
+    "name"
+  ],
+  "group list": [
+    "groups",
+    "groups[].channels",
+    "groups[].name",
+    "groups[].posts",
+    "groups[].title"
+  ],
+  "group remove": [
+    "action",
+    "name"
+  ],
+  "group rename": [
+    "action",
+    "name",
+    "new"
+  ],
+  "group show": [
+    "channels",
+    "created_at",
+    "name",
+    "notes",
+    "posts",
+    "tags",
+    "title",
+    "updated_at"
+  ],
+  "list": [
+    "items",
+    "items[].info",
+    "items[].name",
+    "items[].type"
+  ],
+  "post create": [
+    "action",
+    "name"
+  ],
+  "post edit": [
+    "action",
+    "name"
+  ],
+  "post list": [
+    "posts",
+    "posts[].bytes",
+    "posts[].groups",
+    "posts[].media",
+    "posts[].name",
+    "posts[].tags",
+    "posts[].title"
+  ],
+  "post publish": [
+    "post",
+    "results",
+    "results[].at",
+    "results[].channel",
+    "results[].detail",
+    "results[].error",
+    "results[].id",
+    "results[].path",
+    "results[].provider",
+    "results[].status",
+    "results[].url"
+  ],
+  "post remove": [
+    "action",
+    "name"
+  ],
+  "post rename": [
+    "action",
+    "name",
+    "new"
+  ],
+  "post show": [
+    "alt",
+    "body",
+    "created_at",
+    "groups",
+    "media",
+    "name",
+    "notes",
+    "published",
+    "published[].at",
+    "published[].channel",
+    "published[].url",
+    "scheduled",
+    "tags",
+    "title",
+    "updated_at"
+  ],
+  "schedule edit": [
+    "action",
+    "at",
+    "id"
+  ],
+  "schedule list": [
+    "items",
+    "items[].approved",
+    "items[].at",
+    "items[].channel",
+    "items[].created_at",
+    "items[].held_by",
+    "items[].id",
+    "items[].post",
+    "items[].result",
+    "items[].status",
+    "items[].updated_at",
+    "items[].url"
+  ],
+  "schedule remove": [
+    "action",
+    "id"
+  ],
+  "schedule show": [
+    "approved",
+    "at",
+    "channel",
+    "created_at",
+    "held_by",
+    "id",
+    "post",
+    "result",
+    "status",
+    "updated_at",
+    "url"
+  ],
+  "schedule start": [
+    "pending",
+    "ran",
+    "ran[].approved",
+    "ran[].at",
+    "ran[].channel",
+    "ran[].created_at",
+    "ran[].held_by",
+    "ran[].id",
+    "ran[].post",
+    "ran[].result",
+    "ran[].status",
+    "ran[].updated_at",
+    "ran[].url"
+  ],
+  "schedule stop": [
+    "action"
+  ],
+  "schema": [
+    "commands",
+    "commands[].agent",
+    "commands[].data",
+    "commands[].flags",
+    "commands[].flags[].default",
+    "commands[].flags[].name",
+    "commands[].flags[].short",
+    "commands[].flags[].type",
+    "commands[].flags[].usage",
+    "commands[].path",
+    "commands[].short",
+    "commands[].use",
+    "contract",
+    "errors",
+    "errors[].code",
+    "errors[].exit",
+    "exits",
+    "exits[].code",
+    "exits[].meaning",
+    "global_flags",
+    "global_flags[].default",
+    "global_flags[].name",
+    "global_flags[].short",
+    "global_flags[].type",
+    "global_flags[].usage"
+  ],
+  "status": [
+    "failed",
+    "failed[].approved",
+    "failed[].at",
+    "failed[].channel",
+    "failed[].created_at",
+    "failed[].held_by",
+    "failed[].id",
+    "failed[].post",
+    "failed[].result",
+    "failed[].status",
+    "failed[].updated_at",
+    "failed[].url",
+    "next",
+    "next[].approved",
+    "next[].at",
+    "next[].channel",
+    "next[].created_at",
+    "next[].held_by",
+    "next[].id",
+    "next[].post",
+    "next[].result",
+    "next[].status",
+    "next[].updated_at",
+    "next[].url",
+    "scheduler",
+    "scheduler.last_round",
+    "scheduler.running"
+  ],
+  "test": [
+    "results",
+    "results[].channel",
+    "results[].code",
+    "results[].detail",
+    "results[].error",
+    "results[].ok",
+    "results[].provider",
+    "results[].to"
+  ],
+  "version": [
+    "arch",
+    "contract",
+    "go",
+    "home",
+    "os",
+    "version"
+  ]
+}

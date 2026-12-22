@@ -119,7 +119,7 @@ flag on the command line.
 - `kongkow schedule show`: Show one scheduled item: post, channel, time, state, result and the live link
 - `kongkow schedule start`: Run the scheduler in the foreground: send what is due, then wait
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit
-- `kongkow schema`: Every command, flag, error code and exit code, machine-readable
+- `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
 - `kongkow status`: Whether the scheduler runs, the next items and those that failed in the last 7 days; it only shows
 - `kongkow test`: Test channels: each one's own test; none named tests every channel
 - `kongkow version`: Print kongkow's version, its output contract and its home folder

@@ -127,7 +127,7 @@ section 6. Times are RFC 3339 or `YYYY-MM-DD HH:MM` in local time.
 | `config vault passphrase` | | Makes a new passphrase (256 bits, shown once as words) and seals everything again. The person never chooses it. Person only. |
 | `update` | `[--version vX.Y.Z]` | Installs the newest release, checked against its published checksum. An older version needs `--yes`. |
 | `version` | | Version, contract number and home folder. |
-| `schema` | | Every command, flag, error code and exit code, machine-readable. The skill, the docs and the tree page are checked against it. |
+| `schema` | | Every command with its flags and data fields, every error code and exit code, machine-readable. The skill, the docs and the tree page are checked against it. |
 
 Settings in v0.4.0:
 
