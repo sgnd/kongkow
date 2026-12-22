@@ -71,6 +71,21 @@ CLA-Signed-By: <login> (#<number>, <YYYY-MM-DD>)
 Never delete the `cla-signatures` branch: it holds the signatures given to
 the old bot before 2026-11-23.
 
+## The Homebrew formula
+
+For maintainers. `brew install sgnd/tap/kongkow` reads
+`Formula/kongkow.rb` in [sgnd/homebrew-tap](https://github.com/sgnd/homebrew-tap).
+The [release workflow](.github/workflows/release.yml) writes that file on
+every tag that is the highest version, with
+[`scripts/homebrew-formula.sh`](scripts/homebrew-formula.sh) and the
+`checksums.txt` it has just signed, and pushes it with a deploy key that
+can write to the tap only. The private half of that key is the secret
+`HOMEBREW_TAP_DEPLOY_KEY` of the environment `release`. Nobody edits the
+formula by hand. To make a new key: `ssh-keygen -t ed25519 -N "" -f KEY`,
+add `KEY.pub` as a deploy key with write access on the tap, store `KEY`
+with `gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo sgnd/kongkow --env release < KEY`,
+then delete both files.
+
 ## The release signing key
 
 For maintainers. [`install.sh`](install.sh) installs a release after v0.3.0

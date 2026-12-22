@@ -32,6 +32,14 @@ On macOS or Linux, open a terminal and paste:
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/sgnd/kongkow/main/install.sh | sh
 ```
 
+With Homebrew, on macOS or Linux:
+
+```bash
+brew install sgnd/tap/kongkow
+```
+
+With Go: `go install github.com/sgnd/kongkow/cmd/kongkow@latest`.
+
 On Windows, download `kongkow_windows_amd64.zip` from
 [Releases](https://github.com/sgnd/kongkow/releases) and put `kongkow.exe`
 in a folder on your `PATH`.

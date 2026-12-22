@@ -89,6 +89,7 @@ jobs:
       # only the highest version is the latest release, which install.sh
       # installs by default: a patch for an older line is not
       - name: Publish the release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -97,3 +98,29 @@ jobs:
           latest=false
           [ "$highest" = "$GITHUB_REF_NAME" ] && latest=true
           gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag --latest="$latest"
+          echo "latest=$latest" >>"$GITHUB_OUTPUT"
+      # the formula in sgnd/homebrew-tap follows the latest release; its
+      # SHA-256 lines come from the checksums.txt this job just signed. The
+      # deploy key can write to that one repository only
+      # (CONTRIBUTING.md, "The Homebrew formula")
+      - name: Update the Homebrew formula
+        if: steps.publish.outputs.latest == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          [ -n "$DEPLOY_KEY" ] || { echo "::error::the secret HOMEBREW_TAP_DEPLOY_KEY is missing"; exit 1; }
+          key="$RUNNER_TEMP/tap-key"
+          hosts="$RUNNER_TEMP/known_hosts"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" >"$key")
+          # GitHub's published host key, so the push goes to github.com only
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          git clone --depth 1 git@github.com:sgnd/homebrew-tap.git "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula"
+          scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist/checksums.txt >"$RUNNER_TEMP/tap/Formula/kongkow.rb"
+          cd "$RUNNER_TEMP/tap"
+          git add Formula/kongkow.rb
+          if git diff --cached --quiet; then echo "the formula is already $GITHUB_REF_NAME"; exit 0; fi
+          git -c user.name="kongkow release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "kongkow $GITHUB_REF_NAME"
+          git push origin HEAD:main
