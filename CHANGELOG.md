@@ -3,6 +3,36 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v0.6.0 - 2026-12-22
+
+The command and JSON contract before 1.0.0: errors say what kind of failure they are.
+
+Changed:
+
+- A wrong number of arguments is `USAGE` (exit 2), not `ERROR` (exit 1). An unknown command, an unknown flag or a wrong argument count prints in the format `-o` asked for.
+- Network failures have their own codes: `CONNECT_FAILED` (exit 4), `TIMEOUT` (exit 7), `REMOTE_REFUSED` (exit 5), for `post publish` to one channel and for `channel PROVIDER test` and `info`. Rows of `test` carry the same codes; `test` still exits 1.
+- `VAULT_LOCKED` (exit 1) for a passphrase store opened without `KONGKOW_VAULT_PASS` or with another one. Before, this was `ERROR` or `STATE_CORRUPT`.
+- A new store refuses a passphrase shorter than 15 characters. Existing stores still open, and `kongkow doctor` warns.
+- A relative `--dir` or `--media` is stored as a full path, and a missing `--media` file is refused when a post is created or edited.
+
+New:
+
+- `kongkow schema` lists each command's `data` fields.
+- A failed audit-log write is a warning.
+
+Fixed:
+
+- `audit list` and `audit export` give times in UTC.
+
+What to do after the update:
+
+- Scripts that read exit 1 for a usage or network error read the new codes and exits.
+- A channel or post saved before this release with a relative `--dir` or `--media` path keeps it: edit it once with a full path.
+
+Docs: the AI agent stops and protected channels are experimental and best effort (kongkow knows an agent only by the variables its tool sets); `audit check` does not detect an older copy of the whole store; the launchd example logs under your own folder. Release: only the highest version is marked latest, and release runs queue.
+
+Rollback: install v0.5.0 with `KONGKOW_VERSION=v0.5.0`. The store format is the same; paths stored in full stay full.
+
 ## v0.5.0 - 2026-12-22
 
 Changed: a scheduled item to a protected channel is sent only with a person's yes. The yes is stored with the item when a person runs `post publish ... --yes` or `schedule edit ... --yes`, and it holds only while the post and its image files are unchanged since. Before, a person's item to a protected channel failed under the scheduler as [docs/self-host.md](docs/self-host.md) runs it.
