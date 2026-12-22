@@ -52,6 +52,32 @@ kongkow version
 
 To build from a clone instead: `make build`, then `./bin/kongkow version`.
 
+To check a download by hand before you run it, see
+[SECURITY.md](SECURITY.md#check-a-download-by-hand).
+
+## Uninstall
+
+First take the agent skill out, as it lives outside kongkow's folders:
+`kongkow agent skill uninstall` (and `kongkow agent skill uninstall
+--project` in each folder where you installed it with `--project`). If you
+run the scheduler under launchd or systemd, stop and remove that service
+([docs/self-host.md](docs/self-host.md)). Then remove the binary the way you
+installed it:
+
+| Installed with | Remove with |
+|---|---|
+| `install.sh` | `rm "$(command -v kongkow)"`: the one file it wrote, in `/usr/local/bin`, `~/.local/bin` or your `KONGKOW_INSTALL_DIR` |
+| The archive from Releases | Delete the `kongkow` (`kongkow.exe` on Windows) you put on your `PATH` |
+| Homebrew | `brew uninstall kongkow`; `brew untap sgnd/tap` if you added the tap only for kongkow |
+| `go install` | `rm "$(go env GOPATH)/bin/kongkow"` (in `$(go env GOBIN)` when that is set) |
+
+None of these touches your data. `~/.kongkow` (or your `KONGKOW_HOME`) keeps
+your channels, posts, schedule, the encrypted vault with your credentials,
+its key `store.key`, and the audit log, so a new install finds them again. To
+delete them for good, stop the scheduler, save `kongkow audit export` if you
+want the log, then remove the folder yourself: `rm -rf ~/.kongkow`. That
+cannot be undone.
+
 ## First commands
 
 ```bash

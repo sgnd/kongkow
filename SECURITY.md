@@ -29,8 +29,34 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 - No command prints a stored credential. `credential KIND show` says its kind, its host, when it changed and the channels that use it.
 - Each credential is added for one provider and its host, and kongkow sends it to that host only. A channel that names a credential added for another host is refused when it is saved and when anything would send to it (exit 6), and no flag lets it through. To use a value with another host, a person adds it again under a name of its own. A Mastodon instance address must use https.
 - Do not read `~/.kongkow`, `store.key` or `.env` files on this computer as an agent, and do not change `KONGKOW_HOME`.
-- Releases are signed. The release workflow signs `checksums.txt` with the project's Ed25519 key (`checksums.txt.sig`); `checksums.txt` lists every archive and `install.sh`, and its first line names the version. [`install.sh`](install.sh) refuses a release whose signature does not match the public key written in it, or that names another version, and then checks the archive against `checksums.txt`. Releases up to v0.3.0 have no signature; `install.sh` installs one only with the exact `checksums.txt` it was released with, and, when no version is asked for, refuses a newest release older than v0.3.0.
+- Releases are signed. The release workflow signs `checksums.txt` with the project's Ed25519 key (`checksums.txt.sig`); `checksums.txt` lists every archive and `install.sh`, and its first line names the version. [`install.sh`](install.sh) refuses a release whose signature does not match the public key written in it, or that names another version, and then checks the archive against `checksums.txt`. To check by hand, see "Check a download by hand" below. Releases up to v0.3.0 have no signature; `install.sh` installs one only with the exact `checksums.txt` it was released with, and, when no version is asked for, refuses a newest release older than v0.3.0.
 - Every archive has build provenance from the release workflow. Check a download with `gh attestation verify kongkow_linux_amd64.tar.gz --repo sgnd/kongkow` (any archive name of the release).
+
+## Check a download by hand
+
+`install.sh` does these checks for you. To make them yourself on an archive
+from [Releases](https://github.com/sgnd/kongkow/releases), download the
+archive, `checksums.txt` and `checksums.txt.sig` into one folder and run,
+with your archive's name in the last line:
+
+```sh
+printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'MCowBQYDK2VwAyEAzR1BPYqMvHg6VN4YNP/srBX8svRTvIUQXZiTrxcscck=' '-----END PUBLIC KEY-----' >kongkow.pub
+head -n 1 checksums.txt.sig | openssl base64 -d -A >checksums.txt.bin
+openssl pkeyutl -verify -pubin -inkey kongkow.pub -rawin -in checksums.txt -sigfile checksums.txt.bin
+grep ' kongkow_linux_amd64.tar.gz$' checksums.txt | shasum -a 256 -c
+```
+
+The first three lines check that the kongkow project signed `checksums.txt`
+(OpenSSL 3 prints `Signature Verified Successfully`; the `openssl` of macOS
+is LibreSSL, which cannot check this signature, so use OpenSSL 3 from
+Homebrew). The key is the one in [`install.sh`](install.sh). The last line
+checks the archive against it and prints `kongkow_linux_amd64.tar.gz: OK`.
+It picks the archive's line with `grep` because the first line of
+`checksums.txt` names the version (`kongkow-release v1.0.0 2026-12-22`), and
+`shasum -c` on the whole file warns that this line is "improperly
+formatted". On Linux, `sha256sum -c` in place of `shasum -a 256 -c` does the
+same. Check the first line yourself too: it must name the version you
+downloaded.
 
 ## Privacy
 
