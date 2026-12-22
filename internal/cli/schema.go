@@ -14,6 +14,9 @@ import (
 // reads the source and fails when a code is missing here.
 var errorCodes = map[string]int{
 	"ERROR":                   out.ExitError,
+	"CONNECT_FAILED":          out.ExitConnect,
+	"TIMEOUT":                 out.ExitTimeout,
+	"REMOTE_REFUSED":          out.ExitRemote,
 	"USAGE":                   out.ExitUsage,
 	"EXISTS":                  out.ExitConflict,
 	"CHANNEL_NOT_FOUND":       out.ExitNotFound,
@@ -40,6 +43,7 @@ var errorCodes = map[string]int{
 	"STORE_NEWER":             out.ExitError,
 	"STORE_KEY_CHANGED":       out.ExitError,
 	"STATE_CORRUPT":           out.ExitError,
+	"VAULT_LOCKED":            out.ExitError,
 	"MIGRATION_PENDING":       out.ExitConflict,
 	"WRITE_FAILED":            out.ExitError,
 	"NO_FOLDER":               out.ExitError,
@@ -77,6 +81,7 @@ type schemaCommand struct {
 	Short string       `json:"short"`
 	Agent string       `json:"agent"`
 	Flags []schemaFlag `json:"flags"`
+	Data  []string     `json:"data"`
 }
 
 type schemaError struct {
@@ -110,7 +115,8 @@ func flagsOf(fs *pflag.FlagSet) []schemaFlag {
 }
 
 // schemaOf is every command of root that runs and holds no others, with
-// its flags, every error code and every exit code.
+// its flags and the fields of its data, every error code and every exit
+// code.
 func schemaOf(root *cobra.Command) schemaResult {
 	r := schemaResult{Contract: out.Contract, Commands: []schemaCommand{}, GlobalFlags: flagsOf(root.PersistentFlags())}
 	var walk func(c *cobra.Command)
@@ -124,6 +130,7 @@ func schemaOf(root *cobra.Command) schemaResult {
 				r.Commands = append(r.Commands, schemaCommand{
 					Path: strings.Join(strings.Fields(sub.CommandPath())[1:], " "), Use: string(use),
 					Short: sub.Short, Agent: ruleOf(sub), Flags: flagsOf(sub.LocalNonPersistentFlags()),
+					Data: dataFields(strings.Join(strings.Fields(sub.CommandPath())[1:], " ")),
 				})
 			}
 			walk(sub)
@@ -142,7 +149,7 @@ func schemaOf(root *cobra.Command) schemaResult {
 func schemaCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "schema",
-		Short: "Every command, flag, error code and exit code, machine-readable",
+		Short: "Every command with its flags and data fields, every error code and exit code, machine-readable",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out.P.Print("schema", schemaOf(cmd.Root()), nil)

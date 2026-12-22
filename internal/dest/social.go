@@ -303,7 +303,7 @@ func rawCall(ctx context.Context, method, u, bearer, contentType string, body io
 		if msg == "" {
 			msg = http.StatusText(resp.StatusCode)
 		}
-		return out.Errorf("%s (HTTP %d)", hide(msg, secrets...), resp.StatusCode)
+		return &refused{out.Errorf("%s (HTTP %d)", hide(msg, secrets...), resp.StatusCode)}
 	}
 	if dst != nil {
 		if err := json.Unmarshal(raw, dst); err != nil {

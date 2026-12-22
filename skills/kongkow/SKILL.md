@@ -37,7 +37,8 @@ a networked channel, changing where a channel sends, renaming or removing a
 channel, publishing to a protected channel, a safety setting, the
 home-wide skill install. kongkow stops you there with `NEEDS_PERSON`
 (exit 6) and names the command for the person to run; `--yes` from you does
-not count. Set `KONGKOW_AGENT=1` if you run under a PTY and kongkow does
+not count. These stops are experimental: kongkow knows you only by the
+variables your tool sets, so never unset them. Set `KONGKOW_AGENT=1` if you run under a PTY and kongkow does
 not already recognise your agent.
 
 ## Rules
@@ -142,7 +143,7 @@ not already recognise your agent.
 - `kongkow schedule show`: Show one scheduled item: post, channel, time, state, result and the live link
 - `kongkow schedule start`: Run the scheduler in the foreground: send what is due, then wait
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit
-- `kongkow schema`: Every command, flag, error code and exit code, machine-readable
+- `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
 - `kongkow status`: Whether the scheduler runs, the next items and those that failed in the last 7 days; it only shows
 - `kongkow test`: Test channels: each one's own test; none named tests every channel
 - `kongkow version`: Print kongkow's version, its output contract and its home folder
@@ -151,7 +152,7 @@ not already recognise your agent.
 
 ```bash
 kongkow post create hello --title Hi --body 'Hello'
-kongkow channel file add local --dir /tmp/kongkow-out
+kongkow channel file add local --dir ~/kongkow-out
 kongkow post publish hello --to local --dry-run
 kongkow post publish hello --to local
 kongkow credential list   # names, kinds and hosts, never values

@@ -362,6 +362,12 @@ func TestMediaCheckedBeforeSend(t *testing.T) {
 
 func TestAltText(t *testing.T) {
 	setupJobs(t)
+	t.Chdir(t.TempDir())
+	for _, f := range []string{"x.png", "y.png", "z.png"} {
+		if err := os.WriteFile(f, []byte("made-up image"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	run(t, out.ExitUsage, "post", "create", "a", "--media", "x.png", "--alt", "one", "--alt", "two")
 	run(t, 0, "post", "create", "a", "--media", "x.png,y.png", "--alt", "one, with a comma", "--alt", "two")
 	st, err := store.Load()

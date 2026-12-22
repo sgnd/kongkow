@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -409,7 +410,8 @@ func TestACredentialNameCheckDoesNotTakeAReadErrorForFound(t *testing.T) {
 	t.Setenv("KONGKOW_VAULT_PASS", "")
 	vault.TakeUnlockEnv()
 	err := checkCredentialName("Bad.Name")
-	if err == nil || !strings.Contains(err.Error(), vault.ErrLocked.Error()) {
+	var e *out.Error
+	if !errors.As(err, &e) || e.Code != "VAULT_LOCKED" {
 		t.Fatalf("want the locked vault's error, got %v", err)
 	}
 }

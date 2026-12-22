@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"runtime/debug"
@@ -49,6 +50,7 @@ func executeArgs(args []string) int {
 	if f, ok := outputFormat(os.Getenv("KONGKOW_OUTPUT")); ok {
 		out.P.Format = f
 	}
+	begun = false
 	root := newRoot()
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
@@ -59,6 +61,12 @@ func executeArgs(args []string) int {
 	if errors.As(err, &ec) {
 		return int(ec)
 	}
+	if !begun { // it failed before PersistentPreRunE: an unknown command or flag
+		if g.output == "" {
+			g.output = outputFlag(args)
+		}
+		_, _ = begin() // a wrong -o keeps the format from KONGKOW_OUTPUT or the terminal
+	}
 	var oe *out.Error
 	if !errors.As(err, &oe) && strings.HasPrefix(err.Error(), "unknown command") {
 		err = out.Usage("%v", err) // a command that is not in the tree, a removed one included
@@ -68,6 +76,27 @@ func executeArgs(args []string) int {
 		name = envelopeName(cmd)
 	}
 	return out.P.Fail(name, toErr(err))
+}
+
+// outputFlag is the value of -o or --output in args, read by hand for a
+// command that failed before cobra read its flags.
+func outputFlag(args []string) string {
+	v := ""
+	for i, a := range args {
+		switch {
+		case a == "--":
+			return v
+		case a == "-o" || a == "--output":
+			if i+1 < len(args) {
+				v = args[i+1]
+			}
+		case strings.HasPrefix(a, "--output="):
+			v = strings.TrimPrefix(a, "--output=")
+		case strings.HasPrefix(a, "-o"):
+			v = strings.TrimPrefix(strings.TrimPrefix(a, "-o"), "=")
+		}
+	}
+	return v
 }
 
 func isRelease(v string) bool {
@@ -99,32 +128,10 @@ func newRoot() *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			out.P.Reset()
-			out.P.Start = time.Now()
-			out.P.Version = Version
-			out.P.DryRun = g.dryRun
-			store.DryRun = g.dryRun
-			fromSetting := false
-			switch {
-			case g.output != "":
-				f, ok := outputFormat(g.output)
-				if !ok {
-					return out.Usage("-o is json or text, not %s", out.Quote(g.output))
-				}
-				out.P.Format = f
-			default:
-				if f, ok := outputFormat(os.Getenv("KONGKOW_OUTPUT")); ok {
-					out.P.Format = f
-				} else {
-					fromSetting = true
-					if term.IsTerminal(int(os.Stdout.Fd())) {
-						out.P.Format = "text"
-					} else {
-						out.P.Format = "json"
-					}
-				}
+			fromSetting, err := begin()
+			if err != nil {
+				return err
 			}
-			out.P.Pretty = g.pretty
 			if err := guardHome(cmd); err != nil {
 				return err
 			}
@@ -168,7 +175,62 @@ func newRoot() *cobra.Command {
 		doctorCmd(),
 	)
 	nouns(root)
+	usageOnArgs(root)
 	return root
+}
+
+// begun is whether begin ran in this run.
+var begun bool
+
+// begin sets up the printer for one run: the time, the dry-run mode and the
+// output format. fromSetting is true when neither -o nor KONGKOW_OUTPUT chose
+// the format, so the store's setting may.
+func begin() (fromSetting bool, err error) {
+	begun = true
+	out.P.Reset()
+	out.P.Start = time.Now()
+	out.P.Version = Version
+	out.P.DryRun = g.dryRun
+	store.DryRun = g.dryRun
+	out.P.Pretty = g.pretty
+	if g.output != "" {
+		f, ok := outputFormat(g.output)
+		if !ok {
+			return false, out.Usage("-o is json or text, not %s", out.Quote(g.output))
+		}
+		out.P.Format = f
+		return false, nil
+	}
+	if f, ok := outputFormat(os.Getenv("KONGKOW_OUTPUT")); ok {
+		out.P.Format = f
+		return false, nil
+	}
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		out.P.Format = "text"
+	} else {
+		out.P.Format = "json"
+	}
+	return true, nil
+}
+
+// usageOnArgs makes a wrong number of arguments a usage error, exit 2, in
+// the format -o asked for. cobra checks the count before PersistentPreRunE,
+// so begin runs here first.
+func usageOnArgs(c *cobra.Command) {
+	for _, sub := range c.Commands() {
+		if check := sub.Args; check != nil {
+			sub.Args = func(cmd *cobra.Command, args []string) error {
+				if check(cmd, args) == nil {
+					return nil
+				}
+				if _, err := begin(); err != nil {
+					return err
+				}
+				return out.Usage("wrong number of arguments (%d) for %s", len(args), commandLine(cmd))
+			}
+		}
+		usageOnArgs(sub)
+	}
 }
 
 // nouns gives every command that holds others, below root, a run that
@@ -210,7 +272,15 @@ func applyOutputSetting() {
 // forgot to clean its own error does not show one.
 func toErr(err error) *out.Error {
 	var e *out.Error
-	if !errors.As(err, &e) {
+	switch {
+	case errors.As(err, &e):
+	case errors.Is(err, dest.ErrTimeout):
+		e = out.Errf(out.ExitTimeout, "TIMEOUT", "the service did not answer in time; try again later", "%v", err)
+	case errors.Is(err, dest.ErrUnreachable) && !errors.Is(err, context.Canceled):
+		e = out.Errf(out.ExitConnect, "CONNECT_FAILED", "check the network and the channel's address, then try again", "%v", err)
+	case errors.Is(err, dest.ErrRefused):
+		e = out.Errf(out.ExitRemote, "REMOTE_REFUSED", "read the service's message: a refused credential is fixed by a person with `kongkow credential KIND edit NAME`; a rate limit or a server error passes with time", "%v", err)
+	default:
 		e = out.Errf(out.ExitError, "ERROR", "read the message; `kongkow doctor` checks this computer's setup", "%v", err)
 	}
 	return e.Map(dest.Redact)

@@ -117,7 +117,7 @@ func tgCall(ctx context.Context, token, method string, payload any, dst any) (er
 		if msg == "" {
 			msg = string(raw)
 		}
-		return out.Errorf("telegram: %s", hide(msg, token))
+		return &refused{out.Errorf("telegram: %s", hide(msg, token))}
 	}
 	if dst != nil && len(api.Result) > 0 {
 		return json.Unmarshal(api.Result, dst)

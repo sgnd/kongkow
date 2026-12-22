@@ -127,7 +127,7 @@ section 6. Times are RFC 3339 or `YYYY-MM-DD HH:MM` in local time.
 | `config vault passphrase` | | Makes a new passphrase (256 bits, shown once as words) and seals everything again. The person never chooses it. Person only. |
 | `update` | `[--version vX.Y.Z]` | Installs the newest release, checked against its published checksum. An older version needs `--yes`. |
 | `version` | | Version, contract number and home folder. |
-| `schema` | | Every command, flag, error code and exit code, machine-readable. The skill, the docs and the tree page are checked against it. |
+| `schema` | | Every command with its flags and data fields, every error code and exit code, machine-readable. The skill, the docs and the tree page are checked against it. |
 
 Settings in v0.4.0:
 
@@ -303,7 +303,7 @@ that `agent skill install` writes. There is no `guide` command.
 
 An agent is a process with one of the agent variables set
 (`KONGKOW_AGENT`, `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT`,
-`GEMINI_CLI`), whatever its value, or one without a terminal. kongkow never
+`GEMINI_CLI`), whatever its value. kongkow never
 asks an agent anything. A person-only command run by an agent fails with
 `NEEDS_PERSON` (exit 6) and a hint that names the exact command for the
 person to run. `--yes` from an agent does not change that.
@@ -391,6 +391,10 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `POST_SCHEDULED` | 8 | removing a post with a pending item | new |
 | `PROTECTED_CHANNEL` | 6 | a protected channel without a person's `--yes` | `PROTECTED_TARGET` |
 | `NEEDS_PERSON` | 6 | a person-only command run by an agent | kept |
+| `CONNECT_FAILED` | 4 | a service gave no answer: no network, a refused connection, a name that does not resolve | new in v1.0.0 |
+| `REMOTE_REFUSED` | 5 | a service answered with a refusal (an HTTP status that is not 2xx) | new in v1.0.0 |
+| `TIMEOUT` | 7 | a service did not answer in time | new in v1.0.0 |
+| `VAULT_LOCKED` | 1 | a passphrase store opened without `KONGKOW_VAULT_PASS`, or with one that does not open it; before, `ERROR` or `STATE_CORRUPT` | new in v1.0.0 |
 | `REVEAL_NEEDS_PERSON` | | removed with `--reveal` | removed |
 | `SECRET_DESTINATION` | | removed: an agent cannot set a target any more | removed |
 
@@ -501,7 +505,6 @@ security and this spec on the command tree. Each place:
 | `channel bluesky --server` | not built: Bluesky channels use bsky.social | a credential goes only to the host it was added for (v0.3.0); another service changes that host, the links and the handle lookup, and waits for its own change |
 | Mastodon items held by the server (`held_by: server`) | every item is `held_by: local` | the roadmap step "Posts that go out with the laptop closed" |
 | `credential KIND add NAME` with `--user` only | a token takes `--provider telegram`, or `--provider mastodon --server https://INSTANCE`; a password takes `--user` and is for Bluesky | v0.3.0 ties each credential to the provider and host it is for, and sends it nowhere else |
-| an agent is also a process without a terminal | an agent is a process with an agent variable set | `credential add` reads a piped value, and cron runs `schedule start --once`; a process without a terminal counts as a person |
 | a failed move puts the backup back, with `STATE_CORRUPT` | the move is one write step that commits only after a read-back; a stop changes nothing; `WRITE_FAILED` when the backup cannot be written, `STATE_CORRUPT` otherwise | nothing is written in place before the commit, so there is nothing to put back |
 | the move runs on the first command that writes | it runs on the first command that opens the store | no command of v0.4.0 reads the records of v0.3.0, as v0.3.0 upgraded v0.2.0 stores |
 | `--dry-run` reports what the move would do | it does, and stops with `MIGRATION_PENDING` (exit 8) | the commands read only a moved store, so a dry run cannot show their result |

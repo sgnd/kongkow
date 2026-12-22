@@ -49,7 +49,7 @@ To build from a clone instead: `make build`, then `./bin/kongkow version`.
 ```bash
 kongkow doctor
 kongkow post create hello --title Hi --body 'Hello from kongkow'
-kongkow channel file add local --dir /tmp/kongkow-out
+kongkow channel file add local --dir ~/kongkow-out
 kongkow channel file test local
 kongkow post publish hello --to local
 kongkow audit list --limit 10
@@ -81,7 +81,8 @@ add it again under a name of its own.
 
 The grammar: `kongkow channel PROVIDER VERB NAME` for what you connect,
 `kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the
-rest. `kongkow schema` lists every command, flag, error code and exit code.
+rest. `kongkow schema` lists every command with its flags and the fields of its
+`data`, and every error code and exit code.
 Coming from v0.3.0? The [CHANGELOG](CHANGELOG.md) has the table of old to
 new commands.
 
@@ -110,7 +111,7 @@ new commands.
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
 | `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use kongkow |
 | `version` | Version, output contract and home folder |
-| `schema` | Every command, flag, error code and exit code, machine-readable |
+| `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
 
 ## Run the scheduler
 
@@ -152,6 +153,12 @@ channel, changing where a channel sends, renaming or removing a channel,
 publishing to a protected channel, a safety setting, the home-wide skill
 install. An AI agent gets `NEEDS_PERSON` (exit 6) with the command for you
 to run, and `--yes` from an agent does not count.
+
+These stops, and protected channels with them, are experimental and best
+effort. kongkow knows an AI agent only by the variables its tool sets
+(`KONGKOW_AGENT`, `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT`,
+`GEMINI_CLI`). An agent that removes them counts as a person. So the stops
+catch an agent's mistake, not an agent that sets out to get past them.
 
 What kongkow does not stop: an AI agent runs as your user, so it can read
 your files, `~/.kongkow` and its `store.key` included. kongkow has no

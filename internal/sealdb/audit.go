@@ -148,7 +148,7 @@ func (t *Tx) Audit(after int64, limit int) ([]AuditRow, error) {
 		}
 		last = auditHead{seq: seq, sum: auditSum(seq, plain)}
 		prev = &last.sum
-		got = append(got, AuditRow{Seq: seq, Time: time.Unix(0, tm), Data: data})
+		got = append(got, AuditRow{Seq: seq, Time: time.Unix(0, tm).UTC(), Data: data})
 	}
 	if err := rows.Err(); err != nil {
 		return got, err

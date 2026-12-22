@@ -1,6 +1,7 @@
 package out
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -147,6 +148,9 @@ func Plain(err error) string {
 		}
 		return e.Error()
 	}
+	if inner := markOf(err); inner != nil {
+		return Plain(inner)
+	}
 	return err.Error()
 }
 
@@ -234,7 +238,20 @@ func own(err error) bool {
 	case *saidErr, *shownErr, *Error:
 		return true
 	}
+	if inner := markOf(err); inner != nil {
+		return own(inner)
+	}
 	return false
+}
+
+// markOf is the error err wraps when err adds no text of its own, such as a
+// mark errors.Is reads; nil otherwise. Such an error is shown and kept as the
+// one it wraps.
+func markOf(err error) error {
+	if inner := errors.Unwrap(err); inner != nil && inner.Error() == err.Error() {
+		return inner
+	}
+	return nil
 }
 
 // oneLine writes every character of s that is not printable as an escape,

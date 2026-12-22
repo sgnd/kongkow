@@ -27,9 +27,10 @@ kongkow schedule stop             # the running one finishes its round and exits
   these with the yes and compares it before sending. Otherwise the item
   fails and says how to publish the post again. The scheduler needs no
   `--yes` of its own, and its `--yes` does not count.
-- Image files are read at the path the post names. Give `--media` full
-  paths when the scheduler runs in another folder: a file it cannot find
-  there does not match the yes, and the item fails.
+- Image files are read at the path the post names. kongkow keeps each
+  `--media` path, and the `--dir` of a file channel, as a full path, so the
+  scheduler finds them from any folder. An image moved after that does not
+  match the yes, and the item fails.
 - One scheduler runs per data folder: a second gets `SCHEDULER_RUNNING`.
   `kongkow status` says whether one runs and when its last round was.
 - Ctrl-C, SIGTERM or `kongkow schedule stop` stops it.
@@ -42,7 +43,9 @@ can read.
 ## macOS: launchd
 
 Save as `~/Library/LaunchAgents/xyz.kongkow.scheduler.plist`, with the path
-from `which kongkow`:
+from `which kongkow`, and your user name for `YOU` (launchd does not read
+`~`). The log goes to your own `~/Library/Logs`, which other accounts on the
+Mac cannot read; it names posts, channels and links.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -59,8 +62,8 @@ from `which kongkow`:
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>/tmp/kongkow-scheduler.log</string>
-  <key>StandardErrorPath</key><string>/tmp/kongkow-scheduler.log</string>
+  <key>StandardOutPath</key><string>/Users/YOU/Library/Logs/kongkow-scheduler.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/kongkow-scheduler.log</string>
 </dict>
 </plist>
 ```
