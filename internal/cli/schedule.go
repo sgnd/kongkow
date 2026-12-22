@@ -2,7 +2,11 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
@@ -93,8 +97,9 @@ func newItemID() (string, error) {
 	return "sch_" + id, nil
 }
 
-// addItems adds one pending item per channel, at the time at gives it.
-func addItems(s *store.State, post string, chs []*store.Channel, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
+// addItems adds one pending item of post p per channel, at the time at
+// gives it.
+func addItems(s *store.State, p *store.Post, chs []*store.Channel, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
 	var rows []publishRow
 	now := time.Now().UTC()
 	for _, c := range chs {
@@ -107,11 +112,11 @@ func addItems(s *store.State, post string, chs []*store.Channel, at func(*store.
 			return nil, err
 		}
 		s.Items[id] = &store.Item{
-			ID: id, Post: post, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
+			ID: id, Post: p.Name, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
 			CreatedAt: now, UpdatedAt: now,
 		}
 		if c.Protected {
-			s.Items[id].ApprovedAt = now // checkTargets let it through: a person's yes
+			s.Items[id].Approved = approval(p) // checkTargets let it through: a person's yes
 		}
 		status := "scheduled"
 		if g.dryRun {
@@ -265,8 +270,8 @@ func scheduleEditCmd() *cobra.Command {
 					when = t
 				}
 				it.At, it.UpdatedAt = when.UTC(), time.Now().UTC()
-				if c != nil && c.Protected {
-					it.ApprovedAt = it.UpdatedAt // protectChannel let it through: a person's yes
+				if p := s.Posts[it.Post]; c != nil && c.Protected && p != nil {
+					it.Approved = approval(p) // protectChannel let it through: a person's yes
 				}
 				return nil
 			})
@@ -376,9 +381,9 @@ until ` + "`kongkow schedule stop`" + ` or Ctrl-C. --once runs one round and exi
 cron or launchd. One scheduler runs per data folder. Before each round it
 tests the credential of every channel with a due item; a bad one fails
 those items without sending. An item for a protected channel is sent only
-when a person said yes to it and the post has not changed since; the
-scheduler's own --yes does not count. A failed item writes a NOTICE line
-and is never retried by itself.`,
+when a person said yes to it and the post, its image files included, has
+not changed since; the scheduler's own --yes does not count. A failed item
+writes a NOTICE line and is never retried by itself.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !once && every < minEvery {
@@ -603,18 +608,55 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 }
 
 // unapproved says why item it of protected channel c may not be sent, nil
-// when it may: a person said yes to it, and post p has not changed since.
-// Who runs the scheduler, and its --yes, do not count.
+// when it may: a person said yes to it, and post p, its image files
+// included, is still what that person said yes to. Who runs the scheduler,
+// and its --yes, do not count.
 func unapproved(it *store.Item, p *store.Post, c *store.Channel) error {
-	again := out.Sayf("a person moves it with `kongkow schedule edit %s --at TIME --yes`, or publishes the post again", it.ID)
+	again := out.Sayf("a person publishes post %s to it again with `kongkow post publish NAME --to CHANNEL --at TIME --yes`",
+		store.ShowName(p.Name))
 	switch {
-	case it.ApprovedAt.IsZero():
+	case it.Approved == "":
 		return out.Errorf("channel %s is protected, and no person said yes to this item; %s", store.ShowName(c.Name), again)
-	case p.UpdatedAt.After(it.ApprovedAt):
-		return out.Errorf("post %s changed after a person said yes to sending it to protected channel %s; %s",
+	case it.Approved != approval(p):
+		return out.Errorf("post %s or one of its image files changed after a person said yes to sending it to protected channel %s; %s",
 			store.ShowName(p.Name), store.ShowName(c.Name), again)
 	}
 	return nil
+}
+
+// approval is the digest of what post p sends: its name, title, body, media
+// list and alt texts, and the bytes of each media file as they are now. A
+// person's yes to a protected channel keeps it with the item, and the item
+// is sent only while the digest is the same.
+func approval(p *store.Post) string {
+	h := sha256.New()
+	_ = json.NewEncoder(h).Encode([]any{p.Name, p.Title, p.Body, p.Media, p.Alt}) // a hash never fails a write
+	for _, m := range p.Media {
+		h.Write([]byte(fileDigest(m) + "\n"))
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// fileDigest is the SHA-256 of the regular file at path, or a word for why
+// there is none: a file that is missing now and later is the same.
+func fileDigest(path string) string {
+	fi, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return "missing"
+	case !fi.Mode().IsRegular():
+		return "not a regular file"
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "unreadable"
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "unreadable"
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // applyResult records how a publish attempt ended on its item.

@@ -21,9 +21,15 @@ kongkow schedule stop             # the running one finishes its round and exits
 - A failed item does not stop it and is never retried by itself; it writes
   a `NOTICE` line, and `kongkow schedule list --status failed` shows why.
 - An item for a protected channel is sent when a person said yes to it
-  (`post publish ... --yes`, or `schedule edit ID ... --yes`) and the post
-  has not changed since; otherwise it fails and says so. The scheduler
-  needs no `--yes` of its own, and its `--yes` does not count.
+  (`post publish ... --yes`, or `schedule edit ID ... --yes` while it is
+  pending) and the post has not changed since: its name, title, body, media
+  list, alt texts and the bytes of each image file. kongkow keeps a digest of
+  these with the yes and compares it before sending. Otherwise the item
+  fails and says how to publish the post again. The scheduler needs no
+  `--yes` of its own, and its `--yes` does not count.
+- Image files are read at the path the post names. Give `--media` full
+  paths when the scheduler runs in another folder: a file it cannot find
+  there does not match the yes, and the item fails.
 - One scheduler runs per data folder: a second gets `SCHEDULER_RUNNING`.
   `kongkow status` says whether one runs and when its last round was.
 - Ctrl-C, SIGTERM or `kongkow schedule stop` stops it.

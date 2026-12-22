@@ -521,7 +521,7 @@ agent cannot publish to one.`,
 				if err != nil {
 					return err
 				}
-				rows, err = addItems(s, p.Name, chs, func(c *store.Channel) (time.Time, error) {
+				rows, err = addItems(s, p, chs, func(c *store.Channel) (time.Time, error) {
 					if nextSlot {
 						return nextFreeSlot(s, c, time.Now())
 					}

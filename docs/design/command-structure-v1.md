@@ -362,7 +362,7 @@ Records in `data`:
 |---|---|
 | channel | `name`, `provider`, the provider's own field (`chat`, `server` or `dir`), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
 | post | `name`, `title`, `body`, `media`, `alt`, `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
-| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved_at` (protected channel only: when a person said yes to it), `created_at`, `updated_at` |
+| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `created_at`, `updated_at` |
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |
 | bookmark | `name`, `url`, `title`, `tags`, `notes`, `created_at`, `updated_at` |

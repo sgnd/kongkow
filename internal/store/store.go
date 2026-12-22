@@ -102,12 +102,12 @@ type Item struct {
 	HeldBy  string    `json:"held_by"` // local: this computer sends it
 	Result  string    `json:"result,omitempty"`
 	URL     string    `json:"url,omitempty"` // the live post, when the channel has a public page
-	// ApprovedAt is when a person said yes to sending the post to a
-	// protected channel; zero for any other item.
-	ApprovedAt time.Time `json:"approved_at,omitzero"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	Rec        Rec       `json:"-"`
+	// Approved is the digest of the post a person said yes to sending to a
+	// protected channel; empty for any other item.
+	Approved  string    `json:"approved,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rec       Rec       `json:"-"`
 }
 
 const (
