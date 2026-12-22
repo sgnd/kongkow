@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -45,6 +46,51 @@ func TestWrongArgumentCountIsUsage(t *testing.T) {
 		code, stdout, stderr := runBoth(t, args...)
 		if code != out.ExitUsage || strings.Contains(stdout, `"ok"`) || !strings.Contains(stderr, "Error: ") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
+}
+
+// A mistyped command or flag is one plain line: the word the person typed in
+// quotes and escaped, the rest kongkow's own words. JSON carries the same
+// message, quoted once by JSON only. The code stays USAGE, exit 2.
+func TestUnknownCommandAndFlagArePlain(t *testing.T) {
+	freshCLI(t)
+	for _, c := range []struct {
+		args          []string
+		message, hint string
+	}{
+		{[]string{"nope"}, `unknown command "nope" for kongkow`, out.UsageHint},
+		{[]string{"pots"}, `unknown command "pots" for kongkow`, "did you mean `kongkow post`? " + out.UsageHint},
+		{[]string{"кино"}, `unknown command "кино" for kongkow`, out.UsageHint},
+		{[]string{"a\x1b[31mb"}, `unknown command "a\x1b[31mb" for kongkow`, out.UsageHint},
+		{[]string{"--nope"}, `unknown flag "--nope" for kongkow`, out.UsageHint},
+		{[]string{"--nope", "post"}, `unknown flag "--nope" for kongkow`, out.UsageHint},
+		{[]string{"post", "--nope"}, `unknown flag "--nope" for kongkow post`, out.UsageHint},
+		{[]string{"post", "list", "--nope=1"}, `unknown flag "--nope" for kongkow post list`, out.UsageHint},
+		{[]string{"-x"}, `unknown flag "-x" for kongkow`, out.UsageHint},
+		{[]string{"post", "list", "-ux"}, `unknown flag "-u" in "-ux" for kongkow post list`, out.UsageHint},
+		{[]string{"audit", "list", "--limit", "abc"}, `invalid value "abc" for flag --limit: want int`, out.UsageHint},
+		{[]string{"post", "list", "---x"}, `bad flag syntax "---x" for kongkow post list`, out.UsageHint},
+	} {
+		env := runJSON(t, out.ExitUsage, c.args...)
+		e, _ := env["error"].(map[string]any)
+		if e["code"] != "USAGE" || e["message"] != c.message || e["hint"] != c.hint {
+			t.Errorf("%q -o json: got %v, want message %q, hint %q", c.args, e, c.message, c.hint)
+		}
+		code, stdout, stderr := runBoth(t, append(c.args, "-o", "text")...)
+		want := "Error: " + c.message + "\nHint: " + c.hint + "\n(code USAGE, exit 2)\n"
+		if code != out.ExitUsage || stdout != "" || stderr != want {
+			t.Errorf("%q -o text: exit %d, stdout %q, stderr %q, want %q", c.args, code, stdout, stderr, want)
+		}
+	}
+	// a value missing at the end of the line, so no -o: the format is the
+	// one for a pipe, JSON
+	for args, want := range map[string]string{"audit list --limit": "flag --limit needs a value", "post list -o": "flag -o needs a value"} {
+		resetOut()
+		var buf bytes.Buffer
+		out.P.W = &buf
+		if code := executeArgs(strings.Fields(args)); code != out.ExitUsage || !strings.Contains(buf.String(), `"message":"`+want+`"`) {
+			t.Errorf("%s: exit %d, %s", args, code, buf.String())
 		}
 	}
 }

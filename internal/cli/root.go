@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"golang.org/x/term"
 
 	"github.com/sgnd/kongkow/internal/dest"
@@ -66,10 +67,6 @@ func executeArgs(args []string) int {
 			g.output = outputFlag(args)
 		}
 		_, _ = begin() // a wrong -o keeps the format from KONGKOW_OUTPUT or the terminal
-	}
-	var oe *out.Error
-	if !errors.As(err, &oe) && strings.HasPrefix(err.Error(), "unknown command") {
-		err = out.Usage("%v", err) // a command that is not in the tree, a removed one included
 	}
 	name := "kongkow"
 	if cmd != nil {
@@ -149,9 +146,14 @@ func newRoot() *cobra.Command {
 	}
 	// the tree is the spec's (docs/design/command-structure-v1.md)
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return out.Usage("%v", err)
-	})
+	root.SuggestionsMinimumDistance = 2 // cobra's default, which SuggestionsFor does not apply by itself
+	root.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return unknownCommand(cmd, args[0])
+		}
+		return nil
+	}
+	root.SetFlagErrorFunc(flagError)
 	root.PersistentFlags().StringVarP(&g.output, "output", "o", "", "json|text (default: text at a terminal, json when piped)")
 	root.PersistentFlags().BoolVar(&g.pretty, "pretty", false, "indent JSON")
 	root.PersistentFlags().BoolVar(&g.dryRun, "dry-run", false, "show what would change or be sent; write and send nothing")
@@ -231,6 +233,56 @@ func usageOnArgs(c *cobra.Command) {
 		}
 		usageOnArgs(sub)
 	}
+}
+
+// unknownCommand is the usage error for word, which is no command of the
+// root. The word is outside text, quoted; a command it is close to is named in
+// the hint.
+func unknownCommand(root *cobra.Command, word string) error {
+	hint := out.Said(out.UsageHint)
+	if near := root.SuggestionsFor(word); len(near) > 0 {
+		hint = out.Sayf("did you mean `kongkow %s`? %s", near[0], hint)
+	}
+	return out.Errf(out.ExitUsage, "USAGE", hint, "unknown command %s for kongkow", out.Quote(word))
+}
+
+// flagError is the usage error for a flag that cobra could not read. Each
+// flag the person typed is outside text, quoted; a flag kongkow defines is
+// its own word.
+func flagError(cmd *cobra.Command, err error) error {
+	var (
+		notExist *pflag.NotExistError
+		noValue  *pflag.ValueRequiredError
+		badValue *pflag.InvalidValueError
+		syntax   *pflag.InvalidSyntaxError
+	)
+	switch {
+	case errors.As(err, &notExist):
+		if group := notExist.GetSpecifiedShortnames(); group != "" {
+			flag := "-" + notExist.GetSpecifiedName()
+			if "-"+group == flag {
+				return out.Usage("unknown flag %s for %s", out.Quote(flag), commandPath(cmd))
+			}
+			return out.Usage("unknown flag %s in %s for %s", out.Quote(flag), out.Quote("-"+group), commandPath(cmd))
+		}
+		return out.Usage("unknown flag %s for %s", out.Quote("--"+notExist.GetSpecifiedName()), commandPath(cmd))
+	case errors.As(err, &noValue):
+		return out.Usage("flag %s needs a value", flagName(noValue.GetFlag(), noValue.GetSpecifiedShortnames() != ""))
+	case errors.As(err, &badValue):
+		f := badValue.GetFlag()
+		return out.Usage("invalid value %s for flag %s: want %s", out.Quote(badValue.GetValue()), flagName(f, false), out.Sayf("%s", f.Value.Type()))
+	case errors.As(err, &syntax):
+		return out.Usage("bad flag syntax %s for %s", out.Quote(syntax.GetSpecifiedFlag()), commandPath(cmd))
+	}
+	return out.Usage("%v", err)
+}
+
+// flagName is the name of f as kongkow writes it, -o when short, else --output.
+func flagName(f *pflag.Flag, short bool) out.Said {
+	if short && f.Shorthand != "" {
+		return out.Sayf("-%s", f.Shorthand)
+	}
+	return out.Sayf("--%s", f.Name)
 }
 
 // nouns gives every command that holds others, below root, a run that
