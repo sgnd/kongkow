@@ -118,6 +118,17 @@ func signed(t *testing.T, priv string, rel release) release {
 // well, and what it installed ("" = nothing).
 func runInstall(t *testing.T, script string, rel release, checker string, env ...string) (output string, ok bool, installed string) {
 	t.Helper()
+	cmd, dest := installCmd(t, script, rel, checker, env...)
+	b, err := cmd.CombinedOutput()
+	got, _ := os.ReadFile(filepath.Join(dest, "kongkow"))
+	return string(b), err == nil, string(got)
+}
+
+// installCmd is the command runInstall runs, not started, and the folder it
+// installs to. The stand-in curl writes each call's words, one call a line,
+// to curl.log in the command's folder, and draws a bar when asked for one.
+func installCmd(t *testing.T, script string, rel release, checker string, env ...string) (*exec.Cmd, string) {
+	t.Helper()
 	dir := t.TempDir()
 	served, bin, dest := filepath.Join(dir, "release"), filepath.Join(dir, "bin"), filepath.Join(dir, "dest")
 	for _, d := range []string{served, bin, dest} {
@@ -139,15 +150,19 @@ func runInstall(t *testing.T, script string, rel release, checker string, env ..
 	// curl: the last word is the URL, -o names the file; a file the
 	// release does not have fails as curl -f does on a 404
 	write(filepath.Join(bin, "curl"), `#!/bin/sh
+printf '%s\n' "$*" >>"$SERVED/../curl.log"
 out=
 proto=
 redir=
+bar=
 while [ $# -gt 1 ]; do
   [ "$1" = -o ] && out=$2
   [ "$1" = --proto ] && proto=$2
   [ "$1" = --proto-redir ] && redir=$2
+  [ "$1" = --progress-bar ] && bar=yes
   shift
 done
+[ -n "$bar" ] && printf '%s\n' '######################################## 100.0%' >&2
 # install.sh must ask for HTTPS only, also after a redirect
 [ "$proto" = =https ] && [ "$redir" = =https ] || exit 1
 case $1 in https://*) ;; *) exit 1 ;; esac
@@ -164,11 +179,10 @@ cp "$SERVED/${1##*/}" "$out"
 	path := filepath.Join(dir, "install.sh")
 	write(path, script, 0o644)
 	cmd := exec.Command("/bin/sh", path)
+	cmd.Dir = dir
 	cmd.Env = append([]string{"PATH=" + bin, "HOME=" + dir, "SHELL=/bin/sh", "KONGKOW_INSTALL_DIR=" + dest,
 		"SERVED=" + served, "TMPDIR=" + dir}, env...)
-	b, err := cmd.CombinedOutput()
-	got, _ := os.ReadFile(filepath.Join(dest, "kongkow"))
-	return string(b), err == nil, string(got)
+	return cmd, dest
 }
 
 func TestInstallScriptChecksTheSignature(t *testing.T) {
@@ -435,4 +449,80 @@ func TestInstallScriptRefusesAnOlderNewestRelease(t *testing.T) {
 			t.Errorf("a signed %s served as the newest release: not installed:\n%s", tag, out)
 		}
 	}
+}
+
+// install.sh draws curl's progress bar for the archive when stderr is a
+// terminal, and only then: piped to a file or a log, as here, it prints its
+// own lines and no progress noise, and asks curl for none.
+func TestInstallScriptProgressOnlyOnATerminal(t *testing.T) {
+	pub, priv, err := newKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := withKey(t, pub)
+	checker := ""
+	for _, c := range checkers {
+		if canCheck(c) {
+			checker = c
+			break
+		}
+	}
+	if checker == "" {
+		noChecker(t)
+		return
+	}
+	rel := signed(t, priv, newRelease(t, "v0.4.0", "good"))
+	bar := regexp.MustCompile(`#{4}|\d+(\.\d)?%`)
+
+	cmd, dest := installCmd(t, script, rel, checker)
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("not installed: %v\n%s", err, b)
+	}
+	if bar.Match(b) {
+		t.Errorf("a run without a terminal printed progress:\n%s", b)
+	}
+	calls := readLog(t, cmd.Dir)
+	for _, c := range calls {
+		if strings.Contains(c, "--progress-bar") || !strings.Contains(c, "-fsSL") {
+			t.Errorf("a run without a terminal asked curl for progress: %s", c)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(dest, "kongkow")); len(got) == 0 || len(calls) < 3 {
+		t.Fatalf("installed %q after %d downloads", got, len(calls))
+	}
+
+	// the same on a terminal, made by script(1): the archive, and only the
+	// archive, gets the bar
+	var argv []string
+	cmd, _ = installCmd(t, script, rel, checker)
+	switch runtime.GOOS {
+	case "darwin":
+		argv = []string{"-q", "/dev/null", "/bin/sh", cmd.Args[1]}
+	case "linux":
+		argv = []string{"-qec", "/bin/sh " + cmd.Args[1], "/dev/null"}
+	}
+	path, err := exec.LookPath("script")
+	if argv == nil || err != nil {
+		t.Skip("no script(1) here to give install.sh a terminal")
+	}
+	cmd.Path, cmd.Args = path, append([]string{"script"}, argv...)
+	if b, err := cmd.CombinedOutput(); err != nil || !bar.Match(b) {
+		t.Fatalf("a run on a terminal showed no progress (err %v):\n%s", err, b)
+	}
+	for _, c := range readLog(t, cmd.Dir) {
+		if archive := strings.HasSuffix(c, "/"+archiveFile()); archive != strings.Contains(c, "--progress-bar") {
+			t.Errorf("on a terminal, progress for the archive only: %s", c)
+		}
+	}
+}
+
+// readLog is the stand-in curl's calls in dir, one a line.
+func readLog(t *testing.T, dir string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "curl.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }

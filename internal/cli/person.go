@@ -72,6 +72,17 @@ func commandLine(cmd *cobra.Command) out.Said {
 	if use := strings.Fields(cmd.Use); len(use) > 1 {
 		parts = append(parts, use[1:]...)
 	}
+	return ownWords(parts)
+}
+
+// commandPath is the command line of cmd without placeholders, as
+// `kongkow post list`.
+func commandPath(cmd *cobra.Command) out.Said {
+	return ownWords(strings.Fields(cmd.CommandPath()))
+}
+
+// ownWords joins words that are kongkow's own, each shown bare.
+func ownWords(parts []string) out.Said {
 	words := make([]out.Said, len(parts))
 	for i, p := range parts {
 		words[i] = out.Sayf("%s", p)

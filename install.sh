@@ -77,14 +77,20 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/kongkow-install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-# fetch URL FILE: download over HTTPS only, redirects included
+# fetch URL FILE [progress]: download over HTTPS only, redirects included.
+# With progress, curl draws its progress bar when stderr is a terminal; a
+# pipe or a log gets no progress noise.
 fetch() {
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$2" "$1"
+  if [ "${3:-}" = progress ] && [ -t 2 ]; then
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSL --progress-bar -o "$2" "$1"
+  else
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$2" "$1"
+  fi
 }
 
-# get URL FILE: download, or say in words why not
+# get URL FILE [progress]: download, or say in words why not
 get() {
-  if fetch "$1" "$2"; then return 0; fi
+  if fetch "$1" "$2" "${3:-}"; then return 0; fi
   if [ -n "$v" ]; then
     echo "Could not download kongkow $v. Is there such a version? See https://github.com/$REPO/releases" >&2
   else
@@ -308,7 +314,7 @@ check_version() {
 }
 
 echo "Downloading $file ..."
-get "$base/$file" "$tmp/$file"
+get "$base/$file" "$tmp/$file" progress
 get "$base/checksums.txt" "$tmp/checksums.txt"
 
 # A release up to v0.3.0 has no signature and installs through the

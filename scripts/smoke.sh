@@ -40,5 +40,5 @@ step status
 step audit list --limit 3
 step audit check
 
-test "$(ls "$work/out" | wc -l)" -eq 2 || { echo "want 2 published files in $work/out"; exit 1; }
+test "$(find "$work/out" -mindepth 1 -maxdepth 1 | wc -l)" -eq 2 || { echo "want 2 published files in $work/out"; exit 1; }
 echo "smoke: all commands ran"
