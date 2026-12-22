@@ -50,6 +50,7 @@ func executeArgs(args []string) int {
 	if f, ok := outputFormat(os.Getenv("KONGKOW_OUTPUT")); ok {
 		out.P.Format = f
 	}
+	begun = false
 	root := newRoot()
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
@@ -60,6 +61,12 @@ func executeArgs(args []string) int {
 	if errors.As(err, &ec) {
 		return int(ec)
 	}
+	if !begun { // it failed before PersistentPreRunE: an unknown command or flag
+		if g.output == "" {
+			g.output = outputFlag(args)
+		}
+		_, _ = begin() // a wrong -o keeps the format from KONGKOW_OUTPUT or the terminal
+	}
 	var oe *out.Error
 	if !errors.As(err, &oe) && strings.HasPrefix(err.Error(), "unknown command") {
 		err = out.Usage("%v", err) // a command that is not in the tree, a removed one included
@@ -69,6 +76,27 @@ func executeArgs(args []string) int {
 		name = envelopeName(cmd)
 	}
 	return out.P.Fail(name, toErr(err))
+}
+
+// outputFlag is the value of -o or --output in args, read by hand for a
+// command that failed before cobra read its flags.
+func outputFlag(args []string) string {
+	v := ""
+	for i, a := range args {
+		switch {
+		case a == "--":
+			return v
+		case a == "-o" || a == "--output":
+			if i+1 < len(args) {
+				v = args[i+1]
+			}
+		case strings.HasPrefix(a, "--output="):
+			v = strings.TrimPrefix(a, "--output=")
+		case strings.HasPrefix(a, "-o"):
+			v = strings.TrimPrefix(strings.TrimPrefix(a, "-o"), "=")
+		}
+	}
+	return v
 }
 
 func isRelease(v string) bool {
@@ -151,10 +179,14 @@ func newRoot() *cobra.Command {
 	return root
 }
 
+// begun is whether begin ran in this run.
+var begun bool
+
 // begin sets up the printer for one run: the time, the dry-run mode and the
 // output format. fromSetting is true when neither -o nor KONGKOW_OUTPUT chose
 // the format, so the store's setting may.
 func begin() (fromSetting bool, err error) {
+	begun = true
 	out.P.Reset()
 	out.P.Start = time.Now()
 	out.P.Version = Version

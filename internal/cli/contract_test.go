@@ -40,6 +40,13 @@ func TestWrongArgumentCountIsUsage(t *testing.T) {
 			t.Errorf("%v -o text: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
+	// an unknown command or flag fails before the same setup
+	for _, args := range [][]string{{"-o", "text", "bogus"}, {"--output=text", "bogus"}, {"-o", "text", "post", "list", "--nope"}, {"post", "list", "--nope", "-otext"}} {
+		code, stdout, stderr := runBoth(t, args...)
+		if code != out.ExitUsage || strings.Contains(stdout, `"ok"`) || !strings.Contains(stderr, "Error: ") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
 }
 
 // services points every call kongkow makes at addr, through a transport
