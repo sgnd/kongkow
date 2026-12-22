@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -108,4 +109,45 @@ func TestNetworkFailuresHaveTheirExitCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// usePassphrase makes p the vault passphrase of the commands that follow.
+func usePassphrase(t *testing.T, p string) {
+	t.Helper()
+	store.Close()
+	t.Setenv("KONGKOW_VAULT_PASS", p)
+	vault.TakeUnlockEnv()
+	t.Cleanup(func() {
+		store.Close()
+		os.Setenv("KONGKOW_VAULT_PASS", "") // later tests make key-file stores
+		vault.TakeUnlockEnv()
+	})
+}
+
+// A passphrase store opened without its passphrase, or with another one, is
+// VAULT_LOCKED: not a damaged store, and nothing tells the person to restore
+// a backup. A passphrase shorter than vault.MinPassphrase makes no store.
+func TestAPassphraseStoreSaysItIsLocked(t *testing.T) {
+	freshCLI(t)
+	usePassphrase(t, "fourteen chars")
+	env := runJSON(t, out.ExitUsage, "post", "create", "p", "--body", "hi")
+	if e, _ := env["error"].(map[string]any); !strings.Contains(fmt.Sprint(e["message"]), "15") {
+		t.Errorf("a short passphrase: %v", e)
+	}
+	if _, err := os.Stat(store.DBPath()); !os.IsNotExist(err) {
+		t.Fatalf("a short passphrase made a store: %v", err)
+	}
+
+	usePassphrase(t, "a made-up passphrase of some length")
+	runJSON(t, 0, "post", "create", "p", "--body", "hi")
+	for _, p := range []string{"", "another made-up passphrase"} {
+		usePassphrase(t, p)
+		env := runJSON(t, out.ExitError, "list")
+		e, _ := env["error"].(map[string]any)
+		if e["code"] != "VAULT_LOCKED" || !strings.Contains(fmt.Sprint(e["hint"]), "KONGKOW_VAULT_PASS") || strings.Contains(fmt.Sprint(e["hint"]), "backup") {
+			t.Errorf("passphrase %q: %v", p, e)
+		}
+	}
+	usePassphrase(t, "a made-up passphrase of some length")
+	runJSON(t, 0, "post", "show", "p")
 }

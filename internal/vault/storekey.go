@@ -27,7 +27,7 @@ func storeMaster(meta map[string]string, create bool) ([]byte, map[string]string
 	case "passphrase":
 		p := Passphrase()
 		if p == "" {
-			return nil, nil, ErrLocked
+			return nil, nil, store.Locked("the store is locked with a passphrase, and KONGKOW_VAULT_PASS is not set")
 		}
 		salt, err := hex.DecodeString(meta["salt"])
 		n, nerr := strconv.Atoi(meta["scrypt_n"])
@@ -58,6 +58,9 @@ func storeMaster(meta map[string]string, create bool) ([]byte, map[string]string
 
 func newStoreMaster() ([]byte, map[string]string, error) {
 	if p := Passphrase(); p != "" {
+		if n := len([]rune(p)); n < MinPassphrase {
+			return nil, nil, out.Usage("KONGKOW_VAULT_PASS holds %d characters; a new store needs at least %d. Leave it unset and kongkow makes a key file instead", n, MinPassphrase)
+		}
 		salt := make([]byte, 16)
 		if _, err := rand.Read(salt); err != nil {
 			return nil, nil, err

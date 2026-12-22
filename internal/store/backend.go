@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/sealdb"
 	"github.com/sgnd/kongkow/internal/sealrow"
 )
@@ -103,6 +104,9 @@ func openDB(ctx context.Context, home, path string, meta map[string]string) (*se
 		return nil, err
 	}
 	d, err := sealdb.Open(ctx, path, k)
+	if errors.Is(err, sealdb.ErrWrongKey) && meta["key_mode"] == "passphrase" {
+		return nil, Locked("KONGKOW_VAULT_PASS does not open the store")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +114,13 @@ func openDB(ctx context.Context, home, path string, meta map[string]string) (*se
 		return nil, err
 	}
 	return remember(home, path, d, master)
+}
+
+// Locked is the error for a passphrase store that the passphrase given, or
+// its absence, does not open. The store is not damaged.
+func Locked(msg out.Said) error {
+	return out.Errf(out.ExitError, "VAULT_LOCKED",
+		"set KONGKOW_VAULT_PASS to the passphrase the store was made with; nothing was changed", "%s", msg)
 }
 
 func remember(home, path string, d *sealdb.DB, master []byte) (*sealdb.DB, error) {

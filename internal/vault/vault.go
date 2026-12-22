@@ -201,7 +201,6 @@ var (
 )
 
 var (
-	ErrLocked  = errors.New("the vault is locked with a passphrase; set KONGKOW_VAULT_PASS")
 	ErrKey     = errors.New("the vault's key cannot be used")
 	ErrDecrypt = errors.New("cannot decrypt credential")
 )

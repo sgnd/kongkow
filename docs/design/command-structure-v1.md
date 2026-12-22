@@ -394,6 +394,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CONNECT_FAILED` | 4 | a service gave no answer: no network, a refused connection, a name that does not resolve | new in v1.0.0 |
 | `REMOTE_REFUSED` | 5 | a service answered with a refusal (an HTTP status that is not 2xx) | new in v1.0.0 |
 | `TIMEOUT` | 7 | a service did not answer in time | new in v1.0.0 |
+| `VAULT_LOCKED` | 1 | a passphrase store opened without `KONGKOW_VAULT_PASS`, or with one that does not open it; before, `ERROR` or `STATE_CORRUPT` | new in v1.0.0 |
 | `REVEAL_NEEDS_PERSON` | | removed with `--reveal` | removed |
 | `SECRET_DESTINATION` | | removed: an agent cannot set a target any more | removed |
 

@@ -43,6 +43,7 @@ var errorCodes = map[string]int{
 	"STORE_NEWER":             out.ExitError,
 	"STORE_KEY_CHANGED":       out.ExitError,
 	"STATE_CORRUPT":           out.ExitError,
+	"VAULT_LOCKED":            out.ExitError,
 	"MIGRATION_PENDING":       out.ExitConflict,
 	"WRITE_FAILED":            out.ExitError,
 	"NO_FOLDER":               out.ExitError,
