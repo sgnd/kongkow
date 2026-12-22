@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ var providers = []provider{
 	{store.Telegram, "Telegram chats and channels, sent by a bot", "chat", "the chat ID the bot posts to"},
 	{store.Mastodon, "Mastodon accounts", "server", "the instance, like https://mastodon.social (https only)"},
 	{store.Bluesky, "Bluesky accounts on bsky.social", "", ""},
-	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to"},
+	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to; a relative one is kept as a full path"},
 }
 
 func channelCmd() *cobra.Command {
@@ -78,16 +79,25 @@ func (f *channelFlags) bind(c *cobra.Command, p provider, edit bool) {
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 }
 
-// set puts where posts go on c.
-func setWhere(c *store.Channel, where string) {
+// setWhere puts where posts go on c. A folder is kept as a full path: the
+// scheduler runs in another folder than the command that added it.
+func setWhere(c *store.Channel, where string) error {
 	switch c.Provider {
 	case store.Telegram:
 		c.Chat = where
 	case store.Mastodon:
 		c.Server = where
 	case store.File:
+		if strings.TrimSpace(where) != "" {
+			full, err := filepath.Abs(where)
+			if err != nil {
+				return err
+			}
+			where = full
+		}
 		c.Dir = where
 	}
+	return nil
 }
 
 // whereOf is where c sends posts: its chat, server or folder.
@@ -200,7 +210,9 @@ func channelAddCmd(p provider) *cobra.Command {
 				Name: name, Provider: p.name, Protected: f.protected, Slots: slots,
 				Tags: tags, Notes: f.notes, CreatedAt: now, UpdatedAt: now,
 			}
-			setWhere(ch, f.where)
+			if err := setWhere(ch, f.where); err != nil {
+				return err
+			}
 			if f.credential != "" {
 				if err := checkCredentialName(f.credential); err != nil {
 					return err
@@ -430,7 +442,9 @@ func channelEditCmd(p provider) *cobra.Command {
 					if err := checkText(p.field, f.where, whereOf(ch)); err != nil {
 						return err
 					}
-					setWhere(ch, f.where)
+					if err := setWhere(ch, f.where); err != nil {
+						return err
+					}
 				}
 				if changed("credential") {
 					ch.Credential = ""

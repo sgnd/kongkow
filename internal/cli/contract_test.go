@@ -272,3 +272,41 @@ func TestAuditTimeIsUTC(t *testing.T) {
 		}
 	}
 }
+
+// A relative --dir or --media is kept as a full path, so the scheduler,
+// which runs in another folder, finds it; a --media file that is not
+// there is refused when the post is made or changed.
+func TestPathsAreKeptWhole(t *testing.T) {
+	freshCLI(t)
+	work := t.TempDir()
+	t.Chdir(work)
+	if err := os.Mkdir("out", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("a.png", []byte("\x89PNG\r\n\x1a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantDir, wantImg := filepath.Join(work, "out"), filepath.Join(work, "a.png")
+	runJSON(t, 0, "channel", "file", "add", "f", "--dir", "out")
+	runJSON(t, 0, "channel", "file", "add", "g", "--dir", wantDir)
+	runJSON(t, 0, "channel", "file", "edit", "g", "--dir", "./out", "--yes")
+	for _, name := range []string{"f", "g"} {
+		env := runJSON(t, 0, "channel", "file", "show", name)
+		if d := env["data"].(map[string]any)["dir"]; d != wantDir {
+			t.Errorf("channel %s: dir %v, want %s", name, d, wantDir)
+		}
+	}
+	runJSON(t, 0, "post", "create", "p", "--body", "hi", "--media", "a.png")
+	runJSON(t, 0, "post", "create", "q", "--body", "hi")
+	runJSON(t, 0, "post", "edit", "q", "--media", "a.png")
+	for _, name := range []string{"p", "q"} {
+		env := runJSON(t, 0, "post", "show", name)
+		if m := fmt.Sprint(env["data"].(map[string]any)["media"]); m != "["+wantImg+"]" {
+			t.Errorf("post %s: media %s, want [%s]", name, m, wantImg)
+		}
+	}
+	runJSON(t, out.ExitUsage, "post", "create", "r", "--body", "hi", "--media", "missing.png")
+	runJSON(t, out.ExitUsage, "post", "edit", "q", "--media", "a.png,missing.png")
+	runJSON(t, out.ExitUsage, "post", "edit", "q", "--media", "out")
+	runJSON(t, out.ExitNotFound, "post", "show", "r")
+}

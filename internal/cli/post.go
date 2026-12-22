@@ -2,8 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -35,7 +38,7 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	c.Flags().StringVar(&f.title, "title", "", "title")
 	c.Flags().StringVar(&f.body, "body", "", "the text of the post")
 	c.Flags().StringVar(&f.bodyFile, "body-file", "", "read the text from a file; - reads stdin")
-	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4")
+	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there, and is kept as a full path")
 	c.Flags().StringArrayVar(&f.alt, "alt", nil, "alt text, once per image, in --media order")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 	group := "put the post in this group"
@@ -84,13 +87,17 @@ func postCreateCmd() *cobra.Command {
 			if err := checkPostText(f.title, text, splitCSV(f.media), f.alt, splitCSV(f.tags), &store.Post{}); err != nil {
 				return err
 			}
+			media, err := mediaFiles(splitCSV(f.media))
+			if err != nil {
+				return err
+			}
 			now := time.Now().UTC()
 			err = store.Update(func(s *store.State) error {
 				if s.Posts[name] != nil {
 					return exists("post", name, "change it with `kongkow post edit NAME`, or pick another name")
 				}
 				p := &store.Post{
-					Name: name, Title: f.title, Body: text, Media: splitCSV(f.media), Alt: f.alt,
+					Name: name, Title: f.title, Body: text, Media: media, Alt: f.alt,
 					Tags: splitCSV(f.tags), CreatedAt: now, UpdatedAt: now,
 				}
 				if err := checkAlt(p); err != nil {
@@ -132,6 +139,29 @@ func dropName(names []string, name string) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return n == name })
 }
 
+// mediaFiles is paths, each a full path to a file that is there: the
+// scheduler, which runs in another folder, sends them later.
+func mediaFiles(paths []string) ([]string, error) {
+	var full []string
+	for _, p := range paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, err
+		}
+		fi, err := os.Stat(abs)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, out.Usage("--media %s: no such file", p)
+		case err != nil:
+			return nil, out.Usage("--media %s cannot be read: %v", p, err)
+		case !fi.Mode().IsRegular():
+			return nil, out.Usage("--media %s is not a file", p)
+		}
+		full = append(full, abs)
+	}
+	return full, nil
+}
+
 // checkPostText refuses new text of a post that holds a control character
 // (checkText, checkBody); text equal to what p holds can be set again.
 func checkPostText(title, body string, media, alt, tags []string, p *store.Post) error {
@@ -163,6 +193,12 @@ func postEditCmd() *cobra.Command {
 				return err
 			}
 			name := args[0]
+			var media []string
+			if changed("media") {
+				if media, err = mediaFiles(splitCSV(f.media)); err != nil {
+					return err
+				}
+			}
 			err = store.Update(func(s *store.State) error {
 				p := s.Posts[name]
 				if p == nil {
@@ -178,7 +214,7 @@ func postEditCmd() *cobra.Command {
 					p.Body = text
 				}
 				if changed("media") {
-					p.Media, p.Alt = splitCSV(f.media), nil
+					p.Media, p.Alt = media, nil
 				}
 				if changed("alt") {
 					p.Alt = f.alt
