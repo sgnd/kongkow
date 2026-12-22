@@ -169,6 +169,10 @@ who needs a value, or wants it for another host, adds it again.
 See [AGENTS.md](AGENTS.md) and `skills/kongkow/SKILL.md`. Prefer `-o json`,
 never add `--yes` on your own, and do not read `~/.kongkow`.
 
+## Stability
+
+Since 1.0.0 the commands, flags, error codes, exit codes and JSON fields that `kongkow schema` lists stay the same until 2.0.0. A minor release may add a command, a flag, a code or a field; none is removed or renamed before 2.0.0. The stops for an AI agent are experimental and best effort ([SECURITY.md](SECURITY.md)).
+
 ## License
 
 kongkow is free and open source under the

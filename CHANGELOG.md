@@ -3,6 +3,20 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v1.0.0 - 2026-12-22
+
+The first stable version. Commands, flags, error codes, exit codes and JSON fields, as `kongkow schema` lists them, stay the same until 2.0.0. A new command, flag, code or field may come in a minor release; nothing is removed or renamed before 2.0.0.
+
+No code changes since v0.6.0.
+
+What 1.0.0 states plainly:
+
+- The stops for an AI agent and protected channels are experimental and best effort: kongkow knows an agent only by the variables its tool sets ([SECURITY.md](SECURITY.md)).
+- On Linux and Windows the vault key is a file beside the store; a program that runs as your user can read both. Keep no real token in a kongkow vault on a computer where an AI session runs as the same user.
+- `update`, `export`, `import`, `config vault keychain|passphrase`, a Bluesky server other than bsky.social and `agent mcp` are not in this release; each may come in a minor release ([docs/plan.md](docs/plan.md)).
+
+Rollback: install v0.6.0 with `KONGKOW_VERSION=v0.6.0`. Nothing else changes: the store and the commands are the same.
+
 ## v0.6.0 - 2026-12-22
 
 The command and JSON contract before 1.0.0: errors say what kind of failure they are.
