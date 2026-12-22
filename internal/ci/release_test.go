@@ -79,13 +79,22 @@ func publishArgs(t *testing.T, tag string, tags ...string) string {
 	}
 	cmd := exec.Command("bash", "-eo", "pipefail", "-c", stepScript(t, releaseYML(t), "Publish the release"))
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REF_NAME="+tag)
+	output := filepath.Join(bin, "output")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REF_NAME="+tag, "GITHUB_OUTPUT="+output)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("publish step: %v: %s", err, b)
 	}
 	b, err := os.ReadFile(got)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// the Homebrew step runs only when the step says the release is latest
+	out, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "latest=" + strings.TrimPrefix(flagValue(string(b), "--latest="), "--latest=") + "\n"; string(out) != want {
+		t.Errorf("%s: GITHUB_OUTPUT is %q, want %q", tag, out, want)
 	}
 	return string(b)
 }
@@ -109,4 +118,14 @@ func TestReleasesRunOneAtATime(t *testing.T) {
 	if !strings.Contains(yml, "\nconcurrency:\n  group: release\n  cancel-in-progress: false\n") {
 		t.Error("release.yml has no concurrency group that queues runs")
 	}
+}
+
+// flagValue is the line of args that starts with prefix.
+func flagValue(args, prefix string) string {
+	for _, l := range strings.Split(args, "\n") {
+		if strings.HasPrefix(l, prefix) {
+			return l
+		}
+	}
+	return ""
 }
