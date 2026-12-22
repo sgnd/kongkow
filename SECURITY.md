@@ -37,20 +37,23 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 `install.sh` does these checks for you. To make them yourself on an archive
 from [Releases](https://github.com/sgnd/kongkow/releases), download the
 archive, `checksums.txt` and `checksums.txt.sig` into one folder and run,
-with your archive's name in the last line:
+with your archive's name in the last line. Each line goes on only when the
+one before it passed:
 
 ```sh
-printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'MCowBQYDK2VwAyEAzR1BPYqMvHg6VN4YNP/srBX8svRTvIUQXZiTrxcscck=' '-----END PUBLIC KEY-----' >kongkow.pub
-head -n 1 checksums.txt.sig | openssl base64 -d -A >checksums.txt.bin
-openssl pkeyutl -verify -pubin -inkey kongkow.pub -rawin -in checksums.txt -sigfile checksums.txt.bin
+printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'MCowBQYDK2VwAyEAzR1BPYqMvHg6VN4YNP/srBX8svRTvIUQXZiTrxcscck=' '-----END PUBLIC KEY-----' >kongkow.pub &&
+head -n 1 checksums.txt.sig | openssl base64 -d -A >checksums.txt.bin &&
+openssl pkeyutl -verify -pubin -inkey kongkow.pub -rawin -in checksums.txt -sigfile checksums.txt.bin &&
 grep ' kongkow_linux_amd64.tar.gz$' checksums.txt | shasum -a 256 -c
 ```
 
 The first three lines check that the kongkow project signed `checksums.txt`
 (OpenSSL 3 prints `Signature Verified Successfully`; the `openssl` of macOS
 is LibreSSL, which cannot check this signature, so use OpenSSL 3 from
-Homebrew). The key is the one in [`install.sh`](install.sh). The last line
-checks the archive against it and prints `kongkow_linux_amd64.tar.gz: OK`.
+Homebrew). No `Signature Verified Successfully` means the signature was not
+checked, and the archive line does not run. The key is the one in
+[`install.sh`](install.sh). The last line checks the archive against it and
+prints `kongkow_linux_amd64.tar.gz: OK`.
 It picks the archive's line with `grep` because the first line of
 `checksums.txt` names the version (`kongkow-release v1.0.0 2026-12-22`), and
 `shasum -c` on the whole file warns that this line is "improperly

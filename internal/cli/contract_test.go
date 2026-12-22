@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -61,6 +62,9 @@ func TestUnknownCommandAndFlagArePlain(t *testing.T) {
 	}{
 		{[]string{"nope"}, `unknown command "nope" for kongkow`, out.UsageHint},
 		{[]string{"pots"}, `unknown command "pots" for kongkow`, "did you mean `kongkow post`? " + out.UsageHint},
+		{[]string{""}, `unknown command "" for kongkow`, out.UsageHint},
+		{[]string{"help", "nope"}, `unknown command "nope" for kongkow`, out.UsageHint},
+		{[]string{"help", "pots"}, `unknown command "pots" for kongkow`, "did you mean `kongkow post`? " + out.UsageHint},
 		{[]string{"кино"}, `unknown command "кино" for kongkow`, out.UsageHint},
 		{[]string{"a\x1b[31mb"}, `unknown command "a\x1b[31mb" for kongkow`, out.UsageHint},
 		{[]string{"--nope"}, `unknown flag "--nope" for kongkow`, out.UsageHint},
@@ -91,6 +95,37 @@ func TestUnknownCommandAndFlagArePlain(t *testing.T) {
 		out.P.W = &buf
 		if code := executeArgs(strings.Fields(args)); code != out.ExitUsage || !strings.Contains(buf.String(), `"message":"`+want+`"`) {
 			t.Errorf("%s: exit %d, %s", args, code, buf.String())
+		}
+	}
+}
+
+// help, help with a command and --help still print the help, exit 0.
+func TestHelpStillWorks(t *testing.T) {
+	freshCLI(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"help"}, "kongkow [command]"},
+		{[]string{"help", "post"}, "kongkow post [command]"},
+		{[]string{"--help"}, "kongkow [command]"},
+		{[]string{"post", "--help"}, "kongkow post [command]"},
+	} {
+		resetOut()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdout
+		os.Stdout = w
+		code := func() int {
+			defer func() { os.Stdout = old; w.Close() }()
+			return executeArgs(c.args)
+		}()
+		b, _ := io.ReadAll(r)
+		r.Close()
+		if code != 0 || !strings.Contains(string(b), "Usage:") || !strings.Contains(string(b), c.want) {
+			t.Errorf("%q: exit %d, printed %q", c.args, code, b)
 		}
 	}
 }

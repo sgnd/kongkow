@@ -165,6 +165,12 @@ func TestHandCheckOfADownloadWorks(t *testing.T) {
 	if len(lines) != 4 || !strings.HasPrefix(lines[3], "grep ' kongkow_linux_amd64.tar.gz$' checksums.txt | shasum -a 256 -c") {
 		t.Fatalf("SECURITY.md: want the three signature lines and the grep line, got %q", lines)
 	}
+	// a failed signature stops the check, also when the lines are pasted
+	for _, l := range lines[:3] {
+		if !strings.HasSuffix(l, " &&") {
+			t.Errorf("SECURITY.md: a signature line that does not end with &&: %q", l)
+		}
+	}
 	install, err := os.ReadFile(filepath.Join("..", "..", "install.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +232,7 @@ func TestHandCheckOfADownloadWorks(t *testing.T) {
 	if out, ok := run(all, archive, priv); !ok || !strings.Contains(out, "Signature Verified Successfully") || !strings.Contains(out, "kongkow_linux_amd64.tar.gz: OK") {
 		t.Errorf("the whole block on a signed release: ok %v, printed %q", ok, out)
 	}
-	if out, ok := run(all, archive, other); ok {
-		t.Errorf("the whole block passed a signature by another key: %q", out)
+	if out, ok := run(all, archive, other); ok || strings.Contains(out, ": OK") {
+		t.Errorf("the whole block went on after a signature by another key: %q", out)
 	}
 }

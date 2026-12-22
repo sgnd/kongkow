@@ -178,7 +178,29 @@ func newRoot() *cobra.Command {
 	)
 	nouns(root)
 	usageOnArgs(root)
+	unknownHelp(root)
 	return root
+}
+
+// unknownHelp makes `kongkow help WORD`, for a word that is no command, the
+// same usage error as `kongkow WORD`. cobra's help command tells that only
+// when the root has no Args of its own, and the root has (see newRoot).
+func unknownHelp(root *cobra.Command) {
+	root.InitDefaultHelpCmd()
+	for _, c := range root.Commands() {
+		if c.Name() != "help" {
+			continue
+		}
+		show := c.Run
+		c.Run = nil
+		c.RunE = func(cmd *cobra.Command, args []string) error {
+			if found, rest, err := cmd.Root().Find(args); err == nil && found == cmd.Root() && len(rest) > 0 {
+				return unknownCommand(found, rest[0])
+			}
+			show(cmd, args)
+			return nil
+		}
+	}
 }
 
 // begun is whether begin ran in this run.
@@ -240,7 +262,8 @@ func usageOnArgs(c *cobra.Command) {
 // the hint.
 func unknownCommand(root *cobra.Command, word string) error {
 	hint := out.Said(out.UsageHint)
-	if near := root.SuggestionsFor(word); len(near) > 0 {
+	// every name starts with "", so an empty word gets no suggestion
+	if near := root.SuggestionsFor(word); word != "" && len(near) > 0 {
 		hint = out.Sayf("did you mean `kongkow %s`? %s", near[0], hint)
 	}
 	return out.Errf(out.ExitUsage, "USAGE", hint, "unknown command %s for kongkow", out.Quote(word))
