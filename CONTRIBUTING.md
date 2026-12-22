@@ -78,10 +78,20 @@ For maintainers. `brew install sgnd/tap/kongkow` reads
 The [release workflow](.github/workflows/release.yml) writes that file on
 every tag that is the highest version, with
 [`scripts/homebrew-formula.sh`](scripts/homebrew-formula.sh) and the
-`checksums.txt` it has just signed, and pushes it with a deploy key that
-can write to the tap only. The private half of that key is the secret
-`HOMEBREW_TAP_DEPLOY_KEY` of the environment `release`. Nobody edits the
-formula by hand. To make a new key: `ssh-keygen -t ed25519 -N "" -f KEY`,
+`checksums.txt` it has just signed. Before it pushes, it runs
+[`scripts/homebrew-tap-check.sh`](scripts/homebrew-tap-check.sh), the
+same commands as the tap's own Formulae check (valid Ruby, only release
+archives of `sgnd/kongkow`, one SHA-256 per url); a formula that fails is
+not pushed. When the tap's check changes, change that script with it.
+
+The push uses a deploy key that can write to the tap only. Its private
+half is the secret `HOMEBREW_TAP_DEPLOY_KEY` of the environment
+`release`. Nobody edits the formula by hand. The workflow tries the push
+three times from a fresh clone; when all three fail, the release is out
+but the formula is not. Then write the formula with
+`scripts/homebrew-formula.sh vX.Y.Z checksums.txt` from that release's
+`checksums.txt` and open a pull request on the tap, where its own check
+runs. To make a new key: `ssh-keygen -t ed25519 -N "" -f KEY`,
 add `KEY.pub` as a deploy key with write access on the tap, store `KEY`
 with `gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo sgnd/kongkow --env release < KEY`,
 then delete both files.

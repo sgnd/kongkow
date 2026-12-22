@@ -100,8 +100,9 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag --latest="$latest"
           echo "latest=$latest" >>"$GITHUB_OUTPUT"
       # the formula in sgnd/homebrew-tap follows the latest release; its
-      # SHA-256 lines come from the checksums.txt this job just signed. The
-      # deploy key can write to that one repository only
+      # SHA-256 lines come from the checksums.txt this job just signed. It
+      # passes the tap's own Formulae check before the push, and the deploy
+      # key can write to that one repository only
       # (CONTRIBUTING.md, "The Homebrew formula")
       - name: Update the Homebrew formula
         if: steps.publish.outputs.latest == 'true'
@@ -116,11 +117,20 @@ jobs:
           # GitHub's published host key, so the push goes to github.com only
           echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
-          git clone --depth 1 git@github.com:sgnd/homebrew-tap.git "$RUNNER_TEMP/tap"
-          mkdir -p "$RUNNER_TEMP/tap/Formula"
-          scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist/checksums.txt >"$RUNNER_TEMP/tap/Formula/kongkow.rb"
-          cd "$RUNNER_TEMP/tap"
-          git add Formula/kongkow.rb
-          if git diff --cached --quiet; then echo "the formula is already $GITHUB_REF_NAME"; exit 0; fi
-          git -c user.name="kongkow release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "kongkow $GITHUB_REF_NAME"
-          git push origin HEAD:main
+          # another tool may push to the tap at the same time: start again
+          # from a fresh clone, three times at most
+          for try in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/tap"
+            git clone --depth 1 git@github.com:sgnd/homebrew-tap.git "$RUNNER_TEMP/tap"
+            mkdir -p "$RUNNER_TEMP/tap/Formula"
+            scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist/checksums.txt >"$RUNNER_TEMP/tap/Formula/kongkow.rb"
+            # a formula that fails the tap's check is never pushed
+            scripts/homebrew-tap-check.sh "$RUNNER_TEMP/tap/Formula/kongkow.rb"
+            git -C "$RUNNER_TEMP/tap" add Formula/kongkow.rb
+            if git -C "$RUNNER_TEMP/tap" diff --cached --quiet; then echo "the formula is already $GITHUB_REF_NAME"; exit 0; fi
+            git -C "$RUNNER_TEMP/tap" -c user.name="kongkow release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "kongkow $GITHUB_REF_NAME"
+            git -C "$RUNNER_TEMP/tap" push origin HEAD:main && exit 0
+            sleep $((try * 10))
+          done
+          echo "::error::the push to sgnd/homebrew-tap failed three times; see CONTRIBUTING.md, \"The Homebrew formula\""
+          exit 1
