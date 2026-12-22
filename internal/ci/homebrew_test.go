@@ -140,12 +140,13 @@ func homebrewStep(t *testing.T, ruby string) (gitLog string, failed bool) {
 }
 
 // tapRun is one run of the Homebrew step: the ruby the tap check uses, how
-// many clones and pushes fail before one works, and whether a tap folder
-// from an earlier try is already there.
+// many clones and pushes fail before one works, whether a tap folder from
+// an earlier try is already there, and whether the tap already holds the
+// formula.
 type tapRun struct {
 	ruby                  string
 	cloneFails, pushFails int
-	stale                 bool
+	stale, current        bool
 }
 
 // tapResult is what the step did: its git commands, the seconds of each
@@ -176,6 +177,10 @@ func runHomebrewStep(t *testing.T, c tapRun) tapResult {
 		}
 	}
 	log, sleeps := filepath.Join(bin, "git.log"), filepath.Join(bin, "sleep.log")
+	diff := "exit 1" // diff --cached --quiet: the formula changed
+	if c.current {
+		diff = "exit 0"
+	}
 	// count N bumps the counter file N and prints its new value
 	fakeGit := "#!/bin/sh\necho \"$*\" >>" + log + "\n" +
 		"count() { n=$(( $(cat \"" + bin + "/$1\" 2>/dev/null || echo 0) + 1 )); echo $n >\"" + bin + "/$1\"; echo $n; }\n" +
@@ -184,7 +189,7 @@ func runHomebrewStep(t *testing.T, c tapRun) tapResult {
 		"clone) [ -e \"$5\" ] && { echo \"fatal: destination path '$5' already exists\" >&2; exit 128; }\n" +
 		"  [ \"$(count clones)\" -le " + strconv.Itoa(c.cloneFails) + " ] && { echo 'fatal: could not read from remote' >&2; exit 128; }\n" +
 		"  mkdir -p \"$5\" ;;\n" +
-		"diff) exit 1 ;;\n" +
+		"diff) " + diff + " ;;\n" +
 		"push) [ \"$(count pushes)\" -le " + strconv.Itoa(c.pushFails) + " ] && exit 1 ;;\n" +
 		"esac\nexit 0\n"
 	for name, text := range map[string]string{
@@ -263,6 +268,18 @@ func TestTheCloneAndPushAreTriedThreeTimes(t *testing.T) {
 }
 
 // When the step gives up, CONTRIBUTING's recovery writes the formula where
+// A tap that already holds this formula gets no commit and no push, and
+// the step passes.
+func TestAFormulaAlreadyInTheTapIsNotPushed(t *testing.T) {
+	r := runHomebrewStep(t, tapRun{ruby: "#!/bin/sh\nexit 0\n", current: true})
+	if r.failed || !strings.Contains(r.out, "the formula is already v1.2.3") {
+		t.Errorf("the step failed or did not say the formula is current (failed %v):\n%s", r.failed, r.out)
+	}
+	if strings.Contains(r.git, "commit") || strings.Contains(r.git, "push") {
+		t.Errorf("a formula already in the tap was committed or pushed:\n%s", r.git)
+	}
+}
+
 // the tap reads it: Formula/kongkow.rb in a clone of sgnd/homebrew-tap.
 func TestTheRecoveryWritesTheTapsFormula(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "CONTRIBUTING.md"))
