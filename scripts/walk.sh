@@ -382,17 +382,38 @@ cmp -s "$(local_path "$(val '.data.ran[0].result')")" "$work/want" || fail "the 
 [ "$(count "$out_dir")" -eq 2 ] || fail "want 2 files in $out_dir"
 ok
 
-# wait_for FILTER COMMAND...: up to 30 s until COMMAND's JSON makes FILTER true.
-wait_for() {
-  filter=$1
-  shift
+# running PID: up to 30 s until `status` says a scheduler runs, while the
+# scheduler PID, started in the background, still runs.
+#
+# Known kongkow bug, seen on macOS in CI: `status` (and `schedule stop`)
+# find out whether a scheduler runs by taking the scheduler lock for a
+# moment (schedulerRuns, internal/cli/status.go). A scheduler that starts
+# in that moment is refused with SCHEDULER_RUNNING and exits 8, and no
+# scheduler runs. The walk does not hide it: it fails and says so.
+running() {
   i=0
   while [ $i -lt 30 ]; do
-    if "$@" >"$work/out" 2>"$work/err" && jq -e "$filter" "$work/out" >/dev/null 2>&1; then return 0; fi
+    if ! kill -0 "$1" 2>/dev/null; then
+      set +e
+      wait "$1"
+      code=$?
+      set -e
+      cp "$work/sched.out" "$work/out"
+      cp "$work/sched.err" "$work/err"
+      if [ "$code" -eq 8 ] && grep -q SCHEDULER_RUNNING "$work/out"; then
+        fail "known kongkow bug: the scheduler was refused (SCHEDULER_RUNNING) because \`status\` held the scheduler lock while it started; no scheduler ran"
+      fi
+      fail "the scheduler exited $code before status saw it run"
+    fi
+    if "$bin" status >"$work/out" 2>"$work/err" && jq -e '.data.scheduler.running == true' "$work/out" >/dev/null 2>&1; then return 0; fi
     sleep 1
     i=$((i + 1))
   done
-  fail "after 30 s still not $filter"
+  echo "--- scheduler stdout" >&2
+  cat "$work/sched.out" >&2
+  echo "--- scheduler stderr" >&2
+  cat "$work/sched.err" >&2
+  fail "after 30 s status still says no scheduler runs, while process $1 does"
 }
 # gone PID: up to 30 s until PID has exited; its exit code in $code.
 gone() {
@@ -408,7 +429,7 @@ gone() {
 step "schedule start --every 1m, stopped by schedule stop"
 "$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
 pid=$!
-wait_for '.data.scheduler.running == true' "$bin" status
+running "$pid"
 ok
 
 step "a second schedule start while one runs (SCHEDULER_RUNNING)"
@@ -431,7 +452,7 @@ if [ "$os" != windows ]; then
   step "schedule start --every 1m, stopped by SIGINT"
   "$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
   pid=$!
-  wait_for '.data.scheduler.running == true' "$bin" status
+  running "$pid"
   kill -INT "$pid"
   gone "$pid"
   [ "$code" -eq 0 ] || fail "the scheduler exited $code after SIGINT"
@@ -445,7 +466,7 @@ fi
 step "a scheduler killed (SIGKILL), then status, doctor and a new round"
 "$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
 pid=$!
-wait_for '.data.scheduler.running == true' "$bin" status
+running "$pid"
 kill -9 "$pid"
 gone "$pid"
 run 0 "$bin" status
