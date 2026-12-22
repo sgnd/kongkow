@@ -4,12 +4,13 @@
 // Readable columns are only a random ID, the type, the version, the change
 // time and the deletion marker. Everything else, names included, is sealed.
 //
-// Several processes (the CLI and its scheduler) share the file through SQLite's own locking: a write takes the write
-// lock at its start (BEGIN IMMEDIATE) and waits up to BusyTimeout when
-// another writer holds it. The rollback journal keeps the store one file,
-// and every commit is flushed fully to disk (F_FULLFSYNC on macOS).
-// Freed space is zeroed (secure_delete), so a deleted or replaced record
-// leaves no copy in the file.
+// Several processes (the CLI and its scheduler) share the file through
+// SQLite's own locking: a write takes the write lock at its start (BEGIN
+// IMMEDIATE) and waits up to BusyTimeout when another writer holds it. The
+// rollback journal keeps the store one file, and every commit is flushed
+// fully to disk (F_FULLFSYNC on macOS). Freed space is zeroed
+// (secure_delete), so a deleted or replaced record leaves no copy in the
+// file.
 //
 // The deletion marker and the change time are also inside the seal, so
 // editing those columns makes the row fail to open. Audit entries are bound
