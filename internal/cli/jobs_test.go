@@ -379,10 +379,50 @@ func TestAltText(t *testing.T) {
 	}
 }
 
-// A due item of a protected channel needs a person's --yes: an AI agent's
-// --yes does not count, so its scheduler fails the item and writes nothing.
-// A person's --yes sends it.
-func TestAnAgentsSchedulerSendsNothingToAProtectedChannel(t *testing.T) {
+// A person's --yes when scheduling to a protected channel is the yes for
+// that item: the scheduler, started without --yes as docs/self-host.md
+// shows, sends it, also when an AI agent runs the round.
+func TestAPersonsItemForAProtectedChannelIsSent(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	makeDue(t)
+	asAgent(t, filepath.Dir(outDir))
+	run(t, 0, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Done {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 1 {
+		t.Fatalf("%d files written", len(ents))
+	}
+}
+
+// A post changed after the person's yes is not what the person agreed to
+// send: its item for a protected channel fails, and nothing is written.
+func TestAPostChangedAfterTheYesIsNotSent(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	makeDue(t)
+	run(t, 0, "post", "edit", "n1", "--body", "changed later")
+	// The post's clock says nothing: an edit stamped before the yes, as a
+	// clock set back would stamp it, is still a change.
+	if err := store.Update(func(s *store.State) error { s.Posts["n1"].UpdatedAt = time.Unix(0, 0).UTC(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "changed") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written", len(ents))
+	}
+}
+
+// An item of a protected channel that no person said yes to (here: made
+// before the channel was protected, as an AI agent may) is not sent. The
+// scheduler's own --yes does not count, from an agent or from a person.
+func TestAnItemWithoutAPersonsYesIsNotSent(t *testing.T) {
 	outDir := setupJobs(t)
 	id := addDue(t, "n1", "f1")
 	if err := store.Update(func(s *store.State) error { s.Channels["f1"].Protected = true; return nil }); err != nil {
@@ -390,19 +430,155 @@ func TestAnAgentsSchedulerSendsNothingToAProtectedChannel(t *testing.T) {
 	}
 	asAgent(t, filepath.Dir(outDir))
 	run(t, 1, "schedule", "start", "--once", "--yes")
-	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "protected") {
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "no person said yes") {
 		t.Fatalf("status %q, result %q", it.Status, it.Result)
-	}
-	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
-		t.Fatalf("an agent's scheduler wrote %d files to a protected channel", len(ents))
 	}
 
 	agentVars = []string{"KONGKOW_TEST_NO_AGENT"}
 	if err := store.Update(func(s *store.State) error { s.Items[id].Status = store.Pending; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "schedule", "start", "--once", "--yes")
+	run(t, 1, "schedule", "start", "--once", "--yes")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "no person said yes") {
+		t.Fatalf("a person's scheduler --yes: status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written to a protected channel", len(ents))
+	}
+
+	// A person's yes when moving the item is the yes for it.
+	if err := store.Update(func(s *store.State) error { s.Items[id].Status = store.Pending; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "schedule", "edit", id, "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	if err := store.Update(func(s *store.State) error { s.Items[id].At = time.Now().Add(-time.Minute).UTC(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "schedule", "start", "--once")
 	if it := onlyItem(t); it.Status != store.Done {
-		t.Fatalf("a person's --yes: status %q, result %q", it.Status, it.Result)
+		t.Fatalf("after the person's move: status %q, result %q", it.Status, it.Result)
+	}
+}
+
+// makeDue moves every scheduled item to a minute ago.
+func makeDue(t *testing.T) {
+	t.Helper()
+	if err := store.Update(func(s *store.State) error {
+		for _, it := range s.Items {
+			it.At = time.Now().Add(-time.Minute).UTC()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An image file changed on disk after the person's yes is not what the
+// person agreed to send, though the post record is the same: the item
+// fails, and nothing is written.
+func TestAnImageChangedAfterTheYesIsNotSent(t *testing.T) {
+	outDir := setupJobs(t)
+	img := filepath.Join(t.TempDir(), "a.png")
+	if err := os.WriteFile(img, []byte("the picture the person saw"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 0, "post", "edit", "n1", "--media", img)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	makeDue(t)
+	if err := os.WriteFile(img, []byte("another picture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "image files changed") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written", len(ents))
+	}
+}
+
+// An item an AI agent schedules to a channel that is not protected carries
+// no yes: when a person protects the channel later, the item is not sent.
+func TestAnAgentsItemIsNotSentAfterTheChannelIsProtected(t *testing.T) {
+	outDir := setupJobs(t)
+	asAgent(t, filepath.Dir(outDir))
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	agentVars = []string{"KONGKOW_TEST_NO_AGENT"}
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	makeDue(t)
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "no person said yes") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written to a protected channel", len(ents))
+	}
+}
+
+// The text of a refused item names a command that works on it: run as
+// given, with the post, the channel and a time in place of NAME, CHANNEL
+// and TIME, it schedules the post again, and the scheduler sends that.
+func TestTheHintOfARefusedItemWorks(t *testing.T) {
+	outDir := setupJobs(t)
+	addDue(t, "n1", "f1")
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 1, "schedule", "start", "--once")
+	it := onlyItem(t)
+	_, rest, ok := strings.Cut(it.Result, "`kongkow ")
+	cmd, _, ok2 := strings.Cut(rest, "`")
+	if it.Status != store.Failed || !ok || !ok2 || !strings.Contains(cmd, "NAME") || !strings.Contains(cmd, "CHANNEL") {
+		t.Fatalf("status %q, no command with NAME and CHANNEL in %q", it.Status, it.Result)
+	}
+	args := strings.Fields(strings.NewReplacer("NAME", "n1", "CHANNEL", "f1",
+		"TIME", time.Now().Add(time.Hour).Format(time.RFC3339)).Replace(cmd))
+	run(t, 0, args...)
+	makeDue(t)
+	run(t, 0, "schedule", "start", "--once")
+	if ents, _ := os.ReadDir(outDir); len(ents) != 1 {
+		t.Fatalf("%d files written after the hinted command", len(ents))
+	}
+}
+
+// Every field a post sends is in the digest of a person's yes: a change to
+// any one of them after the yes is a change, so the item is not sent.
+func TestTheYesCoversEverySentField(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "a.png")
+	img2 := filepath.Join(dir, "b.png")
+	// The same bytes in both files: only the media list tells them apart.
+	for _, f := range []string{img, img2} {
+		if err := os.WriteFile(f, []byte("png"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := func() *store.Post {
+		return &store.Post{Name: "n1", Title: "t", Body: "b", Media: []string{img}, Alt: []string{"alt"}, Tags: []string{"x"}, Notes: "n"}
+	}
+	yes := approval(base())
+	sent := map[string]func(p *store.Post){
+		"name":  func(p *store.Post) { p.Name = "n2" },
+		"title": func(p *store.Post) { p.Title = "t2" },
+		"body":  func(p *store.Post) { p.Body = "b2" },
+		"media": func(p *store.Post) { p.Media = []string{img2} },
+		"alt":   func(p *store.Post) { p.Alt = []string{"alt2"} },
+	}
+	for field, change := range sent {
+		p := base()
+		change(p)
+		if approval(p) == yes {
+			t.Errorf("a change of the %s keeps the yes", field)
+		}
+	}
+	notSent := map[string]func(p *store.Post){
+		"tags":  func(p *store.Post) { p.Tags = nil },
+		"notes": func(p *store.Post) { p.Notes = "" },
+	}
+	for field, change := range notSent {
+		p := base()
+		change(p)
+		if approval(p) != yes {
+			t.Errorf("a change of the %s, which is not sent, drops the yes", field)
+		}
 	}
 }

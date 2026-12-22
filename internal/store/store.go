@@ -94,14 +94,17 @@ type Bookmark struct {
 
 // Item is a scheduled item: one post going to one channel at one time.
 type Item struct {
-	ID        string    `json:"id"`
-	Post      string    `json:"post"`
-	Channel   string    `json:"channel"`
-	At        time.Time `json:"at"`
-	Status    string    `json:"status"`  // pending | running | done | failed | cancelled
-	HeldBy    string    `json:"held_by"` // local: this computer sends it
-	Result    string    `json:"result,omitempty"`
-	URL       string    `json:"url,omitempty"` // the live post, when the channel has a public page
+	ID      string    `json:"id"`
+	Post    string    `json:"post"`
+	Channel string    `json:"channel"`
+	At      time.Time `json:"at"`
+	Status  string    `json:"status"`  // pending | running | done | failed | cancelled
+	HeldBy  string    `json:"held_by"` // local: this computer sends it
+	Result  string    `json:"result,omitempty"`
+	URL     string    `json:"url,omitempty"` // the live post, when the channel has a public page
+	// Approved is the digest of the post a person said yes to sending to a
+	// protected channel; empty for any other item.
+	Approved  string    `json:"approved,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Rec       Rec       `json:"-"`

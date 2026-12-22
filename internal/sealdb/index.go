@@ -17,7 +17,7 @@ import (
 // written in the same step as the generation, so a row put back from an
 // older copy, a row removed, or audit entries cut from the end no longer
 // match it, and reads stop with ErrTampered. Rolling the generation record
-// itself back is an old copy of the store, which the keychain catches.
+// itself back is an old copy of the whole store, which is not caught.
 //
 // A store from before the index has a generation record of digits only;
 // its index is made from the rows as they are, and written with the next
