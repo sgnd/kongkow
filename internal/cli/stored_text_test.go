@@ -132,6 +132,7 @@ func plantedStoreWith(t *testing.T, mark string) (failTarget, okTarget string) {
 		dm := &store.Channel{}
 		fillText(dm, mark)
 		dm.Provider, dm.Protected, dm.CreatedAt, dm.UpdatedAt = store.File, true, now, now
+		dm.Dir = filepath.Join(t.TempDir(), mark) // testing the channel makes it: keep it out of the package folder
 		s.Channels[dm.Name] = dm
 		dx := &store.Channel{}
 		fillText(dx, mark)
