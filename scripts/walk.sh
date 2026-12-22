@@ -12,7 +12,8 @@
 #                                     then the newest release, then again
 #                                     (Linux and macOS; downloads from GitHub)
 #
-# Needs sh, jq, tar or unzip, and sha256sum or shasum. It calls no social
+# Needs sh, jq, tar (on Windows its own tar.exe, or unzip), and sha256sum
+# or shasum. It calls no social
 # network: the only channel is a file channel. An AI agent's kongkow uses
 # only ~/.kongkow, so the full walk refuses to run in an AI agent's shell;
 # the agent stop itself is checked by setting CLAUDECODE=1 on single
@@ -64,7 +65,12 @@ unset KONGKOW_OUTPUT KONGKOW_ACTOR KONGKOW_INSTALL_DIR KONGKOW_VERSION
 export KONGKOW_HOME="$work/home"
 
 name=
-step() { name=$1; }
+# step NAME: a new step; the output of the one before is not shown again.
+step() {
+  name=$1
+  : >"$work/out"
+  : >"$work/err"
+}
 fail() {
   echo "FAIL $name: $*" >&2
   if [ -s "$work/err" ]; then echo "--- stderr" >&2; cat "$work/err" >&2; fi
@@ -169,22 +175,35 @@ grep " $archive\$" "$dist/checksums.txt" >"$work/sum" || fail "checksums.txt doe
 (cd "$dist" && sha256 -c "$work/sum") >"$work/out" 2>"$work/err" || fail "the archive does not match checksums.txt"
 ok
 
-step "a changed archive fails the check"
+step "a changed copy of the archive fails the check"
 mkdir "$work/bad"
 cp "$dist/$archive" "$work/bad/$archive"
 printf 'x' >>"$work/bad/$archive"
-if (cd "$work/bad" && sha256 -c "$work/sum") >"$work/out" 2>&1; then fail "a changed archive passed the check"; fi
+if (cd "$work/bad" && sha256 -c "$work/sum") >/dev/null 2>&1; then fail "a changed archive passed the check"; fi
+(cd "$dist" && sha256 -c "$work/sum") >"$work/out" 2>"$work/err" || fail "the archive itself changed"
 ok
 
 step "the archive holds only $exe"
 mkdir "$work/unpacked"
+# list and unpack: GNU tar in Git Bash cannot read a zip; Windows' own
+# tar.exe (bsdtar) can, and Git Bash has no unzip on the GitHub runner
 if [ "$os" = windows ]; then
-  [ "$(unzip -Z1 "$dist/$archive" | tr -d '\r')" = "$exe" ] || fail "the archive holds: $(unzip -Z1 "$dist/$archive" | tr '\n' ' ')"
-  unzip -q "$dist/$archive" -d "$work/unpacked"
+  if command -v unzip >/dev/null 2>&1; then
+    list() { unzip -Z1 "$1"; }
+    unpack() { unzip -q "$1" -d "$2"; }
+  else
+    wintar=$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe
+    [ -x "$wintar" ] || fail "no unzip and no $wintar to read the zip"
+    list() { "$wintar" -tf "$1"; }
+    unpack() { "$wintar" -xf "$1" -C "$2"; }
+  fi
 else
-  [ "$(tar -tzf "$dist/$archive")" = "$exe" ] || fail "the archive holds: $(tar -tzf "$dist/$archive" | tr '\n' ' ')"
-  tar -xzf "$dist/$archive" -C "$work/unpacked"
+  list() { tar -tzf "$1"; }
+  unpack() { tar -xzf "$1" -C "$2"; }
 fi
+list "$dist/$archive" >"$work/out" 2>"$work/err" || fail "cannot list $archive"
+[ "$(tr -d '\r' <"$work/out")" = "$exe" ] || fail "the archive holds: $(tr '\r\n' '  ' <"$work/out")"
+unpack "$dist/$archive" "$work/unpacked" >"$work/out" 2>"$work/err" || fail "cannot unpack $archive"
 bin="$work/unpacked/$exe"
 [ -x "$bin" ] || fail "$exe is not executable after unpacking"
 ok
