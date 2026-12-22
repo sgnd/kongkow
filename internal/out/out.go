@@ -109,8 +109,10 @@ func DefaultHint(exit int) string {
 		return "check the name; `kongkow list` shows channels, posts, groups, bookmarks and credentials"
 	case ExitPolicy:
 		return "stop and tell the person what you want to do and why"
+	case ExitConnect:
+		return "check the network, then try again"
 	case ExitTimeout:
-		return "give it more time with --timeout, or try again later"
+		return "the service did not answer in time; try again later"
 	case ExitConflict:
 		return "the state is not what the command expected: look at it again, then run it again"
 	}

@@ -14,6 +14,9 @@ import (
 // reads the source and fails when a code is missing here.
 var errorCodes = map[string]int{
 	"ERROR":                   out.ExitError,
+	"CONNECT_FAILED":          out.ExitConnect,
+	"TIMEOUT":                 out.ExitTimeout,
+	"REMOTE_REFUSED":          out.ExitRemote,
 	"USAGE":                   out.ExitUsage,
 	"EXISTS":                  out.ExitConflict,
 	"CHANNEL_NOT_FOUND":       out.ExitNotFound,

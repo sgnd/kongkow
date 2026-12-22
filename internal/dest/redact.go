@@ -1,6 +1,7 @@
 package dest
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"strconv"
@@ -18,33 +19,67 @@ func Redact(s string) string { return redact.Token(s) }
 // service's own message is hidden earlier, by hide, before it is quoted.
 func scrubErr(err error, address string, secrets ...string) error {
 	var ue *url.Error
-	noAnswer := false
+	var noAnswer *unreachable
 	if errors.As(err, &ue) {
 		ue.URL = address
 		if ue.Op == "parse" { // the reason quotes a piece of the address
 			ue.Err = errors.New("the saved token or the address holds a character that is not allowed")
 		} else {
-			noAnswer = true
+			noAnswer = &unreachable{timeout: ue.Timeout(), cancelled: errors.Is(ue.Err, context.Canceled)}
 		}
 	}
+	wasRefused := errors.Is(err, ErrRefused)
 	clean := hideErr(err, secrets...)
-	if noAnswer {
-		return &unreachable{clean.Error()}
+	switch {
+	case noAnswer != nil:
+		noAnswer.msg = clean.Error()
+		return noAnswer
+	case wasRefused && !errors.Is(clean, ErrRefused):
+		return &refused{clean}
 	}
 	return clean
 }
 
-// ErrUnreachable is what errors.Is reports for a call that got no answer from
-// the service: no network, a timeout, a refused connection. It says nothing
-// about the token.
-var ErrUnreachable = errors.New("no answer from the service")
+var (
+	// ErrUnreachable is what errors.Is reports for a call that got no answer
+	// from the service: no network, a timeout, a refused connection. It says
+	// nothing about the token.
+	ErrUnreachable = errors.New("no answer from the service")
+	// ErrTimeout is what errors.Is reports for a call whose answer did not
+	// come in time. Such a call is ErrUnreachable too.
+	ErrTimeout = errors.New("the service did not answer in time")
+	// ErrRefused is what errors.Is reports for a call the service answered
+	// with a refusal: an HTTP status that is not 2xx, or Telegram's "ok":
+	// false.
+	ErrRefused = errors.New("the service refused the call")
+)
 
 // unreachable carries the cleaned text of such an error. It does not wrap the
 // original, which may still hold the token.
-type unreachable struct{ msg string }
+type unreachable struct {
+	msg                string
+	timeout, cancelled bool
+}
 
-func (e *unreachable) Error() string        { return e.msg }
-func (e *unreachable) Is(target error) bool { return target == ErrUnreachable }
+func (e *unreachable) Error() string { return e.msg }
+func (e *unreachable) Is(target error) bool {
+	switch target {
+	case ErrUnreachable:
+		return true
+	case ErrTimeout:
+		return e.timeout
+	case context.Canceled:
+		return e.cancelled
+	}
+	return false
+}
+
+// refused is a service's refusal: its text, kongkow's words and the
+// service's message with every secret hidden.
+type refused struct{ error }
+
+func (e *refused) Unwrap() error        { return e.error }
+func (e *refused) Is(target error) bool { return target == ErrRefused }
 
 // redacted is an error's text with a secret taken out. It does not wrap
 // the error, which still holds the secret.
