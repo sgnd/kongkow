@@ -3,6 +3,20 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v0.5.0 - 2026-12-22
+
+Changed: a scheduled item to a protected channel is sent only with a person's yes. The yes is stored with the item when a person runs `post publish ... --yes` or `schedule edit ... --yes`, and it holds only while the post and its image files are unchanged since. Before, a person's item to a protected channel failed under the scheduler as [docs/self-host.md](docs/self-host.md) runs it.
+
+What to do after the update:
+
+- Items scheduled to a protected channel without that yes, which includes every item made by v0.4.0 or older, now fail when they come due. To send one again, a person runs `kongkow post publish NAME --to CHANNEL --at TIME --yes`.
+- Give `--media` full paths: the scheduler reads a relative path from the folder it runs in, and an item whose image it cannot find there fails.
+- The scheduler's own `--yes` no longer counts for a protected channel.
+
+Also:
+
+- [SECURITY.md](SECURITY.md) says what the vault passphrase mode does: with `KONGKOW_VAULT_PASS` the key is only as strong as the passphrase you choose.
+
 ## v0.4.0 - 2026-12-22
 
 Changed, breaking: kongkow has a new command structure, the same grammar as komando. `kongkow channel PROVIDER VERB NAME` for the networks and folders you connect, `kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the rest. Every renamed command is gone, with no alias: its old name is a usage error (exit 2). A command whose name did not change (`post edit`, `post show`, `bookmark add`) runs as before, and `ls`, `rm` and `mv` are synonyms of `list`, `remove` and `rename`, so `post rm` still runs. Scripts, launchd and systemd files, and your AI agent's skill need the new commands (table below). `kongkow schema` lists every command, flag, error code and exit code.
