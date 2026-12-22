@@ -539,3 +539,46 @@ func TestTheHintOfARefusedItemWorks(t *testing.T) {
 		t.Fatalf("%d files written after the hinted command", len(ents))
 	}
 }
+
+// Every field a post sends is in the digest of a person's yes: a change to
+// any one of them after the yes is a change, so the item is not sent.
+func TestTheYesCoversEverySentField(t *testing.T) {
+	dir := t.TempDir()
+	img := filepath.Join(dir, "a.png")
+	img2 := filepath.Join(dir, "b.png")
+	// The same bytes in both files: only the media list tells them apart.
+	for _, f := range []string{img, img2} {
+		if err := os.WriteFile(f, []byte("png"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := func() *store.Post {
+		return &store.Post{Name: "n1", Title: "t", Body: "b", Media: []string{img}, Alt: []string{"alt"}, Tags: []string{"x"}, Notes: "n"}
+	}
+	yes := approval(base())
+	sent := map[string]func(p *store.Post){
+		"name":  func(p *store.Post) { p.Name = "n2" },
+		"title": func(p *store.Post) { p.Title = "t2" },
+		"body":  func(p *store.Post) { p.Body = "b2" },
+		"media": func(p *store.Post) { p.Media = []string{img2} },
+		"alt":   func(p *store.Post) { p.Alt = []string{"alt2"} },
+	}
+	for field, change := range sent {
+		p := base()
+		change(p)
+		if approval(p) == yes {
+			t.Errorf("a change of the %s keeps the yes", field)
+		}
+	}
+	notSent := map[string]func(p *store.Post){
+		"tags":  func(p *store.Post) { p.Tags = nil },
+		"notes": func(p *store.Post) { p.Notes = "" },
+	}
+	for field, change := range notSent {
+		p := base()
+		change(p)
+		if approval(p) != yes {
+			t.Errorf("a change of the %s, which is not sent, drops the yes", field)
+		}
+	}
+}
