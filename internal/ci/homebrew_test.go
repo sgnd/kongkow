@@ -267,7 +267,6 @@ func TestTheCloneAndPushAreTriedThreeTimes(t *testing.T) {
 	}
 }
 
-// When the step gives up, CONTRIBUTING's recovery writes the formula where
 // A tap that already holds this formula gets no commit and no push, and
 // the step passes.
 func TestAFormulaAlreadyInTheTapIsNotPushed(t *testing.T) {
@@ -280,6 +279,7 @@ func TestAFormulaAlreadyInTheTapIsNotPushed(t *testing.T) {
 	}
 }
 
+// When the step gives up, CONTRIBUTING's recovery writes the formula where
 // the tap reads it: Formula/kongkow.rb in a clone of sgnd/homebrew-tap.
 func TestTheRecoveryWritesTheTapsFormula(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "CONTRIBUTING.md"))
