@@ -74,7 +74,7 @@ func (f *channelFlags) bind(c *cobra.Command, p provider, edit bool) {
 		slots += "; empty clears them"
 	}
 	c.Flags().StringVar(&f.slots, "slots", "", slots)
-	c.Flags().BoolVar(&f.protected, "protected", false, "edits, removal and publishing need a person")
+	c.Flags().BoolVar(&f.protected, "protected", false, "edits, removal and publishing need a person (experimental: see SECURITY.md)")
 	c.Flags().StringVar(&f.notes, "notes", "", "free text")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 }

@@ -37,7 +37,8 @@ a networked channel, changing where a channel sends, renaming or removing a
 channel, publishing to a protected channel, a safety setting, the
 home-wide skill install. kongkow stops you there with `NEEDS_PERSON`
 (exit 6) and names the command for the person to run; `--yes` from you does
-not count. Set `KONGKOW_AGENT=1` if you run under a PTY and kongkow does
+not count. These stops are experimental: kongkow knows you only by the
+variables your tool sets, so never unset them. Set `KONGKOW_AGENT=1` if you run under a PTY and kongkow does
 not already recognise your agent.
 
 ## Rules
@@ -151,7 +152,7 @@ not already recognise your agent.
 
 ```bash
 kongkow post create hello --title Hi --body 'Hello'
-kongkow channel file add local --dir /tmp/kongkow-out
+kongkow channel file add local --dir ~/kongkow-out
 kongkow post publish hello --to local --dry-run
 kongkow post publish hello --to local
 kongkow credential list   # names, kinds and hosts, never values

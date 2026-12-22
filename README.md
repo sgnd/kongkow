@@ -49,7 +49,7 @@ To build from a clone instead: `make build`, then `./bin/kongkow version`.
 ```bash
 kongkow doctor
 kongkow post create hello --title Hi --body 'Hello from kongkow'
-kongkow channel file add local --dir /tmp/kongkow-out
+kongkow channel file add local --dir ~/kongkow-out
 kongkow channel file test local
 kongkow post publish hello --to local
 kongkow audit list --limit 10
@@ -153,6 +153,12 @@ channel, changing where a channel sends, renaming or removing a channel,
 publishing to a protected channel, a safety setting, the home-wide skill
 install. An AI agent gets `NEEDS_PERSON` (exit 6) with the command for you
 to run, and `--yes` from an agent does not count.
+
+These stops, and protected channels with them, are experimental and best
+effort. kongkow knows an AI agent only by the variables its tool sets
+(`KONGKOW_AGENT`, `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT`,
+`GEMINI_CLI`). An agent that removes them counts as a person. So the stops
+catch an agent's mistake, not an agent that sets out to get past them.
 
 What kongkow does not stop: an AI agent runs as your user, so it can read
 your files, `~/.kongkow` and its `store.key` included. kongkow has no

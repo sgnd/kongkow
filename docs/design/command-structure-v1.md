@@ -303,7 +303,7 @@ that `agent skill install` writes. There is no `guide` command.
 
 An agent is a process with one of the agent variables set
 (`KONGKOW_AGENT`, `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT`,
-`GEMINI_CLI`), whatever its value, or one without a terminal. kongkow never
+`GEMINI_CLI`), whatever its value. kongkow never
 asks an agent anything. A person-only command run by an agent fails with
 `NEEDS_PERSON` (exit 6) and a hint that names the exact command for the
 person to run. `--yes` from an agent does not change that.
@@ -505,7 +505,6 @@ security and this spec on the command tree. Each place:
 | `channel bluesky --server` | not built: Bluesky channels use bsky.social | a credential goes only to the host it was added for (v0.3.0); another service changes that host, the links and the handle lookup, and waits for its own change |
 | Mastodon items held by the server (`held_by: server`) | every item is `held_by: local` | the roadmap step "Posts that go out with the laptop closed" |
 | `credential KIND add NAME` with `--user` only | a token takes `--provider telegram`, or `--provider mastodon --server https://INSTANCE`; a password takes `--user` and is for Bluesky | v0.3.0 ties each credential to the provider and host it is for, and sends it nowhere else |
-| an agent is also a process without a terminal | an agent is a process with an agent variable set | `credential add` reads a piped value, and cron runs `schedule start --once`; a process without a terminal counts as a person |
 | a failed move puts the backup back, with `STATE_CORRUPT` | the move is one write step that commits only after a read-back; a stop changes nothing; `WRITE_FAILED` when the backup cannot be written, `STATE_CORRUPT` otherwise | nothing is written in place before the commit, so there is nothing to put back |
 | the move runs on the first command that writes | it runs on the first command that opens the store | no command of v0.4.0 reads the records of v0.3.0, as v0.3.0 upgraded v0.2.0 stores |
 | `--dry-run` reports what the move would do | it does, and stops with `MIGRATION_PENDING` (exit 8) | the commands read only a moved store, so a dry run cannot show their result |

@@ -18,7 +18,8 @@ import (
 )
 
 // audit writes one entry of the audit log, unless the setting audit is off
-// or nothing changed (a dry run).
+// or nothing changed (a dry run). An entry it cannot write is a warning: the
+// command did its work.
 func audit(command string, ok bool, extra map[string]any) {
 	if g.dryRun {
 		return
@@ -38,7 +39,9 @@ func audit(command string, ok bool, extra map[string]any) {
 	for k, v := range extra {
 		rec[k] = v
 	}
-	_ = writeAudit(rec)
+	if err := writeAudit(rec); err != nil {
+		out.P.Warnf("the audit log has no entry for this %s: %v", command, err)
+	}
 }
 
 func writeAudit(rec map[string]any) error {

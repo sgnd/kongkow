@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -309,4 +310,29 @@ func TestPathsAreKeptWhole(t *testing.T) {
 	runJSON(t, out.ExitUsage, "post", "edit", "q", "--media", "a.png,missing.png")
 	runJSON(t, out.ExitUsage, "post", "edit", "q", "--media", "out")
 	runJSON(t, out.ExitNotFound, "post", "show", "r")
+}
+
+// An audit entry that cannot be written is said on stderr, once, and the
+// command still does its work.
+func TestAFailedAuditWriteIsSaid(t *testing.T) {
+	setupJobs(t)
+	store.Close()
+	db, err := sql.Open("sqlite", store.Path(store.StoreFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER no_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'made-up full disk'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runBoth(t, "post", "create", "p", "--body", "hi", "-o", "json")
+	if code != 0 || !strings.Contains(stdout, `"warnings"`) || !strings.Contains(stdout, "made-up full disk") {
+		t.Fatalf("exit %d: %s", code, stdout)
+	}
+	if n := strings.Count(stderr, "\n"); n != 1 || !strings.Contains(stderr, "Warning: the audit log has no entry") {
+		t.Errorf("want one line that says the audit entry is missing, got %d: %q", n, stderr)
+	}
+	runJSON(t, 0, "post", "show", "p")
 }

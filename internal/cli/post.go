@@ -524,7 +524,8 @@ length, images, alt text, its credential); one that fails stops the command
 and nothing is sent. Sending now goes to one channel after another and exits
 0 only when every one succeeded; a partial result exits 5 and says which
 channels are done. A protected channel needs a person's --yes, and an AI
-agent cannot publish to one.`,
+agent cannot publish to one (experimental: kongkow knows an agent only by
+the variables its tool sets; see SECURITY.md).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
