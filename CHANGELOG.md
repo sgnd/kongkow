@@ -17,7 +17,9 @@ Also:
 
 - [SECURITY.md](SECURITY.md) says what the vault passphrase mode does: with `KONGKOW_VAULT_PASS` the key is only as strong as the passphrase you choose.
 
-## v0.4.0 - 2026-12-22
+Rollback: install v0.4.0 with `KONGKOW_VERSION=v0.4.0`. The store format is the same; v0.4.0 does not read the stored yes, so a protected item scheduled under v0.5.0 fails under v0.4.0's rules.
+
+## v0.4.0 - 2026-12-21
 
 Changed, breaking: kongkow has a new command structure, the same grammar as komando. `kongkow channel PROVIDER VERB NAME` for the networks and folders you connect, `kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the rest. Every renamed command is gone, with no alias: its old name is a usage error (exit 2). A command whose name did not change (`post edit`, `post show`, `bookmark add`) runs as before, and `ls`, `rm` and `mv` are synonyms of `list`, `remove` and `rename`, so `post rm` still runs. Scripts, launchd and systemd files, and your AI agent's skill need the new commands (table below). `kongkow schema` lists every command, flag, error code and exit code.
 
@@ -69,6 +71,8 @@ New:
 - An AI agent can no longer add a credential or a networked channel, change where a channel sends, rename or remove a channel, publish to or move an item of a protected channel, or change a safety setting: it gets `NEEDS_PERSON` (exit 6) with the command for a person to run, and `--yes` from an agent does not count.
 
 Not in this release, each waiting for its own step: `update`, `export`, `import`, `config vault keychain` and `config vault passphrase`, a Bluesky server other than bsky.social, Mastodon posts held by the Mastodon server, and `agent mcp start|stop` ([docs/plan.md](docs/plan.md)).
+
+Rollback: install v0.3.0 with `KONGKOW_VERSION=v0.3.0`, then put `~/.kongkow/backup-before-v0-4-0/store.db` in place of `store.db`. Every change made since the update is lost.
 
 ## v0.3.0 - 2026-12-20
 
