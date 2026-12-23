@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/sgnd/kongkow/internal/flock"
@@ -243,12 +244,127 @@ func Lock(name string) (unlock func(), err error) {
 }
 
 // SchedulerLock is the lock file a running scheduler holds, so one data
-// folder has one scheduler.
+// folder has one scheduler. A start takes it without waiting and is refused
+// when it is held, so a check must never take it, not even for a moment:
+// checks use SchedulerRuns.
 const SchedulerLock = ".scheduler.lock"
+
+// schedulerLive is the lock file a running scheduler holds as well, for
+// checks: SchedulerRuns takes a shared lock on it for the try alone, which
+// only a scheduler excludes. A start waits for it, at most liveWait, so a
+// check delays a start and never refuses it.
+const schedulerLive = ".scheduler.live"
+
+// liveWait is how long a start that owns SchedulerLock waits for the live
+// file. One check holds it for a few microseconds, so a longer wait means
+// checks overlap without a gap (the system lets new shared locks in while
+// an exclusive one waits). Then the start goes on as the scheduler, since
+// SchedulerLock makes it one, and takes the live file when the checks let
+// go; until then a check reads it as not running. A quarter second is far
+// above one check, even on a loaded machine, and well inside the time a
+// service manager or a person waits for a start.
+const liveWait = 250 * time.Millisecond
+
+// HoldScheduler makes this process the scheduler of the data folder; ok is
+// false when another scheduler holds it.
+func HoldScheduler() (release func(), ok bool, err error) {
+	unlock, ok, err := TryLock(SchedulerLock)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	lf, err := os.OpenFile(Path(schedulerLive), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		unlock()
+		return nil, false, err
+	}
+	live := &liveLock{f: lf}
+	taken := make(chan struct{})
+	go func() { live.take(); close(taken) }()
+	wait := time.NewTimer(liveWait)
+	defer wait.Stop()
+	select {
+	case <-taken:
+	case <-wait.C:
+	}
+	if err := live.goOn(); err != nil {
+		unlock()
+		return nil, false, err
+	}
+	return func() { unlock(); live.release() }, true, nil
+}
+
+// liveLock is the scheduler's hold on the live file. take may end after
+// the start went on without it: then a failure is a NOTICE, and a take
+// that ends after release lets go at once.
+type liveLock struct {
+	mu                   sync.Mutex
+	f                    *os.File
+	err                  error
+	held, late, released bool
+}
+
+func (l *liveLock) take() {
+	err := flock.Lock(l.f)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err != nil || l.released {
+		if err == nil {
+			_ = flock.Unlock(l.f)
+		}
+		l.f.Close()
+		l.err = err
+		if err != nil && l.late && !l.released {
+			out.Notef(os.Stderr, "NOTICE: the scheduler runs, but could not take %s (%v): `kongkow status` reads it as not running and `kongkow schedule stop` cannot reach it; stop it with Ctrl-C or its service manager.", schedulerLive, err)
+		}
+		return
+	}
+	l.held = true
+}
+
+// goOn ends the start's wait: the take's error when it failed in time,
+// else nil, and a take still waiting goes on alone.
+func (l *liveLock) goOn() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err != nil {
+		return l.err
+	}
+	l.late = !l.held
+	return nil
+}
+
+func (l *liveLock) release() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.released = true
+	if l.held {
+		_ = flock.Unlock(l.f)
+		l.f.Close()
+	}
+}
+
+// SchedulerRuns says whether a scheduler holds the data folder. It takes
+// nothing a start takes without waiting, so it never makes a start fail. A
+// killed scheduler holds nothing: the system drops the locks of a process
+// that ends.
+func SchedulerRuns() (bool, error) {
+	unlock, free, err := tryLock(schedulerLive, flock.TryLockShared)
+	if err != nil {
+		return false, err
+	}
+	if free {
+		unlock()
+	}
+	return !free, nil
+}
 
 // TryLock takes the lock file name only when no other process holds it;
 // ok is false when one does.
 func TryLock(name string) (unlock func(), ok bool, err error) {
+	return tryLock(name, flock.TryLock)
+}
+
+func tryLock(name string, take func(*os.File) (bool, error)) (unlock func(), ok bool, err error) {
 	if err := ensureHome(); err != nil {
 		return nil, false, err
 	}
@@ -256,7 +372,7 @@ func TryLock(name string) (unlock func(), ok bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	ok, err = flock.TryLock(lf)
+	ok, err = take(lf)
 	if err != nil || !ok {
 		lf.Close()
 		return nil, false, err

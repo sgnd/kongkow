@@ -47,17 +47,8 @@ func (r statusResult) Text(w *out.Lines) {
 	}
 }
 
-// schedulerRuns says whether a scheduler holds the lock of the data folder.
-func schedulerRuns() (bool, error) {
-	unlock, free, err := store.TryLock(store.SchedulerLock)
-	if err != nil {
-		return false, err
-	}
-	if free {
-		unlock()
-	}
-	return !free, nil
-}
+// schedulerRuns says whether a scheduler runs on the data folder.
+func schedulerRuns() (bool, error) { return store.SchedulerRuns() }
 
 // lastRound is the time of the scheduler's last round, zero when none ran.
 func lastRound() time.Time {

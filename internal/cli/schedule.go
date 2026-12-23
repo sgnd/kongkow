@@ -399,7 +399,7 @@ writes a NOTICE line and is never retried by itself.`,
 			if g.dryRun {
 				return dryRound()
 			}
-			unlock, ok, err := store.TryLock(store.SchedulerLock)
+			release, ok, err := store.HoldScheduler()
 			if err != nil {
 				return err
 			}
@@ -408,7 +408,7 @@ writes a NOTICE line and is never retried by itself.`,
 					"one scheduler runs per data folder; `kongkow status` shows it, `kongkow schedule stop` stops it",
 					"a scheduler runs on this data folder already")
 			}
-			defer unlock()
+			defer release()
 			_ = os.Remove(store.Path(stopFile))
 			if once {
 				return oneRound(cmd.Context(), true)
@@ -678,12 +678,11 @@ func scheduleStopCmd() *cobra.Command {
 		Short: "Tell the running scheduler to finish its round and exit",
 		Args:  cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			unlock, free, err := store.TryLock(store.SchedulerLock)
+			running, err := schedulerRuns()
 			if err != nil {
 				return err
 			}
-			if free {
-				unlock()
+			if !running {
 				out.P.Print("schedule stop", map[string]any{"action": "none_running"}, nil)
 				return nil
 			}

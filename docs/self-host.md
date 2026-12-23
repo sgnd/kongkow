@@ -32,7 +32,10 @@ kongkow schedule stop             # the running one finishes its round and exits
   scheduler finds them from any folder. An image moved after that does not
   match the yes, and the item fails.
 - One scheduler runs per data folder: a second gets `SCHEDULER_RUNNING`.
-  `kongkow status` says whether one runs and when its last round was.
+  `kongkow status` says whether one runs and when its last round was. A
+  scheduler that starts while many `status` checks run at once can read as
+  not running for a moment, and a `kongkow schedule stop` in that moment
+  answers that none runs and stops nothing; run it again.
 - Ctrl-C, SIGTERM or `kongkow schedule stop` stops it.
 
 The machine needs the same `~/.kongkow` as the one where you wrote the
@@ -93,6 +96,22 @@ WantedBy=default.target
 systemctl --user enable --now kongkow-scheduler
 loginctl enable-linger "$USER"   # keep it running after you log out
 ```
+
+## After an update
+
+A scheduler that kongkow v1.0.0 or older started keeps running after you
+install a newer one, but the new `kongkow status` reads it as not running,
+and `kongkow schedule stop` answers that none runs, until it is restarted. A
+second scheduler is still refused. Restart it once after the update:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/xyz.kongkow.scheduler   # macOS: launchd
+systemctl --user restart kongkow-scheduler                 # Linux: systemd
+```
+
+A scheduler you run by hand: stop it with Ctrl-C in its terminal (the new
+`kongkow schedule stop` cannot see it), then run
+`kongkow schedule start --every 1m` again.
 
 ## After an update from v0.3.0
 
