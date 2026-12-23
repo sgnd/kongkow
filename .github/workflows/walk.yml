@@ -1,0 +1,77 @@
+# The walk, apart from ci.yml so that a runner that never comes (macOS, most
+# often) cannot turn the run of the gating checks red. None of these jobs is
+# a required check. release.yml calls ci.yml only, so the walk never gates a
+# release.
+name: Walk
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The walk (scripts/walk.sh) runs the release archive as a person does.
+  # The archives are built once on Linux with `make dist`, as the release
+  # workflow builds them, and each system walks its own. Not on a tag: the
+  # walk does not gate a release yet.
+  walk-build:
+    name: Walk (build archives)
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make dist VERSION=v0.0.0-walk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: walk-dist
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+
+  walk:
+    name: Walk (${{ matrix.name }})
+    needs: walk-build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # The job name stays `Walk (macos-latest)`; only the runner label
+      # differs. macOS walks on the Intel pool (darwin/amd64 archive), which
+      # gets a runner at once. arm64 is walked by hand, or before a release.
+      matrix:
+        include:
+          - name: ubuntu-latest
+            runner: ubuntu-latest
+          - name: macos-latest
+            runner: macos-15-intel
+          - name: windows-latest
+            runner: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: walk-dist
+          path: dist
+      - name: Walk the archive
+        run: sh scripts/walk.sh dist
+      - name: Install with install.sh
+        # also after a failed walk step, so item 1 always reports
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: sh scripts/walk.sh --install

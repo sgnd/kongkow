@@ -48,9 +48,10 @@ make lint     # gofmt + go vet + staticcheck
 
 ## The walk
 
-The CI jobs `Walk (ubuntu-latest)`, `Walk (macos-latest)` and `Walk
+The jobs `Walk (ubuntu-latest)`, `Walk (macos-latest)` and `Walk
 (windows-latest)` run [`scripts/walk.sh`](scripts/walk.sh) on the archives
-`make dist` builds (job `Walk (build archives)`), the way a person uses
+`make dist` builds (job `Walk (build archives)`) in the workflow
+[`walk.yml`](.github/workflows/walk.yml), the way a person uses
 kongkow. Each one checks its archive against `checksums.txt`, unpacks it,
 and in a new `KONGKOW_HOME` runs the README flow with a file channel, the
 scheduler (stopped by `schedule stop`, by a kill and, on Linux and macOS, by
@@ -60,6 +61,9 @@ read-only data folder (Linux and macOS), and the stop of an AI agent's
 commands (`CLAUDECODE=1`). Output is checked as JSON and as text at a
 terminal. On Linux and macOS it also runs `install.sh` (v0.6.0, then the
 newest release, then again). No step calls a social network.
+
+`Walk (macos-latest)` runs on the Intel runner `macos-15-intel`, so it walks
+the darwin/amd64 archive. Walk darwin/arm64 by hand, or before a release.
 
 Not covered: the signature of `checksums.txt` for the archives CI builds
 (a pull request run has no signing key; the `install.sh` step checks the
