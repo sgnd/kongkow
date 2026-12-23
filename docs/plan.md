@@ -2,9 +2,9 @@
 
 Where kongkow is going, what works today, and what is coming soon. The
 command line in this repository is free and open source. The web app and
-the iPhone and iPad app steer it on your own computer for free; the paid
-plan adds the hosted service. The apps and the service live in separate,
-private repositories.
+the iPhone and iPad app (Coming soon) will steer it on your own computer for
+free; the paid plan will add the hosted service. The apps and the service
+live in separate, private repositories.
 
 ## Goal
 
@@ -24,7 +24,7 @@ those posts. Comments, direct messages, more networks and job boards are in
 |---|---|
 | Open source, for transparency | The CLI is AGPL. Every path that sends a post is code you can read. |
 | Self-hosted, for ownership | Posts, scheduled items and the vault live in `~/.kongkow`. The scheduler runs on your machine or your own server. |
-| Private, for protection | No telemetry. kongkow talks to a network only to send what you asked for or to test a token. |
+| Private, for protection | No telemetry. kongkow talks to a network only to send what you asked for, to test a token or to read an account. |
 | Secure, for trust | Tokens are sealed in a vault. A channel refers to its credential by name, so an agent can publish without reading it. |
 | Cloud, for convenience | The paid plan will run your schedule while your computer is off. Optional. |
 | Commercial, for sustainability | The paid plan and a commercial licence for the CLI pay for the work. |
@@ -45,7 +45,7 @@ As of v1.0.0. `kongkow schema` lists every command.
 | Vault | Tokens and app passwords are stored with AES-256-GCM in `~/.kongkow` (`credential token add`, typed at a prompt or piped). A channel names its credential. Each credential is added for one host and sent to that host only. |
 | Record | `audit list` lists what was published or changed, and by whom; `audit check` checks the chain; `audit export` saves it. |
 | Agents | `agent skill install` writes the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's kongkow refuses another data folder and the person-only commands. |
-| Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (`scoop install sgnd/kongkow`, Windows) or the release page. |
+| Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (Windows: `scoop bucket add sgnd https://github.com/sgnd/scoop-bucket`, then `scoop install sgnd/kongkow`) or the release page. |
 
 ## Coming soon
 
@@ -58,7 +58,7 @@ paid plan.
 | Agents over MCP | `agent mcp start` and `stop`: a local MCP server over the same commands. Tokens never go to the agent, and a protected channel still needs a person. |
 | Posts that go out with the laptop closed, for free | Mastodon posts handed to the Mastodon server's own schedule (`held_by: server`). |
 | Vault | A vault key that kongkow generates at full strength, never a passphrase a person picks: `config vault passphrase`, and `export` and `import` sealed with a generated key. `config vault keychain` once kongkow can reach the OS keychain without cgo. |
-| Releases | Signed checksums that `install.sh` verifies, as komando does, and `update`, which installs a newer release checked the same way. |
+| Updates | `update`, which installs a newer release, checked the same way as `install.sh` checks it. |
 
 Then, each after its network's or board's API rules are checked:
 
@@ -74,9 +74,9 @@ Then, each after its network's or board's API rules are checked:
 ## Apps and the paid plan
 
 The CLI stays complete without an account. The web app and the iPhone and
-iPad app also watch and steer the kongkow on your own computer for free,
+iPad app will also watch and steer the kongkow on your own computer for free,
 through a small link program you run beside it. The paid plan
-adds what needs our server. It lives in separate, private repositories: one for the
+adds what needs our server. The apps and the service live in separate, private repositories: one for the
 hosted service with the web app, one for the iPhone and iPad app. There is
 no desktop app: the web app covers desk work.
 
@@ -103,7 +103,7 @@ and are never built into kongkow.
 | Mastodon may still be processing a large image when the post is sent, so the post can fail | open |
 | Telegram and folder posts list local file paths, which can show your username | open |
 | `post publish` checks kongkow's own limits (Mastodon: 500 characters, 4 images; Bluesky: 300 characters, 4 images), not the ones a Mastodon server reports; `channel mastodon info` shows both | open |
-| Signed macOS binaries | put off: needs an Apple Developer ID. Signed checksums are in "Coming soon". |
+| Signed macOS binaries | put off: needs an Apple Developer ID. Releases already carry signed checksums that `install.sh` checks. |
 
 ## How this file is kept
 
