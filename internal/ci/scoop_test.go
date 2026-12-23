@@ -71,8 +71,10 @@ func TestTheManifestTakesEachSumFromChecksums(t *testing.T) {
 // A tag that is not vX.Y.Z, or a checksums.txt without a good sum for one
 // of the two archives, writes no manifest.
 func TestTheManifestRefusesABadTagOrAMissingSum(t *testing.T) {
-	if out, err := manifest(t, `v1.2.3"`, scoopSums); err == nil || strings.Contains(out, `"version"`) {
-		t.Errorf("a bad tag gave a manifest:\n%s", out)
+	for _, tag := range []string{`v1.2.3"`, "v1.2.3\nv1.2.4"} {
+		if out, err := manifest(t, tag, scoopSums); err == nil || strings.Contains(out, `"version"`) {
+			t.Errorf("the tag %q gave a manifest:\n%s", tag, out)
+		}
 	}
 	for name, text := range map[string]string{
 		"a missing sum":       strings.Replace(scoopSums, "kongkow_windows_arm64.zip", "other.zip", 1),
