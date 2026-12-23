@@ -1,21 +1,24 @@
 # Roadmap
 
-Where kongkow is going, what works today, and what comes next. The
-command line in this repository is free and open source. The paid plan
-adds the web app, the iPhone and iPad app and the hosted service, which
-live in separate, private repositories.
+Where kongkow is going, what works today, and what is coming soon. The
+command line in this repository is free and open source. The web app and
+the iPhone and iPad app steer it on your own computer for free; the paid
+plan adds the hosted service. The apps and the service live in separate,
+private repositories.
 
 ## Goal
 
-The goal: kongkow runs your social media from your own computer. You write
-a post once, send it to every network you use, schedule it, and answer the
-comments and direct messages that come back. You and your AI agent use the
+The goal: kongkow runs your social media and your job search from your own
+computer. You write a post once, send it to every network you use, schedule
+it, answer the comments and direct messages that come back, and check the
+job boards you follow. You and your AI agent use the
 same command, and the agent can send posts without reading your tokens. It
 is meant to do the job people pay hosted schedulers such as Buffer or
 Hootsuite for, without handing your accounts to a service.
 
-Today it posts to Telegram, Mastodon and Bluesky and schedules those posts.
-Comments, direct messages and more networks are in "Comes next".
+Today it posts to Telegram, Mastodon, Bluesky and a folder, and schedules
+those posts. Comments, direct messages, more networks and job boards are in
+"Coming soon".
 
 | Value | What it means for kongkow |
 |---|---|
@@ -28,7 +31,7 @@ Comments, direct messages and more networks are in "Comes next".
 
 ## Works today
 
-As of v0.4.0. `kongkow schema` lists every command.
+As of v1.0.0. `kongkow schema` lists every command.
 
 | Area | What you can do |
 |---|---|
@@ -42,9 +45,9 @@ As of v0.4.0. `kongkow schema` lists every command.
 | Vault | Tokens and app passwords are stored with AES-256-GCM in `~/.kongkow` (`credential token add`, typed at a prompt or piped). A channel names its credential. Each credential is added for one host and sent to that host only. |
 | Record | `audit list` lists what was published or changed, and by whom; `audit check` checks the chain; `audit export` saves it. |
 | Agents | `agent skill install` writes the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's kongkow refuses another data folder and the person-only commands. |
-| Install | One file for macOS, Linux and Windows (amd64 and arm64), from `install.sh` (macOS, Linux) or the release page (Windows). |
+| Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (`scoop install sgnd/kongkow`, Windows) or the release page. |
 
-## Comes next
+## Coming soon
 
 In this order. Each step is one release; a step does not wait for the
 paid plan.
@@ -57,20 +60,23 @@ paid plan.
 | Vault | A vault key that kongkow generates at full strength, never a passphrase a person picks: `config vault passphrase`, and `export` and `import` sealed with a generated key. `config vault keychain` once kongkow can reach the OS keychain without cgo. |
 | Releases | Signed checksums that `install.sh` verifies, as komando does, and `update`, which installs a newer release checked the same way. |
 
-Later, each after its network's API rules are checked:
+Then, each after its network's or board's API rules are checked:
 
 | Item | Note |
 |---|---|
-| More networks: Threads, LinkedIn, X | One network per release, each after its API access is in place. |
+| More networks: Facebook, Instagram, X, Threads, LinkedIn | One network per release, each after its API access is in place. |
+| Job boards: Glints, Jobseeker and more | Check new listings that match what you look for, from the command line. One board per release, each after its API access is in place. |
 | A Bluesky service other than bsky.social | `channel bluesky --server`, with the credential tied to that service. |
 | Bulk import of posts, and posts that go out again | Many posts from one file; a good post sent again later. |
 | More agents for the skill installer | Cline, Kiro and Factory beside the four of today. |
 | A guided mode in the terminal | For people who do not know the commands yet, after komando has one. |
 
-## Paid plan
+## Apps and the paid plan
 
-The CLI stays complete without an account. The paid plan adds what needs a
-server or a phone. It lives in separate, private repositories: one for the
+The CLI stays complete without an account. The web app and the iPhone and
+iPad app also watch and steer the kongkow on your own computer for free,
+through a small link program you run beside it. The paid plan
+adds what needs our server. It lives in separate, private repositories: one for the
 hosted service with the web app, one for the iPhone and iPad app. There is
 no desktop app: the web app covers desk work.
 
@@ -79,15 +85,16 @@ no desktop app: the web app covers desk work.
 | The schedule runs while your computer is off | Cloud |
 | Comments and direct messages answered while your computer is off | Cloud |
 | Your posts, channels and schedule on all your devices | Cloud, web app, iPhone and iPad app |
-| Write, schedule and watch the queue in a browser | Web app |
-| Posts made with the phone camera, notifications of comments and messages, and control of the scheduler on your own machine | iPhone and iPad app |
+| Write, schedule and watch the queue in a browser, for the kongkow on your own computer | Web app, free |
+| Posts made with the phone camera, notifications of comments and messages, and control of the scheduler on your own machine | iPhone and iPad app, free |
 | A second person approves a post before it goes out | Cloud, iPhone and iPad app |
 | A team with roles and one shared inbox for comments and messages | Cloud |
 | Tools for the paid features over MCP | Cloud |
 | Sign in with your Efolusi account, the same one other Efolusi products use | Efolusi account and billing |
 
-None of the paid plan is built yet. Login and billing come from the shared
-Efolusi account and billing service and are never built into kongkow.
+The web app, the iPhone and iPad app and the paid plan are Coming soon.
+Login and billing come from the shared Efolusi account and billing service
+and are never built into kongkow.
 
 ## Known limits
 
@@ -96,7 +103,7 @@ Efolusi account and billing service and are never built into kongkow.
 | Mastodon may still be processing a large image when the post is sent, so the post can fail | open |
 | Telegram and folder posts list local file paths, which can show your username | open |
 | `post publish` checks kongkow's own limits (Mastodon: 500 characters, 4 images; Bluesky: 300 characters, 4 images), not the ones a Mastodon server reports; `channel mastodon info` shows both | open |
-| Signed macOS binaries | put off: needs an Apple Developer ID. Signed checksums are in "Comes next". |
+| Signed macOS binaries | put off: needs an Apple Developer ID. Signed checksums are in "Coming soon". |
 
 ## How this file is kept
 

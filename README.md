@@ -233,7 +233,7 @@ available. Contributors sign a short
 ## Related
 
 - Product site: [kongkow.efolusi.com](https://kongkow.efolusi.com).
-- Roadmap, with what the paid plan adds: [docs/plan.md](docs/plan.md).
+- Roadmap, with the apps and what the paid plan adds: [docs/plan.md](docs/plan.md).
 - Server and DevOps work belongs in [komando](https://github.com/sgnd/komando),
   not here.
 - Earlier sketches of sync and team features:
