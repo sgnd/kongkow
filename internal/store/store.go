@@ -278,30 +278,32 @@ func HoldScheduler() (release func(), ok bool, err error) {
 		return nil, false, err
 	}
 	live := &liveLock{f: lf}
-	locked := make(chan error, 1)
-	go func() { locked <- live.take() }()
+	taken := make(chan struct{})
+	go func() { live.take(); close(taken) }()
 	wait := time.NewTimer(liveWait)
 	defer wait.Stop()
 	select {
-	case err := <-locked:
-		if err != nil {
-			unlock()
-			return nil, false, err
-		}
+	case <-taken:
 	case <-wait.C:
+	}
+	if err := live.goOn(); err != nil {
+		unlock()
+		return nil, false, err
 	}
 	return func() { unlock(); live.release() }, true, nil
 }
 
 // liveLock is the scheduler's hold on the live file. take may end after
-// release, when the start went on without it: then it lets go at once.
+// the start went on without it: then a failure is a NOTICE, and a take
+// that ends after release lets go at once.
 type liveLock struct {
-	mu             sync.Mutex
-	f              *os.File
-	held, released bool
+	mu                   sync.Mutex
+	f                    *os.File
+	err                  error
+	held, late, released bool
 }
 
-func (l *liveLock) take() error {
+func (l *liveLock) take() {
 	err := flock.Lock(l.f)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -310,9 +312,24 @@ func (l *liveLock) take() error {
 			_ = flock.Unlock(l.f)
 		}
 		l.f.Close()
-		return err
+		l.err = err
+		if err != nil && l.late && !l.released {
+			out.Notef(os.Stderr, "NOTICE: the scheduler runs, but could not take %s (%v): `kongkow status` reads it as not running and `kongkow schedule stop` cannot reach it; stop it with Ctrl-C or its service manager.", schedulerLive, err)
+		}
+		return
 	}
 	l.held = true
+}
+
+// goOn ends the start's wait: the take's error when it failed in time,
+// else nil, and a take still waiting goes on alone.
+func (l *liveLock) goOn() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err != nil {
+		return l.err
+	}
+	l.late = !l.held
 	return nil
 }
 

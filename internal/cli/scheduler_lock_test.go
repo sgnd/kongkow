@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sgnd/kongkow/internal/flock"
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
-// longEnv set to 1 runs the long form of the tests that count races; CI
-// sets it, a run on a laptop takes the short form.
+// longEnv set to 1 runs the long form of the tests that count races; the
+// Linux job of CI sets it, other runs take the short form.
 const longEnv = "KONGKOW_TEST_LONG"
 
 // A check never makes a start fail: schedule start --once, 1,000 times
@@ -292,4 +293,97 @@ func TestHelperChecker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// holdWithin starts a scheduler and fails the test when it is not ready
+// within one second. The start goes on in the background, so a start that
+// waits for ever fails the test instead of hanging it.
+func holdWithin(t *testing.T) (release func()) {
+	t.Helper()
+	type held struct {
+		release func()
+		ok      bool
+		err     error
+	}
+	done := make(chan held, 1)
+	go func() {
+		r, ok, err := store.HoldScheduler()
+		done <- held{r, ok, err}
+	}()
+	select {
+	case h := <-done:
+		if h.err != nil || !h.ok {
+			t.Fatalf("start: ok %v, err %v", h.ok, h.err)
+		}
+		return h.release
+	case <-time.After(time.Second):
+		t.Fatal("the start was not ready within 1 s while a check held the live file")
+		return nil
+	}
+}
+
+// A check that keeps its shared lock on the live file (a check process
+// stopped between its try and its unlock) holds a start back for the
+// bounded wait only. The scheduler then runs, reads as not running and
+// still refuses a second start; when the check lets go it reads as
+// running. A scheduler that stops before the check lets go leaves nothing
+// held.
+func TestACheckThatKeepsItsLockDelaysAStartOnlyBriefly(t *testing.T) {
+	home := schedulerHome(t)
+	cmd, stdin := helper(t, "TestHelperLiveHolder", home, "holding")
+	release := holdWithin(t)
+	mustRun(t, false)
+	if _, ok, err := store.HoldScheduler(); err != nil || ok {
+		t.Fatalf("a second start while the first runs: ok %v, err %v", ok, err)
+	}
+	stdin.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the holding check: %v", err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if runs, err := store.SchedulerRuns(); err != nil {
+			t.Fatal(err)
+		} else if runs {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scheduler does not read as running 5 s after the check let go")
+		}
+	}
+	release()
+	mustRun(t, false)
+
+	// the scheduler stops before the check lets go
+	cmd, stdin = helper(t, "TestHelperLiveHolder", home, "holding")
+	holdWithin(t)()
+	stdin.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the holding check: %v", err)
+	}
+	release = holdWithin(t)
+	mustRun(t, true) // the new scheduler took the live file: the old one kept nothing
+	release()
+	mustRun(t, false)
+}
+
+// TestHelperLiveHolder is the check of
+// TestACheckThatKeepsItsLockDelaysAStartOnlyBriefly that keeps its shared
+// lock on the live file until its stdin closes.
+func TestHelperLiveHolder(t *testing.T) {
+	home := os.Getenv(schedulerHomeEnv)
+	if home == "" {
+		t.Skip("runs only as the helper process")
+	}
+	// the live file of internal/store, held as SchedulerRuns holds it
+	f, err := os.OpenFile(filepath.Join(home, ".scheduler.live"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if ok, err := flock.TryLockShared(f); err != nil || !ok {
+		t.Fatalf("shared lock: %v %v", ok, err)
+	}
+	os.Stdout.WriteString("holding\n")
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	_ = flock.Unlock(f)
 }
