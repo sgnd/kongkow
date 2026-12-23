@@ -48,12 +48,9 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 	if !uploadsMedia(d) || len(c.Media) == 0 {
 		return nil, nil
 	}
-	if len(c.Media) > maxImages {
-		return nil, out.Errorf("%s takes at most %d images; this post has %d", d.Provider, maxImages, len(c.Media))
-	}
-	limit := mastodonImageSize
-	if d.Provider == store.Bluesky {
-		limit = blueskyImageSize
+	_, most, limit := publishLimits(d.Provider)
+	if len(c.Media) > most {
+		return nil, out.Errorf("%s takes at most %d images; this post has %d", d.Provider, most, len(c.Media))
 	}
 	var imgs []image
 	for i, p := range c.Media {

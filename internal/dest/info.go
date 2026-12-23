@@ -17,11 +17,25 @@ type Info struct {
 	TextLimit  int    `json:"text_limit"`
 	Images     int    `json:"images"`      // images a post may carry; 0: kongkow lists their paths instead
 	ImageBytes int    `json:"image_bytes"` // the largest image, 0 when Images is 0
+	// What post publish checks before it sends: kongkow's own limits, not
+	// the ones the server reports above. 0: publish checks none.
+	PublishTextLimit  int `json:"publish_text_limit,omitempty"`
+	PublishImages     int `json:"publish_images,omitempty"`
+	PublishImageBytes int `json:"publish_image_bytes,omitempty"`
 }
 
 // AccountInfo asks the network of d for its account and limits. It reads
 // only and publishes nothing. A folder has no account to describe.
 func AccountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Info, error) {
+	i, err := accountInfo(ctx, d, resolve)
+	if err != nil {
+		return nil, err
+	}
+	i.PublishTextLimit, i.PublishImages, i.PublishImageBytes = publishLimits(d.Provider)
+	return i, nil
+}
+
+func accountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Info, error) {
 	switch d.Provider {
 	case store.Telegram:
 		login, err := needLogin(d, resolve, "bot token")

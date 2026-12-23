@@ -78,3 +78,19 @@ func TestPublishTextShowsTheTelegramMessageNumber(t *testing.T) {
 		t.Errorf("public chat: want the link alone:\n%s", got)
 	}
 }
+
+// Issue #48: info shows the server's limits and says plainly what publish
+// checks, which is kongkow's own 500 characters and 4 images.
+func TestInfoTextSaysWhatPublishChecks(t *testing.T) {
+	got := textOf(infoResult{"m", store.Mastodon, &dest.Info{Account: "@me", TextLimit: 1000, Images: 6, ImageBytes: 2000000,
+		PublishTextLimit: 500, PublishImages: 4, PublishImageBytes: 16 << 20}})
+	for _, want := range []string{"text: at most 1000 characters", "publish checks: at most 500 characters, 4 images of 16777216 bytes each"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("info text lacks %q:\n%s", want, got)
+		}
+	}
+	tg := textOf(infoResult{"t", store.Telegram, &dest.Info{Account: "@bot", TextLimit: 4096}})
+	if !strings.Contains(tg, "publish checks: no limit; the network refuses what it does not take") {
+		t.Errorf("telegram info text:\n%s", tg)
+	}
+}

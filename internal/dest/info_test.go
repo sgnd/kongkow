@@ -27,8 +27,10 @@ func TestAccountInfo(t *testing.T) {
 		want Info
 	}{
 		{&store.Channel{Name: "t", Provider: store.Telegram, Chat: "42", Credential: "credential:t"}, Info{Account: "@bot", TextLimit: 4096}},
-		{&store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}, Info{Account: "@me", TextLimit: 1000, Images: 6, ImageBytes: 2000000}},
-		{&store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}, Info{Account: "@me.bsky.social", TextLimit: 300, Images: 4, ImageBytes: blueskyImageSize}},
+		// issue #48: publish keeps its own 500 characters and 4 images, whatever the instance says
+
+		{&store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}, Info{Account: "@me", TextLimit: 1000, Images: 6, ImageBytes: 2000000, PublishTextLimit: 500, PublishImages: 4, PublishImageBytes: mastodonImageSize}},
+		{&store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}, Info{Account: "@me.bsky.social", TextLimit: 300, Images: 4, ImageBytes: blueskyImageSize, PublishTextLimit: 300, PublishImages: 4, PublishImageBytes: blueskyImageSize}},
 	} {
 		got, err := AccountInfo(t.Context(), c.ch, resolve)
 		if err != nil || *got != c.want {
@@ -46,7 +48,8 @@ func TestAccountInfo(t *testing.T) {
 		"/api/v2/instance":                    `{}`,
 	})
 	got, err := AccountInfo(t.Context(), &store.Channel{Provider: store.Mastodon, Server: g.srv.URL, Credential: "credential:m"}, resolve)
-	if err != nil || got.TextLimit != mastodonLimit || got.Images != maxImages || got.ImageBytes != mastodonImageSize {
+	if err != nil || got.TextLimit != mastodonLimit || got.Images != maxImages || got.ImageBytes != mastodonImageSize ||
+		got.PublishTextLimit != 500 || got.PublishImages != 4 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := AccountInfo(t.Context(), &store.Channel{Provider: store.File, Dir: "/tmp"}, resolve); err == nil {

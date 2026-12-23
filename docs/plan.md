@@ -95,6 +95,7 @@ Efolusi account and billing service and are never built into kongkow.
 |---|---|
 | Mastodon may still be processing a large image when the post is sent, so the post can fail | open |
 | Telegram and folder posts list local file paths, which can show your username | open |
+| `post publish` checks kongkow's own limits (Mastodon: 500 characters, 4 images; Bluesky: 300 characters, 4 images), not the ones a Mastodon server reports; `channel mastodon info` shows both | open |
 | Signed macOS binaries | put off: needs an Apple Developer ID. Signed checksums are in "Comes next". |
 
 ## How this file is kept
