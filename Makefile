@@ -43,16 +43,24 @@ bins: ## Build release binaries into OUT/kongkow_OS_ARCH/
 	done
 
 dist: bins ## Release archives and checksums.txt into dist/
+	@[ -n "$(strip $(PLATFORMS))" ] || { echo "make dist: PLATFORMS is empty; name at least one, like PLATFORMS=linux/amd64" >&2; exit 1; }
 	@mkdir -p dist
-	@for d in $(OUT)/kongkow_*; do \
-	  name=$$(basename $$d); \
-	  case $$name in \
-	    *windows*) (cd $$d && zip -q $(CURDIR)/dist/$$name.zip kongkow.exe) ;; \
-	    *) tar -C $$d -czf dist/$$name.tar.gz kongkow ;; \
+	@# the archives of PLATFORMS only, each summed once by one tool: a subset
+	@# leaves no empty glob, and an archive of an earlier run is not listed.
+	@# The first line names the version and the day, so the release
+	@# signature covers them.
+	@files=; for p in $(PLATFORMS); do \
+	  os=$${p%/*}; arch=$${p#*/}; name=kongkow_$${os}_$${arch}; \
+	  case $$os in \
+	    windows) f=$$name.zip; (cd $(OUT)/$$name && zip -q $(CURDIR)/dist/$$f kongkow.exe) ;; \
+	    *) f=$$name.tar.gz; tar -C $(OUT)/$$name -czf dist/$$f kongkow ;; \
 	  esac || exit 1; \
-	done
-	@# the first line names the version and the day, so the release signature covers them
-	@cd dist && { echo "kongkow-release $(VERSION) $$(date -u +%Y-%m-%d)"; command -v sha256sum >/dev/null && sha256sum *.tar.gz *.zip || shasum -a 256 *.tar.gz *.zip; } >checksums.txt
+	  files="$$files $$f"; \
+	done; \
+	cd dist && { \
+	  echo "kongkow-release $(VERSION) $$(date -u +%Y-%m-%d)"; \
+	  if command -v sha256sum >/dev/null; then sha256sum $$files; else shasum -a 256 $$files; fi; \
+	} >checksums.txt
 	@ls dist
 
 clean: ## Remove build output

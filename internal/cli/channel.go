@@ -617,9 +617,18 @@ func (r infoResult) Text(w *out.Lines) {
 	w.Linef("text: at most %d characters", r.TextLimit)
 	if r.Images == 0 {
 		w.Fixed("images: listed by path in the text\n")
-		return
+	} else {
+		w.Linef("images: at most %d, %d bytes each", r.Images, r.ImageBytes)
 	}
-	w.Linef("images: at most %d, %d bytes each", r.Images, r.ImageBytes)
+	// publish checks kongkow's own limits, not the ones read above
+	switch {
+	case r.PublishTextLimit == 0:
+		w.Fixed("publish checks: no limit; the network refuses what it does not take\n")
+	case r.PublishImages == 0:
+		w.Linef("publish checks: at most %d characters", r.PublishTextLimit)
+	default:
+		w.Linef("publish checks: at most %d characters, %d images of %d bytes each", r.PublishTextLimit, r.PublishImages, r.PublishImageBytes)
+	}
 }
 
 // accountInfo reads a channel's account and limits. Tests replace it.

@@ -71,6 +71,7 @@ stops every data command, so the walk refuses to start):
 
 ```bash
 make dist                      # every archive and checksums.txt in dist/
+make dist PLATFORMS=darwin/arm64   # only the archive of this Mac, and its checksum
 sh scripts/walk.sh dist        # the walk, on this computer's archive
 sh scripts/walk.sh --install   # install.sh; downloads from GitHub
 ```

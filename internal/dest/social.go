@@ -41,15 +41,22 @@ func postText(d *store.Channel, c Content) string {
 	return text
 }
 
+// publishLimits are what publish checks before it sends to a network of
+// provider p: characters, images per post, bytes per image; 0 checks none.
+// They are kongkow's own, also where a Mastodon server reports others.
+func publishLimits(p string) (text, images, imageBytes int) {
+	switch p {
+	case store.Mastodon:
+		return mastodonLimit, maxImages, mastodonImageSize
+	case store.Bluesky:
+		return blueskyLimit, maxImages, blueskyImageSize
+	}
+	return 0, 0, 0
+}
+
 // CheckLength says whether c fits the text limit of d's network.
 func CheckLength(d *store.Channel, c Content) error {
-	limit := 0
-	switch d.Provider {
-	case store.Mastodon:
-		limit = mastodonLimit
-	case store.Bluesky:
-		limit = blueskyLimit
-	}
+	limit, _, _ := publishLimits(d.Provider)
 	if n := utf8.RuneCountInString(postText(d, c)); limit > 0 && n > limit {
 		return out.Errorf("%s allows %d characters; this post has %d", d.Provider, limit, n)
 	}

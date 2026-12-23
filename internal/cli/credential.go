@@ -380,13 +380,13 @@ func credentialRenameCmd(kind string) *cobra.Command {
 				out.P.Print("credential "+kind+" rename", map[string]any{"name": name, "new": to, "action": "would_rename"}, nil)
 				return nil
 			}
-			if err := vault.Rename(name, to); err != nil {
-				return err
-			}
-			// the vault and the channels are two write steps: a stop
-			// between them leaves channels naming the old name, which
-			// `kongkow doctor` shows and `channel PROVIDER edit` fixes
+			// one write step: the vault rename runs nested inside the
+			// store's, so no reader (a scheduler round) sees one without
+			// the other, and a failure undoes both
 			err := store.Update(func(s *store.State) error {
+				if err := vault.Rename(name, to); err != nil {
+					return err
+				}
 				for _, c := range s.Channels {
 					if c.Credential == vault.Ref(name) {
 						c.Credential = vault.Ref(to)

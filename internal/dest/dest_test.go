@@ -3,6 +3,7 @@ package dest
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/sgnd/kongkow/internal/store"
@@ -75,5 +76,113 @@ func TestWriteNewNumbersTakenNames(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p1); string(b) != "one" {
 		t.Fatalf("first file was overwritten: %q", b)
+	}
+}
+
+// Issue #70: testing a file channel writes nothing. A missing folder is
+// named, not made; a publish makes it.
+func TestTestAFileChannelWritesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	d := &store.Channel{Name: "out", Provider: store.File, Dir: dir}
+	r, err := Test(t.Context(), d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Missing || !contains(r.Detail, dir) {
+		t.Errorf("missing folder: %+v", r)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the test made %s: %v", dir, err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Test(t.Context(), d, nil); err != nil || r.Missing {
+		t.Errorf("present folder: %+v %v", r, err)
+	}
+}
+
+// A folder that can never be made fails the test on every system, and
+// the test still makes nothing: its nearest existing ancestor is a file
+// (Windows says "not exist" there, Unix "not a directory").
+func TestTestAFolderUnderAFileFails(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Join(file, "out"), filepath.Join(file, "a", "b")} {
+		_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+		if err == nil || !contains(err.Error(), "not a folder") {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+}
+
+// A missing folder whose nearest existing ancestor cannot be written to
+// fails the test: the publish could not make it.
+func TestTestAFolderUnderAReadOnlyFolderFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows folder rights are not mode bits")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	ro := filepath.Join(t.TempDir(), "ro")
+	if err := os.Mkdir(ro, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o700) })
+	dir := filepath.Join(ro, "a", "out")
+	_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+	if err == nil || !contains(err.Error(), "cannot write") {
+		t.Errorf("read-only ancestor: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ro, "a")); !os.IsNotExist(err) {
+		t.Errorf("the test made a folder: %v", err)
+	}
+}
+
+// Windows does not honour the read-only attribute on a folder (Documents
+// and Pictures often carry it), so a missing folder under one passes the
+// test: the publish makes it there.
+func TestTestAFolderUnderAReadOnlyAttributeFolderPassesOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the read-only attribute of a Windows folder")
+	}
+	parent := filepath.Join(t.TempDir(), "docs")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o500); err != nil { // sets the read-only attribute
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+	if fi, err := os.Stat(parent); err != nil || fi.Mode().Perm()&0o200 != 0 {
+		t.Fatalf("the attribute is not set: %v %v", fi, err)
+	}
+	dir := filepath.Join(parent, "kongkow-out")
+	r, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+	if err != nil || !r.Missing {
+		t.Fatalf("read-only attribute folder: %+v %v", r, err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the test made %s: %v", dir, err)
+	}
+}
+
+// A broken symlink at the folder path is something there, so the publish
+// could not make the folder: the test fails.
+func TestTestABrokenSymlinkFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a symlink needs rights on Windows")
+	}
+	base := t.TempDir()
+	dir := filepath.Join(base, "out")
+	if err := os.Symlink(filepath.Join(base, "gone"), dir); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+	if err == nil || !contains(err.Error(), "cannot be made") {
+		t.Errorf("broken symlink: %v", err)
 	}
 }

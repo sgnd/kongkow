@@ -507,6 +507,9 @@ func (r publishResult) Text(w *out.Lines) {
 			line = out.Sayf("%s  %s", line, row.Error)
 		case !row.At.IsZero():
 			line = out.Sayf("%s  %s  %s", line, row.ID, out.Time(row.At, "2006-01-02 15:04"))
+		case row.Detail != "":
+			// a private Telegram chat: the message number is the proof
+			line = out.Sayf("%s  %s", line, row.Detail)
 		}
 		w.Linef("%s", line)
 	}

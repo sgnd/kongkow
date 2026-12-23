@@ -232,3 +232,43 @@ func TestVersionAndStatus(t *testing.T) {
 		t.Fatalf("status: %s", got)
 	}
 }
+
+// Issue #49: a credential rename changes the vault and the channels that
+// name it in one write step, so a scheduler round never reads a channel
+// that names a credential the vault no longer has.
+func TestCredentialRenameIsOneWriteStep(t *testing.T) {
+	setupJobs(t)
+	setCred(t, "tg", "MADE-UP", "telegram")
+	run(t, 0, "channel", "telegram", "add", "tg", "--chat", "1", "--credential", "tg")
+	run(t, 0, "config", "set", "audit", "false", "--yes") // the audit entry is a step of its own
+	before := generation(t)
+	run(t, 0, "credential", "token", "rename", "tg", "tg2")
+	after := generation(t)
+	if after-before != 1 {
+		t.Fatalf("the rename took %d write steps, want 1", after-before)
+	}
+	st, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Channels["tg"].Credential != "credential:tg2" {
+		t.Fatalf("channel %+v", st.Channels["tg"])
+	}
+	if _, err := vault.Get("tg2"); err != nil {
+		t.Fatalf("the new name: %v", err)
+	}
+}
+
+// generation is how many write steps the store has taken.
+func generation(t *testing.T) uint64 {
+	t.Helper()
+	d, err := store.DB(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := d.Generation(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

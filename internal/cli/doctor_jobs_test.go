@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -149,5 +150,22 @@ func TestNoticeForAFailedScheduledItem(t *testing.T) {
 	}
 	if stderrOf(t, func() { printNotices(nil) }) != "" {
 		t.Error("nothing failed, so nothing is written")
+	}
+}
+
+// Issue #70: doctor names the missing folder of a file channel with a
+// scheduled item, as a warning (a publish makes it), and does not make it.
+func TestDoctorNamesAMissingFolder(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339))
+	if err := os.Remove(outDir); err != nil {
+		t.Fatal(err)
+	}
+	got := dataOf(t, 0, "doctor")
+	if !strings.Contains(got, `"name":"channel f1","ok":false`) || !strings.Contains(got, "does not exist") {
+		t.Errorf("doctor does not name the folder:\n%s", got)
+	}
+	if _, err := os.Stat(outDir); !os.IsNotExist(err) {
+		t.Fatalf("doctor made %s: %v", outDir, err)
 	}
 }

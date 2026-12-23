@@ -76,6 +76,9 @@
     "image_bytes",
     "images",
     "provider",
+    "publish_image_bytes",
+    "publish_images",
+    "publish_text_limit",
     "text_limit"
   ],
   "channel PROVIDER list": [
