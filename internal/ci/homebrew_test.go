@@ -64,6 +64,10 @@ func TestTheFormulaRefusesABadTagOrAMissingSum(t *testing.T) {
 	if out, err := formula(t, "v1.2.3", missing); err == nil || strings.Contains(out, "class Kongkow") {
 		t.Errorf("a missing sum gave a formula:\n%s", out)
 	}
+	twice := sums + strings.Repeat("8", 64) + "  kongkow_linux_arm64.tar.gz\n"
+	if out, err := formula(t, "v1.2.3", twice); err == nil || strings.Contains(out, "class Kongkow") {
+		t.Errorf("a second sum gave a formula:\n%s", out)
+	}
 	notHex := strings.Replace(sums, strings.Repeat("4", 64), strings.Repeat("4", 63)+"z", 1)
 	if out, err := formula(t, "v1.2.3", notHex); err == nil || strings.Contains(out, "class Kongkow") {
 		t.Errorf("a sum that is not hex gave a formula:\n%s", out)
