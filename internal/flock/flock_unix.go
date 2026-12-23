@@ -23,3 +23,13 @@ func TryLock(f *os.File) (ok bool, err error) {
 	}
 	return err == nil, err
 }
+
+// TryLockShared takes a shared lock only if no process holds an exclusive
+// one; ok is false when one does. Shared holders do not exclude each other.
+func TryLockShared(f *os.File) (ok bool, err error) {
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	return err == nil, err
+}
