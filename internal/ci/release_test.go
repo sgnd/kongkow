@@ -93,7 +93,7 @@ func publishArgs(t *testing.T, tag string, tags ...string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the Homebrew step runs only when the step says the release is latest
+	// the Homebrew and Scoop steps run only when the step says the release is latest
 	out, err := os.ReadFile(output)
 	if err != nil {
 		t.Fatal(err)

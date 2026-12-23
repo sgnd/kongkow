@@ -135,3 +135,39 @@ jobs:
           done
           echo "::error::the clone of or the push to sgnd/homebrew-tap failed three times; see CONTRIBUTING.md, \"The Homebrew formula\""
           exit 1
+      # the manifest in sgnd/scoop-bucket follows the latest release, like
+      # the formula: its SHA-256 lines come from the checksums.txt this job
+      # just signed. It passes the bucket's own Manifests check (all but the
+      # install) before the push, and the deploy key can write to that one
+      # repository only (CONTRIBUTING.md, "The Scoop manifest")
+      - name: Update the Scoop manifest
+        if: steps.publish.outputs.latest == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
+        run: |
+          [ -n "$DEPLOY_KEY" ] || { echo "::error::the secret SCOOP_BUCKET_DEPLOY_KEY is missing"; exit 1; }
+          key="$RUNNER_TEMP/bucket-key"
+          hosts="$RUNNER_TEMP/known_hosts"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" >"$key")
+          # GitHub's published host key, so the push goes to github.com only
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          # the clone can fail and another tool may push to the bucket at
+          # the same time: start again from a fresh clone, three tries at
+          # most, with a pause between two tries
+          for try in 1 2 3; do
+            [ "$try" = 1 ] || sleep $(((try - 1) * 10))
+            rm -rf "$RUNNER_TEMP/bucket"
+            git clone --depth 1 git@github.com:sgnd/scoop-bucket.git "$RUNNER_TEMP/bucket" || continue
+            mkdir -p "$RUNNER_TEMP/bucket/bucket"
+            scripts/scoop-manifest.sh "$GITHUB_REF_NAME" dist/checksums.txt >"$RUNNER_TEMP/bucket/bucket/kongkow.json"
+            # a manifest that fails the bucket's check is never pushed
+            scripts/scoop-bucket-check.sh "$RUNNER_TEMP/bucket/bucket/kongkow.json"
+            git -C "$RUNNER_TEMP/bucket" add bucket/kongkow.json
+            if git -C "$RUNNER_TEMP/bucket" diff --cached --quiet; then echo "the manifest is already $GITHUB_REF_NAME"; exit 0; fi
+            git -C "$RUNNER_TEMP/bucket" -c user.name="kongkow release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "kongkow $GITHUB_REF_NAME"
+            git -C "$RUNNER_TEMP/bucket" push origin HEAD:main && exit 0
+          done
+          echo "::error::the clone of or the push to sgnd/scoop-bucket failed three times; see CONTRIBUTING.md, \"The Scoop manifest\""
+          exit 1
