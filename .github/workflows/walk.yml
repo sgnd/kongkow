@@ -40,14 +40,23 @@ jobs:
           if-no-files-found: error
 
   walk:
-    name: Walk (${{ matrix.os }})
+    name: Walk (${{ matrix.name }})
     needs: walk-build
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # The job name stays `Walk (macos-latest)`; only the runner label
+      # differs. macOS walks on the Intel pool (darwin/amd64 archive), which
+      # gets a runner at once. arm64 is walked by hand, or before a release.
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - name: ubuntu-latest
+            runner: ubuntu-latest
+          - name: macos-latest
+            runner: macos-15-intel
+          - name: windows-latest
+            runner: windows-latest
     defaults:
       run:
         shell: bash

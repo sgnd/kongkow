@@ -62,6 +62,9 @@ commands (`CLAUDECODE=1`). Output is checked as JSON and as text at a
 terminal. On Linux and macOS it also runs `install.sh` (v0.6.0, then the
 newest release, then again). No step calls a social network.
 
+`Walk (macos-latest)` runs on the Intel runner `macos-15-intel`, so it walks
+the darwin/amd64 archive. Walk darwin/arm64 by hand, or before a release.
+
 Not covered: the signature of `checksums.txt` for the archives CI builds
 (a pull request run has no signing key; the `install.sh` step checks the
 signature of the real release), folder privacy on Windows, and a
