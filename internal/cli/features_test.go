@@ -145,10 +145,14 @@ func TestConfig(t *testing.T) {
 	if code := executeArgs([]string{"post", "list"}); code != 0 || strings.HasPrefix(buf.String(), "{") {
 		t.Fatalf("exit %d: %q", code, buf.String())
 	}
-	// the safety setting needs --yes; turned off, nothing is audited
+	// the safety setting needs --yes; turning it off is itself the last
+	// entry, and after it nothing is audited
 	run(t, out.ExitPolicy, "config", "set", "audit", "false")
 	run(t, 0, "config", "set", "audit", "false", "--yes")
 	before := dataOf(t, 0, "audit", "list", "--limit", "0")
+	if !strings.Contains(before, `"command":"config set"`) || !strings.Contains(before, `"key":"audit"`) || !strings.Contains(before, `"value":"false"`) {
+		t.Fatalf("turning the audit log off left no entry: %s", before)
+	}
 	run(t, 0, "post", "create", "quiet", "--body", "x")
 	if after := dataOf(t, 0, "audit", "list", "--limit", "0"); after != before {
 		t.Fatal("an entry was written with audit off")
