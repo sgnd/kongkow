@@ -86,3 +86,29 @@ func TestMakeDistForAnySubsetOfPlatforms(t *testing.T) {
 		}
 	}
 }
+
+// An empty PLATFORMS stops with a clear error, and does not leave the
+// checksum tool waiting on stdin.
+func TestMakeDistRefusesNoPlatforms(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("make and the shell recipe")
+	}
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("no make here")
+	}
+	mk, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "Makefile"), mk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("make", "dist", "PLATFORMS=", "VERSION=v9.9.9")
+	cmd.Dir = work
+	cmd.Stdin = strings.NewReader("not a checksum input\n")
+	b, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(b), "PLATFORMS is empty") {
+		t.Fatalf("make dist PLATFORMS=: %v\n%s", err, b)
+	}
+}

@@ -43,6 +43,7 @@ bins: ## Build release binaries into OUT/kongkow_OS_ARCH/
 	done
 
 dist: bins ## Release archives and checksums.txt into dist/
+	@[ -n "$(strip $(PLATFORMS))" ] || { echo "make dist: PLATFORMS is empty; name at least one, like PLATFORMS=linux/amd64" >&2; exit 1; }
 	@mkdir -p dist
 	@# the archives of PLATFORMS only, each summed once by one tool: a subset
 	@# leaves no empty glob, and an archive of an earlier run is not listed.

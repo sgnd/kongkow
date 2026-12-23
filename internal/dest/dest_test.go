@@ -141,3 +141,48 @@ func TestTestAFolderUnderAReadOnlyFolderFails(t *testing.T) {
 		t.Errorf("the test made a folder: %v", err)
 	}
 }
+
+// Windows does not honour the read-only attribute on a folder (Documents
+// and Pictures often carry it), so a missing folder under one passes the
+// test: the publish makes it there.
+func TestTestAFolderUnderAReadOnlyAttributeFolderPassesOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the read-only attribute of a Windows folder")
+	}
+	parent := filepath.Join(t.TempDir(), "docs")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o500); err != nil { // sets the read-only attribute
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+	if fi, err := os.Stat(parent); err != nil || fi.Mode().Perm()&0o200 != 0 {
+		t.Fatalf("the attribute is not set: %v %v", fi, err)
+	}
+	dir := filepath.Join(parent, "kongkow-out")
+	r, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+	if err != nil || !r.Missing {
+		t.Fatalf("read-only attribute folder: %+v %v", r, err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the test made %s: %v", dir, err)
+	}
+}
+
+// A broken symlink at the folder path is something there, so the publish
+// could not make the folder: the test fails.
+func TestTestABrokenSymlinkFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a symlink needs rights on Windows")
+	}
+	base := t.TempDir()
+	dir := filepath.Join(base, "out")
+	if err := os.Symlink(filepath.Join(base, "gone"), dir); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+	if err == nil || !contains(err.Error(), "cannot be made") {
+		t.Errorf("broken symlink: %v", err)
+	}
+}

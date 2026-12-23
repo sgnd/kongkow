@@ -111,6 +111,14 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 // directory" on Unix, so the walk goes up on any error.
 func canBeMade(dir string) error {
 	p := filepath.Clean(dir)
+	// a broken symlink stats as missing, but the publish cannot make a
+	// folder where it is
+	if fi, err := os.Lstat(p); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return out.Errorf("folder %s cannot be made: it is a link to a path that does not exist", dir)
+		}
+		return out.Errorf("folder %s cannot be made: something is there that kongkow cannot read", dir)
+	}
 	for {
 		fi, err := os.Stat(p)
 		if err == nil {

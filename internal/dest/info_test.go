@@ -28,7 +28,6 @@ func TestAccountInfo(t *testing.T) {
 	}{
 		{&store.Channel{Name: "t", Provider: store.Telegram, Chat: "42", Credential: "credential:t"}, Info{Account: "@bot", TextLimit: 4096}},
 		// issue #48: publish keeps its own 500 characters and 4 images, whatever the instance says
-
 		{&store.Channel{Name: "m", Provider: store.Mastodon, Server: f.srv.URL, Credential: "credential:m"}, Info{Account: "@me", TextLimit: 1000, Images: 6, ImageBytes: 2000000, PublishTextLimit: 500, PublishImages: 4, PublishImageBytes: mastodonImageSize}},
 		{&store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}, Info{Account: "@me.bsky.social", TextLimit: 300, Images: 4, ImageBytes: blueskyImageSize, PublishTextLimit: 300, PublishImages: 4, PublishImageBytes: blueskyImageSize}},
 	} {
