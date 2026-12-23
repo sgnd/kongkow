@@ -402,12 +402,12 @@ start_scheduler() {
 # running: up to 30 s until `status` says a scheduler runs, while the one
 # start_scheduler started still runs.
 #
-# Known kongkow bug (sgnd/kongkow#72), seen on macOS in CI: `status` (and
-# `schedule stop`) find out whether a scheduler runs by taking the
-# scheduler lock for a moment (schedulerRuns, internal/cli/status.go). A
-# scheduler that starts in that moment is refused with SCHEDULER_RUNNING
-# and exits 8, and no scheduler runs. The walk does not hide it: it fails
-# and says so, but only when no other scheduler holds the lock.
+# It guards against a return of sgnd/kongkow#72, fixed by #73: `status`
+# and `schedule stop` took the scheduler lock for a moment to see whether
+# one ran, and a scheduler starting in that moment was refused with
+# SCHEDULER_RUNNING (exit 8), so none ran. Checks now take only a shared
+# lock on .scheduler.live (store.SchedulerRuns). The walk names a refusal
+# as that race only when no other scheduler of the walk holds the lock.
 running() {
   i=0
   while [ $i -lt 30 ]; do
@@ -422,7 +422,7 @@ running() {
       if [ "$code" -eq 8 ] && grep -q SCHEDULER_RUNNING "$work/out"; then
         "$bin" status >"$work/status.json" 2>/dev/null || true
         if [ "$earlier" = no ] && jq -e '.data.scheduler.running == false' "$work/status.json" >/dev/null 2>&1; then
-          fail "known kongkow bug (#72): the scheduler was refused (SCHEDULER_RUNNING) because \`status\` held the scheduler lock while it started; no scheduler runs"
+          fail "regression of #72: the scheduler was refused (SCHEDULER_RUNNING) while only a status check ran; no scheduler runs"
         fi
         fail "the scheduler was refused (SCHEDULER_RUNNING): another scheduler holds the lock (one the walk started before still runs: $earlier)"
       fi
