@@ -63,3 +63,18 @@ func TestPublishTextShowsTheProof(t *testing.T) {
 		}
 	}
 }
+
+// Issue #62: a private Telegram chat has no public link, so the message
+// number is the proof, in text output as in JSON.
+func TestPublishTextShowsTheTelegramMessageNumber(t *testing.T) {
+	got := textOf(publishResult{Post: "p", Results: []publishRow{
+		{Channel: "private", Provider: "telegram", Status: store.Done, Detail: "sent message 42"},
+		{Channel: "public", Provider: "telegram", Status: store.Done, URL: "https://t.me/pub/7", Detail: "sent message 7"},
+	}})
+	if !strings.Contains(got, "sent message 42") {
+		t.Errorf("private chat: the message number is missing:\n%s", got)
+	}
+	if !strings.Contains(got, "https://t.me/pub/7") || strings.Contains(got, "sent message 7") {
+		t.Errorf("public chat: want the link alone:\n%s", got)
+	}
+}
