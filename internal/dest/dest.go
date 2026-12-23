@@ -5,6 +5,7 @@ package dest
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,6 +33,7 @@ type Result struct {
 	Path     string
 	URL      string // the live post, when it has a public page
 	Detail   string
+	Missing  bool // Test: the folder of a file channel does not exist yet
 }
 
 // Login is what a channel logs in with: a value, and the user name of a
@@ -71,17 +73,20 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		if dir == "" {
 			return nil, out.Errorf("a file channel needs --dir DIR")
 		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
-		}
+		// a test writes nothing: a missing folder is named, and the
+		// next publish makes it
 		fi, err := os.Stat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Missing: true,
+				Detail: "folder " + dir + " does not exist; the next publish makes it"}, nil
+		}
 		if err != nil {
 			return nil, err
 		}
 		if !fi.IsDir() {
 			return nil, out.Errorf("%s is not a directory", dir)
 		}
-		return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Detail: "directory writable"}, nil
+		return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Detail: "folder exists"}, nil
 	case store.Telegram:
 		login, err := needLogin(d, resolve, "bot token")
 		if err != nil {

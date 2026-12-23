@@ -319,10 +319,11 @@ run 0 "$bin" channel file add local --dir "$out_dir"
 is '.data.name == "local" and .data.provider == "file" and .data.action == "added"'
 ok
 
-step "channel file test local"
+step "channel file test local names the missing folder, makes nothing"
 run 0 "$bin" channel file test local
-is '.data.ok == true and .data.channel == "local"'
-[ -d "$out_dir" ] || fail "the test did not make $out_dir"
+is '.data.ok == true and .data.channel == "local" and (.data.detail | contains("does not exist"))'
+# a test writes nothing (sgnd/kongkow#70); the first publish makes the folder
+[ ! -e "$out_dir" ] || fail "the test made $out_dir"
 ok
 
 step "doctor as text at a terminal (pty: $tty)"
@@ -333,7 +334,7 @@ ok
 step "post publish hello --to local --dry-run"
 run 0 "$bin" post publish hello --to local --dry-run
 is '.meta.dry_run == true and .data.results[0].status == "would_publish"'
-[ -z "$(ls -A "$out_dir")" ] || fail "a dry run wrote $(ls -A "$out_dir")"
+[ ! -e "$out_dir" ] || fail "a dry run made $out_dir"
 ok
 
 step "post publish hello --to local"
@@ -504,13 +505,12 @@ step "the output folder removed before a scheduled publish"
 run 0 "$bin" post publish hello --to local --at "$(local_time "$(minute_ahead)" '%Y-%m-%d %H:%M')"
 item=$(val '.data.results[0].id')
 rm -rf "$out_dir"
-# doctor tests the folder of every channel with a pending item; that test
-# makes a missing folder again (dest.Test), so doctor passes and the folder
-# is back. The walk pins what the code does today.
+# doctor tests the folder of every channel with a pending item and names a
+# missing one as a warning (exit 0), without making it: the publish makes
+# it (sgnd/kongkow#70)
 run 0 "$bin" doctor
-is '[.data.checks[] | select(.name == "channel local")][0].ok == true'
-[ -d "$out_dir" ] || fail "doctor did not make $out_dir again"
-rm -rf "$out_dir"
+is '[.data.checks[] | select(.name == "channel local")][0] | .ok == false and (.detail | contains("does not exist"))'
+[ ! -e "$out_dir" ] || fail "doctor made $out_dir"
 soon=$(($(date +%s) + 5))
 run 0 "$bin" schedule edit "$item" --at "$(utc_time "$soon" '%Y-%m-%dT%H:%M:%SZ')"
 wait_until "$soon"

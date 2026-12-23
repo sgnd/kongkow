@@ -20,6 +20,7 @@ type doctorCheck struct {
 	Name   out.Said `json:"name"`
 	OK     bool     `json:"ok"`
 	Detail out.Said `json:"detail"`
+	warn   bool     // not OK, but a warning: doctor still exits 0
 }
 
 type doctorReport struct {
@@ -72,7 +73,7 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 		}
 	}
 	if len(names) == 0 {
-		return []doctorCheck{{"credentials of scheduled channels", true, "no scheduled items to check"}}
+		return []doctorCheck{{Name: "credentials of scheduled channels", OK: true, Detail: "no scheduled items to check"}}
 	}
 	sort.Strings(names)
 	var checks []doctorCheck
@@ -80,7 +81,7 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 		c := st.Channels[n]
 		name := "channel " + store.ShowName(n)
 		if c == nil {
-			checks = append(checks, doctorCheck{name, false, out.Sayf("a scheduled item names the channel %s, which no longer exists; cancel the item with `kongkow schedule remove ID`", store.ShowName(n))})
+			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("a scheduled item names the channel %s, which no longer exists; cancel the item with `kongkow schedule remove ID`", store.ShowName(n))})
 			continue
 		}
 		err := checkChannel(c)
@@ -95,10 +96,14 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 			if errors.Is(err, dest.ErrUnreachable) {
 				hint = "the service gave no answer, so the credential was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
 			}
-			checks = append(checks, doctorCheck{name, false, out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})
+			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})
 			continue
 		}
-		checks = append(checks, doctorCheck{name, true, out.Sayf("%s", res.Detail)})
+		if res.Missing {
+			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s", res.Detail), warn: true})
+			continue
+		}
+		checks = append(checks, doctorCheck{Name: name, OK: true, Detail: out.Sayf("%s", res.Detail)})
 	}
 	return checks
 }
@@ -109,7 +114,7 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 func credentialsCheck() doctorCheck {
 	list, err := vault.List()
 	if err != nil {
-		return doctorCheck{"credentials", false, out.Sayf("%s", err)}
+		return doctorCheck{Name: "credentials", OK: false, Detail: out.Sayf("%s", err)}
 	}
 	return looseCredentialsCheck(list)
 }
@@ -127,13 +132,13 @@ func looseCredentialsCheck(list []vault.Info) doctorCheck {
 	}
 	switch {
 	case len(loose) > 0:
-		return doctorCheck{"credentials", false, out.Sayf("%s tied to no host, so kongkow sends %s nowhere: %s; a person who knows each value adds it again with `kongkow credential token edit NAME --provider telegram`, `--provider mastodon --server https://INSTANCE`, or `kongkow credential password edit NAME --user HANDLE`",
+		return doctorCheck{Name: "credentials", OK: false, Detail: out.Sayf("%s tied to no host, so kongkow sends %s nowhere: %s; a person who knows each value adds it again with `kongkow credential token edit NAME --provider telegram`, `--provider mastodon --server https://INSTANCE`, or `kongkow credential password edit NAME --user HANDLE`",
 			countOf(len(loose), "credential"), map[bool]string{true: "it", false: "them"}[len(loose) == 1], out.Join(loose, ", "))}
 	case len(noUser) > 0:
-		return doctorCheck{"credentials", false, out.Sayf("%s without a user name: %s; a person sets it with `kongkow credential password edit NAME --user HANDLE`",
+		return doctorCheck{Name: "credentials", OK: false, Detail: out.Sayf("%s without a user name: %s; a person sets it with `kongkow credential password edit NAME --user HANDLE`",
 			countOf(len(noUser), "password"), out.Join(noUser, ", "))}
 	}
-	return doctorCheck{"credentials", true, out.Sayf("%s, each tied to its host", emptyOrCount(len(list), "credential"))}
+	return doctorCheck{Name: "credentials", OK: true, Detail: out.Sayf("%s, each tied to its host", emptyOrCount(len(list), "credential"))}
 }
 
 // failedItemsCheck lists the items that failed in the last week, so a
@@ -147,9 +152,9 @@ func failedItemsCheck(st *store.State, now time.Time) doctorCheck {
 		}
 	}
 	if len(failed) == 0 {
-		return doctorCheck{"failed items", true, "none in the last 7 days"}
+		return doctorCheck{Name: "failed items", OK: true, Detail: "none in the last 7 days"}
 	}
-	return doctorCheck{"failed items", false, out.Sayf("%s failed in the last 7 days: %s; see `kongkow schedule list --status failed`", countOf(len(failed), "item"), out.Join(failed, ", "))}
+	return doctorCheck{Name: "failed items", OK: false, Detail: out.Sayf("%s failed in the last 7 days: %s; see `kongkow schedule list --status failed`", countOf(len(failed), "item"), out.Join(failed, ", "))}
 }
 
 // printNotices writes one line to stderr for every item that failed in a run.
@@ -174,7 +179,7 @@ func doctorCmd() *cobra.Command {
 				"credentials": true, "posts": true, "channels": true, "groups": true, "bookmarks": true, "scheduled items": true, "failed items": true,
 			}}
 			add := func(name out.Said, ok bool, detail out.Said) {
-				r.Checks = append(r.Checks, doctorCheck{name, ok, detail})
+				r.Checks = append(r.Checks, doctorCheck{Name: name, OK: ok, Detail: detail})
 			}
 			scrubSavedResults()
 			st, err := store.Load()
@@ -225,6 +230,9 @@ func doctorCmd() *cobra.Command {
 				add("credentials of scheduled channels", true, "not tested (--offline)")
 			} else {
 				for _, tc := range credentialChecks(cmd.Context(), st) {
+					if tc.warn {
+						r.optional[string(tc.Name)] = true
+					}
 					add(tc.Name, tc.OK, tc.Detail)
 				}
 			}

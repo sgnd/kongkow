@@ -77,3 +77,26 @@ func TestWriteNewNumbersTakenNames(t *testing.T) {
 		t.Fatalf("first file was overwritten: %q", b)
 	}
 }
+
+// Issue #70: testing a file channel writes nothing. A missing folder is
+// named, not made; a publish makes it.
+func TestTestAFileChannelWritesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	d := &store.Channel{Name: "out", Provider: store.File, Dir: dir}
+	r, err := Test(t.Context(), d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Missing || !contains(r.Detail, dir) {
+		t.Errorf("missing folder: %+v", r)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the test made %s: %v", dir, err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Test(t.Context(), d, nil); err != nil || r.Missing {
+		t.Errorf("present folder: %+v %v", r, err)
+	}
+}
