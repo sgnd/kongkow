@@ -18,7 +18,9 @@ TAG=$tag awk 'BEGIN { exit ENVIRON["TAG"] !~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ }' || {
 # sha prints the SHA-256 of one archive, as checksums.txt names it.
 sha() {
   s=$(awk -v f="$1" '$2 == f { print $1 }' "$sums")
-  if printf '%s\n' "$s" | grep -Eqx '[0-9a-f]{64}'; then
+  # (awk checks the whole value: grep would pass a second sum line after a
+  # good one; a length test, because not every awk knows {64})
+  if S=$s awk 'BEGIN { s = ENVIRON["S"]; exit !(length(s) == 64 && s !~ /[^0-9a-f]/) }'; then
     echo "$s"
     return
   fi

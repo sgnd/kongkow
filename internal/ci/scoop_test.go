@@ -81,6 +81,7 @@ func TestTheManifestRefusesABadTagOrAMissingSum(t *testing.T) {
 		"a sum that is short": strings.Replace(scoopSums, strings.Repeat("5", 64), "555", 1),
 		"a sum not hex":       strings.Replace(scoopSums, strings.Repeat("6", 64), strings.Repeat("6", 63)+"z", 1),
 		"an upper-case sum":   strings.Replace(scoopSums, strings.Repeat("6", 64), strings.Repeat("6", 63)+"A", 1),
+		"a second sum":        scoopSums + strings.Repeat("8", 64) + "  kongkow_windows_arm64.zip\n",
 	} {
 		if text == scoopSums {
 			t.Fatalf("%s: the case changed nothing", name)
