@@ -19,7 +19,7 @@ Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
   key on this computer. No kongkow command prints a stored token.
 - **Readable text for you, JSON for an agent.**
-- **A record of everything** that was published or changed, and by whom.
+- **A record of what was published or changed**, with the name each command ran under (`KONGKOW_ACTOR`, else your user name). A person can turn it off with `config set audit false --yes`.
 - **One file to install**, no account, no telemetry.
 
 *Kongkow* is Indonesian for a relaxed chat with friends.

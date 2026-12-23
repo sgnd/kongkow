@@ -44,7 +44,7 @@ As of v1.0.0. `kongkow schema` lists every command.
 | Health | `doctor` checks the store and the vault, names each credential tied to no host, tests the credential of every channel with a scheduled post, and lists items that failed in the last 7 days. `test` tests every channel. A failed item writes a `NOTICE` line. |
 | Vault | Tokens and app passwords are stored with AES-256-GCM in `~/.kongkow` (`credential token add`, typed at a prompt or piped). A channel names its credential. Each credential is added for one host and sent to that host only. |
 | Record | `audit list` lists what was published or changed, and by whom; `audit check` checks the chain; `audit export` saves it. |
-| Agents | `agent skill install` writes the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's kongkow refuses another data folder and the person-only commands. |
+| Agents | `agent skill install` writes the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's kongkow refuses another data folder and the person-only commands (best effort: see SECURITY.md). |
 | Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (Windows: `scoop bucket add sgnd https://github.com/sgnd/scoop-bucket`, then `scoop install sgnd/kongkow`) or the release page. |
 
 ## Coming soon
