@@ -8,18 +8,27 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
 
-// A check never makes a start fail: schedule start --once, 20,000 times,
-// beside a loop of the probe `status` and `schedule stop` use. Before the
-// fix the probe took the scheduler's own lock for a moment, and a start
-// whose lock attempt fell in that moment was refused with SCHEDULER_RUNNING.
+// longEnv set to 1 runs the long form of the tests that count races; CI
+// sets it, a run on a laptop takes the short form.
+const longEnv = "KONGKOW_TEST_LONG"
+
+// A check never makes a start fail: schedule start --once, 1,000 times
+// (20,000 with KONGKOW_TEST_LONG=1), beside a loop of the probe `status`
+// and `schedule stop` use. Before the fix the probe took the scheduler's
+// own lock for a moment, and a start whose lock attempt fell in that
+// moment was refused with SCHEDULER_RUNNING: about 1 start in 100.
 func TestScheduleStartBesideStatusIsNeverRefused(t *testing.T) {
 	setupJobs(t)
-	const starts = 20000
+	starts := 1000
+	if os.Getenv(longEnv) == "1" {
+		starts = 20000
+	}
 	stop := make(chan struct{})
 	probed := make(chan error, 1)
 	go func() {
@@ -147,25 +156,7 @@ func btoi(b bool) int {
 // read as running, and a new scheduler starts.
 func TestAKilledSchedulerDoesNotReadAsRunning(t *testing.T) {
 	home := schedulerHome(t)
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperScheduler$", "-test.count=1")
-	cmd.Env = append(os.Environ(), schedulerHomeEnv+"="+home)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { stdin.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	sc := bufio.NewScanner(stdout)
-	if !sc.Scan() || sc.Text() != "held" {
-		t.Fatalf("the scheduler process did not start: %q %v", sc.Text(), sc.Err())
-	}
+	cmd, _ := helper(t, "TestHelperScheduler", home, "held")
 	mustRun(t, true)
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -198,4 +189,107 @@ func TestHelperScheduler(t *testing.T) {
 	defer release()
 	os.Stdout.WriteString("held\n")
 	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// helper starts the test binary as a second process running the test
+// name, and waits for its first line, want. The process ends when its
+// stdin closes or it is killed.
+func helper(t *testing.T, name, home, want string) (*exec.Cmd, io.Closer) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+name+"$", "-test.count=1")
+	cmd.Env = append(os.Environ(), schedulerHomeEnv+"="+home)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stdin.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	sc := bufio.NewScanner(stdout)
+	if !sc.Scan() || sc.Text() != want {
+		t.Fatalf("%s did not start: %q %v", name, sc.Text(), sc.Err())
+	}
+	return cmd, stdin
+}
+
+// Checks cannot hold a start back: with four processes checking in a
+// tight loop, every start is the scheduler within one second. When the
+// checks stop, the scheduler reads as running.
+func TestChecksFromManyProcessesDoNotHoldAStartBack(t *testing.T) {
+	home := schedulerHome(t)
+	var stdins []io.Closer
+	var cmds []*exec.Cmd
+	for range 4 {
+		cmd, stdin := helper(t, "TestHelperChecker", home, "checking")
+		cmds, stdins = append(cmds, cmd), append(stdins, stdin)
+	}
+	var release func()
+	var slowest time.Duration
+	for round := range 20 {
+		began := time.Now()
+		r, ok, err := store.HoldScheduler()
+		took := time.Since(began)
+		if err != nil || !ok {
+			t.Fatalf("round %d: start: ok %v, err %v", round, ok, err)
+		}
+		slowest = max(slowest, took)
+		if took > time.Second {
+			t.Fatalf("round %d: the start took %s beside the checks", round, took)
+		}
+		if round < 19 {
+			r()
+		} else {
+			release = r
+		}
+	}
+	defer release()
+	t.Logf("slowest start beside the checks: %s", slowest)
+	for i, stdin := range stdins {
+		stdin.Close()
+		if err := cmds[i].Wait(); err != nil {
+			t.Fatalf("checker %d: %v", i, err)
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		runs, err := store.SchedulerRuns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runs {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scheduler does not read as running 5 s after the checks stopped")
+		}
+	}
+}
+
+// TestHelperChecker is a checking process of
+// TestChecksFromManyProcessesDoNotHoldAStartBack: it checks in a tight
+// loop until its stdin closes.
+func TestHelperChecker(t *testing.T) {
+	home := os.Getenv(schedulerHomeEnv)
+	if home == "" {
+		t.Skip("runs only as the helper process")
+	}
+	t.Setenv("KONGKOW_HOME", home)
+	stop := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, os.Stdin); close(stop) }()
+	os.Stdout.WriteString("checking\n")
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		if _, err := store.SchedulerRuns(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

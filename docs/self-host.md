@@ -94,6 +94,22 @@ systemctl --user enable --now kongkow-scheduler
 loginctl enable-linger "$USER"   # keep it running after you log out
 ```
 
+## After an update
+
+A scheduler that kongkow v1.0.0 or older started keeps running after you
+install a newer one, but the new `kongkow status` reads it as not running,
+and `kongkow schedule stop` answers that none runs, until it is restarted. A
+second scheduler is still refused. Restart it once after the update:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/xyz.kongkow.scheduler   # macOS: launchd
+systemctl --user restart kongkow-scheduler                 # Linux: systemd
+```
+
+A scheduler you run by hand: stop it with Ctrl-C in its terminal (the new
+`kongkow schedule stop` cannot see it), then run
+`kongkow schedule start --every 1m` again.
+
 ## After an update from v0.3.0
 
 The scheduler of v0.3.0 was `kongkow post status --run --every 1m`. Stop it

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/sgnd/kongkow/internal/flock"
@@ -249,10 +250,20 @@ func Lock(name string) (unlock func(), err error) {
 const SchedulerLock = ".scheduler.lock"
 
 // schedulerLive is the lock file a running scheduler holds as well, for
-// checks: SchedulerRuns takes a shared lock on it, which only a scheduler
-// excludes. A start waits for it, so a check delays a start by the moment
-// it takes, and never refuses it.
+// checks: SchedulerRuns takes a shared lock on it for the try alone, which
+// only a scheduler excludes. A start waits for it, at most liveWait, so a
+// check delays a start and never refuses it.
 const schedulerLive = ".scheduler.live"
+
+// liveWait is how long a start that owns SchedulerLock waits for the live
+// file. One check holds it for a few microseconds, so a longer wait means
+// checks overlap without a gap (the system lets new shared locks in while
+// an exclusive one waits). Then the start goes on as the scheduler, since
+// SchedulerLock makes it one, and takes the live file when the checks let
+// go; until then a check reads it as not running. A quarter second is far
+// above one check, even on a loaded machine, and well inside the time a
+// service manager or a person waits for a start.
+const liveWait = 250 * time.Millisecond
 
 // HoldScheduler makes this process the scheduler of the data folder; ok is
 // false when another scheduler holds it.
@@ -261,12 +272,58 @@ func HoldScheduler() (release func(), ok bool, err error) {
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	unlive, err := Lock(schedulerLive)
+	lf, err := os.OpenFile(Path(schedulerLive), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		unlock()
 		return nil, false, err
 	}
-	return func() { unlock(); unlive() }, true, nil
+	live := &liveLock{f: lf}
+	locked := make(chan error, 1)
+	go func() { locked <- live.take() }()
+	wait := time.NewTimer(liveWait)
+	defer wait.Stop()
+	select {
+	case err := <-locked:
+		if err != nil {
+			unlock()
+			return nil, false, err
+		}
+	case <-wait.C:
+	}
+	return func() { unlock(); live.release() }, true, nil
+}
+
+// liveLock is the scheduler's hold on the live file. take may end after
+// release, when the start went on without it: then it lets go at once.
+type liveLock struct {
+	mu             sync.Mutex
+	f              *os.File
+	held, released bool
+}
+
+func (l *liveLock) take() error {
+	err := flock.Lock(l.f)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err != nil || l.released {
+		if err == nil {
+			_ = flock.Unlock(l.f)
+		}
+		l.f.Close()
+		return err
+	}
+	l.held = true
+	return nil
+}
+
+func (l *liveLock) release() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.released = true
+	if l.held {
+		_ = flock.Unlock(l.f)
+		l.f.Close()
+	}
 }
 
 // SchedulerRuns says whether a scheduler holds the data folder. It takes
