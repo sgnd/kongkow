@@ -135,6 +135,35 @@ add `KEY.pub` as a deploy key with write access on the tap, store `KEY`
 with `gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo sgnd/kongkow --env release < KEY`,
 then delete both files.
 
+## The Scoop manifest
+
+For maintainers. `scoop install sgnd/kongkow` reads `bucket/kongkow.json`
+in [sgnd/scoop-bucket](https://github.com/sgnd/scoop-bucket). The
+[release workflow](.github/workflows/release.yml) writes that file on
+every tag that is the highest version, right after the Homebrew formula,
+with [`scripts/scoop-manifest.sh`](scripts/scoop-manifest.sh) and the
+`checksums.txt` it has just signed. Before it pushes, it runs
+[`scripts/scoop-bucket-check.sh`](scripts/scoop-bucket-check.sh), the
+same commands as the bucket's own Manifests check without the install
+(valid JSON with the fields Scoop needs, no install scripts, only release
+archives of `sgnd/kongkow` at the manifest's version, one SHA-256 per
+url); a manifest that fails is not pushed. The bucket's check then
+installs it with Scoop on Windows and runs `kongkow version`. When the
+bucket's check changes, change that script with it.
+
+The push uses a deploy key that can write to the bucket only. Its private
+half is the secret `SCOOP_BUCKET_DEPLOY_KEY` of the environment
+`release`. Nobody edits the manifest by hand. The workflow tries the clone
+and the push three times, each from a fresh clone; when all three fail,
+the release and the formula are out but the manifest is not. Then, in a
+clone of sgnd/scoop-bucket, write the manifest with
+`scripts/scoop-manifest.sh vX.Y.Z checksums.txt >bucket/kongkow.json`
+from that release's `checksums.txt` and open a pull request on the
+bucket, where its own check runs. To make a new key: `ssh-keygen -t ed25519 -N "" -f KEY`,
+add `KEY.pub` as a deploy key with write access on the bucket, store `KEY`
+with `gh secret set SCOOP_BUCKET_DEPLOY_KEY --repo sgnd/kongkow --env release < KEY`,
+then delete both files.
+
 ## The release signing key
 
 For maintainers. [`install.sh`](install.sh) installs a release after v0.3.0
