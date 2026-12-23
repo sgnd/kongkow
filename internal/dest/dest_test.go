@@ -3,6 +3,7 @@ package dest
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/sgnd/kongkow/internal/store"
@@ -98,5 +99,45 @@ func TestTestAFileChannelWritesNothing(t *testing.T) {
 	}
 	if r, err := Test(t.Context(), d, nil); err != nil || r.Missing {
 		t.Errorf("present folder: %+v %v", r, err)
+	}
+}
+
+// A folder that can never be made fails the test on every system, and
+// the test still makes nothing: its nearest existing ancestor is a file
+// (Windows says "not exist" there, Unix "not a directory").
+func TestTestAFolderUnderAFileFails(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Join(file, "out"), filepath.Join(file, "a", "b")} {
+		_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+		if err == nil || !contains(err.Error(), "not a folder") {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+}
+
+// A missing folder whose nearest existing ancestor cannot be written to
+// fails the test: the publish could not make it.
+func TestTestAFolderUnderAReadOnlyFolderFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows folder rights are not mode bits")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	ro := filepath.Join(t.TempDir(), "ro")
+	if err := os.Mkdir(ro, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o700) })
+	dir := filepath.Join(ro, "a", "out")
+	_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+	if err == nil || !contains(err.Error(), "cannot write") {
+		t.Errorf("read-only ancestor: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ro, "a")); !os.IsNotExist(err) {
+		t.Errorf("the test made a folder: %v", err)
 	}
 }

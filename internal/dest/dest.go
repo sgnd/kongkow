@@ -5,7 +5,6 @@ package dest
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -73,20 +72,20 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		if dir == "" {
 			return nil, out.Errorf("a file channel needs --dir DIR")
 		}
-		// a test writes nothing: a missing folder is named, and the
-		// next publish makes it
 		fi, err := os.Stat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Missing: true,
-				Detail: "folder " + dir + " does not exist; the next publish makes it"}, nil
+		if err == nil {
+			if !fi.IsDir() {
+				return nil, out.Errorf("%s is not a directory", dir)
+			}
+			return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Detail: "folder exists"}, nil
 		}
-		if err != nil {
+		// a test writes nothing: a missing folder is named, and the next
+		// publish makes it, when its nearest existing ancestor lets it
+		if err := canBeMade(dir); err != nil {
 			return nil, err
 		}
-		if !fi.IsDir() {
-			return nil, out.Errorf("%s is not a directory", dir)
-		}
-		return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Detail: "folder exists"}, nil
+		return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Missing: true,
+			Detail: "folder " + dir + " does not exist; the next publish makes it"}, nil
 	case store.Telegram:
 		login, err := needLogin(d, resolve, "bot token")
 		if err != nil {
@@ -103,6 +102,31 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		return testBluesky(ctx, d, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
+	}
+}
+
+// canBeMade says whether the missing folder dir can be made, without
+// making it: its nearest existing ancestor must be a folder this user may
+// write to. A path through a file reads "not exist" on Windows and "not a
+// directory" on Unix, so the walk goes up on any error.
+func canBeMade(dir string) error {
+	p := filepath.Clean(dir)
+	for {
+		fi, err := os.Stat(p)
+		if err == nil {
+			switch {
+			case !fi.IsDir():
+				return out.Errorf("folder %s cannot be made: %s is not a folder", dir, p)
+			case !canMakeIn(p):
+				return out.Errorf("folder %s cannot be made: kongkow cannot write to %s", dir, p)
+			}
+			return nil
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return out.Errorf("folder %s cannot be made: %w", dir, err)
+		}
+		p = parent
 	}
 }
 

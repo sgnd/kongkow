@@ -187,9 +187,11 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 			runJSON(t, 0, "post", "create", "p", "--body", "hi")
 			addDue(t, "p", "f")
 			// publish fails making the folder; a test, which writes
-			// nothing (issue #70), fails reading it
+			// nothing (issue #70), says the folder cannot be made: the
+			// error shows the folder cut, a stored result the whole text
 			mkdirText := "mkdir " + filepath.Join(dir, words) + ": not a directory"
-			statText := "stat " + filepath.Join(dir, words, "y") + ": not a directory"
+			target := filepath.Join(dir, words, "y")
+			testText := "folder " + target + " cannot be made: " + filepath.Join(dir, words) + " is not a folder"
 			for _, args := range [][]string{
 				{"channel", "file", "test", "f"},
 				{"post", "publish", "p", "--to", "f"},
@@ -205,9 +207,12 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 				if n := cutValue(text); n < 0 {
 					t.Errorf("%s at %d columns: the long value is not shown cut: %q", what, width, text)
 				} else if args[0] != "channel" || args[2] != "list" {
-					errText := statText
-					if args[0] == "post" {
+					errText := testText
+					switch args[0] {
+					case "post":
 						errText = mkdirText
+					case "channel":
+						errText = target
 					}
 					if n != utf8.RuneCountInString(errText) {
 						t.Errorf("%s at %d columns: the cut value says %d characters, the error has %d: %q", what, width, n, utf8.RuneCountInString(errText), text)
