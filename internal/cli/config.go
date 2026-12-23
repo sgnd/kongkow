@@ -137,7 +137,11 @@ func configSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			audit("config set", true, map[string]any{"key": s.key, "value": value})
+			entry := audit
+			if s.key == "audit" {
+				entry = auditAlways
+			}
+			entry("config set", true, map[string]any{"key": s.key, "value": value})
 			out.P.Print("config set", settingRow{s.key, value, s.def, s.safety, s.meaning}, nil)
 			return nil
 		},

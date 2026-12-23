@@ -27,6 +27,19 @@ func audit(command string, ok bool, extra map[string]any) {
 	if st, err := store.Load(); err == nil && !st.Settings.Audit {
 		return
 	}
+	writeEntry(command, ok, extra)
+}
+
+// auditAlways writes the entry whatever the setting audit says. A change of
+// that setting uses it, so turning the log off is itself the last entry.
+func auditAlways(command string, ok bool, extra map[string]any) {
+	if g.dryRun {
+		return
+	}
+	writeEntry(command, ok, extra)
+}
+
+func writeEntry(command string, ok bool, extra map[string]any) {
 	rec := map[string]any{
 		"ts":      time.Now().UTC().Format(time.RFC3339Nano),
 		"command": command,
