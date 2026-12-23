@@ -13,11 +13,15 @@
 #                                     (Linux and macOS; downloads from GitHub)
 #
 # Needs sh, jq, tar (on Windows its own tar.exe, or unzip), and sha256sum
-# or shasum. It calls no social
-# network: the only channel is a file channel. An AI agent's kongkow uses
-# only ~/.kongkow, so the full walk refuses to run in an AI agent's shell;
-# the agent stop itself is checked by setting CLAUDECODE=1 on single
-# commands.
+# or shasum. It calls no social network: the only channel is a file
+# channel. An AI agent's kongkow uses only ~/.kongkow, so the full walk
+# refuses to run in an AI agent's shell; the agent stop itself is checked
+# by setting CLAUDECODE=1 on single commands.
+#
+# Not covered: the signature of checksums.txt for an archive built by CI
+# (a pull request run has no signing key; --install checks the signature
+# of a real release through install.sh); folder privacy on Windows; a
+# read-only data folder on Windows (Linux and macOS only).
 set -eu
 
 mode=walk
@@ -55,7 +59,10 @@ if [ "$mode" = walk ]; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/kongkow-walk.XXXXXX")
+# sched: the PID of the scheduler the walk started and has not seen exit
+sched=
 cleanup() {
+  if [ -n "$sched" ]; then kill "$sched" 2>/dev/null || true; fi
   chmod -R u+w "$work" 2>/dev/null || true
   rm -rf "$work"
 }
@@ -382,26 +389,42 @@ cmp -s "$(local_path "$(val '.data.ran[0].result')")" "$work/want" || fail "the 
 [ "$(count "$out_dir")" -eq 2 ] || fail "want 2 files in $out_dir"
 ok
 
-# running PID: up to 30 s until `status` says a scheduler runs, while the
-# scheduler PID, started in the background, still runs.
+# start_scheduler: `schedule start --every 1m` in the background; its PID
+# in $sched. earlier is yes when a scheduler the walk started before still
+# runs (a step that went wrong), so a refusal is not blamed on the race.
+start_scheduler() {
+  earlier=no
+  if [ -n "$sched" ] && kill -0 "$sched" 2>/dev/null; then earlier=yes; fi
+  "$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
+  sched=$!
+}
+
+# running: up to 30 s until `status` says a scheduler runs, while the one
+# start_scheduler started still runs.
 #
-# Known kongkow bug, seen on macOS in CI: `status` (and `schedule stop`)
-# find out whether a scheduler runs by taking the scheduler lock for a
-# moment (schedulerRuns, internal/cli/status.go). A scheduler that starts
-# in that moment is refused with SCHEDULER_RUNNING and exits 8, and no
-# scheduler runs. The walk does not hide it: it fails and says so.
+# Known kongkow bug (sgnd/kongkow#72), seen on macOS in CI: `status` (and
+# `schedule stop`) find out whether a scheduler runs by taking the
+# scheduler lock for a moment (schedulerRuns, internal/cli/status.go). A
+# scheduler that starts in that moment is refused with SCHEDULER_RUNNING
+# and exits 8, and no scheduler runs. The walk does not hide it: it fails
+# and says so, but only when no other scheduler holds the lock.
 running() {
   i=0
   while [ $i -lt 30 ]; do
-    if ! kill -0 "$1" 2>/dev/null; then
+    if ! kill -0 "$sched" 2>/dev/null; then
       set +e
-      wait "$1"
+      wait "$sched"
       code=$?
       set -e
+      sched=
       cp "$work/sched.out" "$work/out"
       cp "$work/sched.err" "$work/err"
       if [ "$code" -eq 8 ] && grep -q SCHEDULER_RUNNING "$work/out"; then
-        fail "known kongkow bug: the scheduler was refused (SCHEDULER_RUNNING) because \`status\` held the scheduler lock while it started; no scheduler ran"
+        "$bin" status >"$work/status.json" 2>/dev/null || true
+        if [ "$earlier" = no ] && jq -e '.data.scheduler.running == false' "$work/status.json" >/dev/null 2>&1; then
+          fail "known kongkow bug (#72): the scheduler was refused (SCHEDULER_RUNNING) because \`status\` held the scheduler lock while it started; no scheduler runs"
+        fi
+        fail "the scheduler was refused (SCHEDULER_RUNNING): another scheduler holds the lock (one the walk started before still runs: $earlier)"
       fi
       fail "the scheduler exited $code before status saw it run"
     fi
@@ -413,7 +436,7 @@ running() {
   cat "$work/sched.out" >&2
   echo "--- scheduler stderr" >&2
   cat "$work/sched.err" >&2
-  fail "after 30 s status still says no scheduler runs, while process $1 does"
+  fail "after 30 s status still says no scheduler runs, while process $sched does"
 }
 # gone PID: up to 30 s until PID has exited; its exit code in $code.
 gone() {
@@ -427,9 +450,8 @@ gone() {
 }
 
 step "schedule start --every 1m, stopped by schedule stop"
-"$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
-pid=$!
-running "$pid"
+start_scheduler
+running
 ok
 
 step "a second schedule start while one runs (SCHEDULER_RUNNING)"
@@ -440,7 +462,8 @@ ok
 step "schedule stop"
 run 0 "$bin" schedule stop
 is '.data.action == "asked_to_stop"'
-gone "$pid"
+gone "$sched"
+sched=
 [ "$code" -eq 0 ] || fail "the scheduler exited $code after schedule stop"
 run 0 "$bin" status
 is '.data.scheduler.running == false'
@@ -450,11 +473,11 @@ ok
 
 if [ "$os" != windows ]; then
   step "schedule start --every 1m, stopped by SIGINT"
-  "$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
-  pid=$!
-  running "$pid"
-  kill -INT "$pid"
-  gone "$pid"
+  start_scheduler
+  running
+  kill -INT "$sched"
+  gone "$sched"
+  sched=
   [ "$code" -eq 0 ] || fail "the scheduler exited $code after SIGINT"
   ok
 fi
@@ -464,11 +487,11 @@ fi
 # killed between rounds: a kill in the middle of a send leaves an item
 # running, which doctor names only after 10 minutes (unit tests cover it)
 step "a scheduler killed (SIGKILL), then status, doctor and a new round"
-"$bin" schedule start --every 1m >"$work/sched.out" 2>"$work/sched.err" </dev/null &
-pid=$!
-running "$pid"
-kill -9 "$pid"
-gone "$pid"
+start_scheduler
+running
+kill -9 "$sched"
+gone "$sched"
+sched=
 run 0 "$bin" status
 is '.data.scheduler.running == false'
 run 0 "$bin" doctor
@@ -496,7 +519,12 @@ jq -e --arg id "$item" '.data.ran[0].id == $id and .data.ran[0].status == "done"
 [ "$(count "$out_dir")" -eq 1 ] || fail "the publish did not write into a new $out_dir"
 ok
 
-step "a missing parent of KONGKOW_HOME is made, private"
+if [ "$os" = windows ]; then
+  # Windows folder rights are not mode bits; this step checks no privacy there
+  step "a missing parent of KONGKOW_HOME is made"
+else
+  step "a missing parent of KONGKOW_HOME is made, private"
+fi
 run 0 env KONGKOW_HOME="$work/new/parent/home" "$bin" post list
 is '.ok == true and (.data.posts | length) == 0'
 [ -d "$work/new/parent/home" ] || fail "no $work/new/parent/home"

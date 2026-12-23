@@ -123,7 +123,8 @@ jobs:
       - name: Walk the archive
         run: sh scripts/walk.sh dist
       - name: Install with install.sh
-        if: runner.os != 'Windows'
+        # also after a failed walk step, so item 1 always reports
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: sh scripts/walk.sh --install
 
   security:

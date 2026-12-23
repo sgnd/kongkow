@@ -56,10 +56,15 @@ and in a new `KONGKOW_HOME` runs the README flow with a file channel, the
 scheduler (stopped by `schedule stop`, by a kill and, on Linux and macOS, by
 Ctrl-C), the agent skill with `--project`, odd input (empty and 1 MiB
 bodies, bad names, Arabic and Japanese text, shell code), usage errors, a
-read-only data folder, and the stop of an AI agent's commands
-(`CLAUDECODE=1`). Output is checked as JSON and as text at a terminal. On
-Linux and macOS it also runs `install.sh` (v0.6.0, then the newest release,
-then again). No step calls a social network.
+read-only data folder (Linux and macOS), and the stop of an AI agent's
+commands (`CLAUDECODE=1`). Output is checked as JSON and as text at a
+terminal. On Linux and macOS it also runs `install.sh` (v0.6.0, then the
+newest release, then again). No step calls a social network.
+
+Not covered: the signature of `checksums.txt` for the archives CI builds
+(a pull request run has no signing key; the `install.sh` step checks the
+signature of the real release), folder privacy on Windows, and a
+read-only data folder on Windows.
 
 To run it by hand, from your own terminal (in an AI agent's shell kongkow
 stops every data command, so the walk refuses to start):
