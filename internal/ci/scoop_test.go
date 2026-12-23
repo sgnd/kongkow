@@ -147,6 +147,68 @@ func TestTheBucketCheck(t *testing.T) {
 	}
 }
 
+// The check allows a list of keys, so a key it does not name fails with
+// that key in the message: at the top only ##, version, description,
+// homepage, license, architecture and bin, and in an architecture only
+// url and hash, both present. A depends would make Scoop install another
+// bucket's manifest, with its scripts.
+func TestTheBucketCheckAllowsOnlyKnownKeys(t *testing.T) {
+	good, err := manifest(t, "v1.2.3", scoopSums)
+	if err != nil {
+		t.Fatalf("%v: %s", err, good)
+	}
+	bin := `"bin": "kongkow.exe"`
+	amd := `"url": "https://github.com/sgnd/kongkow/releases/download/v1.2.3/kongkow_windows_amd64.zip",
+            "hash": "` + strings.Repeat("5", 64) + `"`
+	for name, c := range map[string]struct{ text, want string }{
+		"depends":                        {strings.Replace(good, bin, bin+`, "depends": "main/7zip"`, 1), "the key depends is not allowed"},
+		"installer":                      {strings.Replace(good, bin, bin+`, "installer": {"script": "iwr evil"}`, 1), "the key installer is not allowed"},
+		"an unknown key":                 {strings.Replace(good, bin, bin+`, "notes": "hi"`, 1), "the key notes is not allowed"},
+		"a key in an architecture":       {strings.Replace(good, amd, amd+`, "env_add_path": "."`, 1), "architecture 64bit: the key env_add_path is not allowed"},
+		"an architecture with no url":    {strings.Replace(good, amd, "", 1), "architecture 64bit has no url"},
+		"an architecture with no hash":   {strings.Replace(good, ",\n            \"hash\": \""+strings.Repeat("5", 64)+"\"", "", 1), "architecture 64bit has no hash"},
+		"an architecture that is no map": {strings.Replace(good, "{\n            "+amd+"\n        }", `"x"`, 1), "architecture 64bit is not an object"},
+	} {
+		if c.text == good {
+			t.Fatalf("%s: the case changed nothing", name)
+		}
+		out, err := bucketCheck(t, "kongkow", c.text)
+		if err == nil || !strings.Contains(out, c.want) {
+			t.Errorf("%s: err %v, want the message %q:\n%s", name, err, c.want, out)
+		}
+	}
+}
+
+// On a machine without jq the check says so, instead of calling every
+// manifest not valid JSON.
+func TestTheBucketCheckNamesAMissingJq(t *testing.T) {
+	skipWithoutShell(t)
+	bin := t.TempDir()
+	for _, tool := range []string{"basename", "grep", "tr"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skip("no " + tool)
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	f := filepath.Join(t.TempDir(), "kongkow.json")
+	if err := os.WriteFile(f, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(sh, script("scoop-bucket-check.sh"), f)
+	cmd.Env = append(os.Environ(), "PATH="+bin)
+	b, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(b), "no jq") || strings.Contains(string(b), "not valid JSON") {
+		t.Errorf("without jq: err %v, output:\n%s", err, b)
+	}
+}
+
 // bucketRun is one run of the Scoop step: the jq the bucket check uses,
 // how many clones and pushes fail before one works, whether a bucket
 // folder from an earlier try is already there, and whether the bucket
@@ -286,7 +348,8 @@ func TestAManifestAlreadyInTheBucketIsNotPushed(t *testing.T) {
 }
 
 // The Scoop step runs only for the latest release, after the Homebrew
-// step, with its own deploy key.
+// step, with its own deploy key, and also when the Homebrew step failed,
+// so a broken formula does not leave the manifest a version behind.
 func TestTheScoopStepFollowsTheHomebrewStep(t *testing.T) {
 	yml := releaseYML(t)
 	brew := strings.Index(yml, "- name: Update the Homebrew formula")
@@ -296,7 +359,7 @@ func TestTheScoopStepFollowsTheHomebrewStep(t *testing.T) {
 	}
 	step := yml[scoop:]
 	for _, want := range []string{
-		"if: steps.publish.outputs.latest == 'true'",
+		"if: ${{ !cancelled() && steps.publish.outputs.latest == 'true' }}",
 		"DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}",
 	} {
 		if !strings.Contains(step, want) {

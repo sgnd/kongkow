@@ -122,7 +122,9 @@ The push uses a deploy key that can write to the tap only. Its private
 half is the secret `HOMEBREW_TAP_DEPLOY_KEY` of the environment
 `release`. Nobody edits the formula by hand. The workflow tries the clone
 and the push three times, each from a fresh clone; when all three fail,
-the release is out but the formula is not. Then, in a clone of
+the release is out but the formula is not. The Scoop manifest has its
+own step, which runs whether this one passed or failed, so check it on
+its own. Then, in a clone of
 sgnd/homebrew-tap, write the formula with
 `scripts/homebrew-formula.sh vX.Y.Z checksums.txt >Formula/kongkow.rb`
 from that release's `checksums.txt` and open a pull request on the tap,
@@ -141,9 +143,10 @@ with [`scripts/scoop-manifest.sh`](scripts/scoop-manifest.sh) and the
 `checksums.txt` it has just signed. Before it pushes, it runs
 [`scripts/scoop-bucket-check.sh`](scripts/scoop-bucket-check.sh), the
 same commands as the bucket's own Manifests check without the install
-(valid JSON with the fields Scoop needs, no install scripts, only release
-archives of `sgnd/kongkow` at the manifest's version, one SHA-256 per
-url); a manifest that fails is not pushed. The bucket's check then
+(valid JSON with only the keys the check allows, so no install script
+and no dependency, only release archives of `sgnd/kongkow` at the
+manifest's version, one url and one SHA-256 in each architecture); a
+manifest that fails is not pushed. The bucket's check then
 installs it with Scoop on Windows and runs `kongkow version`. When the
 bucket's check changes, change that script with it.
 
@@ -151,7 +154,9 @@ The push uses a deploy key that can write to the bucket only. Its private
 half is the secret `SCOOP_BUCKET_DEPLOY_KEY` of the environment
 `release`. Nobody edits the manifest by hand. The workflow tries the clone
 and the push three times, each from a fresh clone; when all three fail,
-the release and the formula are out but the manifest is not. Then, in a
+the release is out but the manifest is not. The Homebrew formula has its
+own step, which runs before this one, and this step runs whether that
+one passed or failed, so check the formula on its own. Then, in a
 clone of sgnd/scoop-bucket, write the manifest with
 `scripts/scoop-manifest.sh vX.Y.Z checksums.txt >bucket/kongkow.json`
 from that release's `checksums.txt` and open a pull request on the
