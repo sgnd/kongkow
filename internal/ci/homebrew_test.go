@@ -55,8 +55,10 @@ func TestTheFormulaTakesEachSumFromChecksums(t *testing.T) {
 // A tag that is not vX.Y.Z, or a checksums.txt without one of the four
 // archives, writes no formula.
 func TestTheFormulaRefusesABadTagOrAMissingSum(t *testing.T) {
-	if out, err := formula(t, "v1.2.3;rm", sums); err == nil {
-		t.Errorf("a bad tag gave a formula:\n%s", out)
+	for _, tag := range []string{"v1.2.3;rm", "v1.2.3\nv1.2.4"} {
+		if out, err := formula(t, tag, sums); err == nil {
+			t.Errorf("a bad tag gave a formula:\n%s", out)
+		}
 	}
 	missing := strings.Replace(sums, "kongkow_linux_arm64.tar.gz", "other.tar.gz", 1)
 	if out, err := formula(t, "v1.2.3", missing); err == nil || strings.Contains(out, "class Kongkow") {

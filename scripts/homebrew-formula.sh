@@ -8,7 +8,8 @@ set -eu
 tag=$1
 sums=$2
 # the tag goes into URLs and Ruby strings: nothing but vX.Y.Z
-printf '%s\n' "$tag" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' || {
+# (awk matches the whole value: grep would pass a second line after a good one)
+TAG=$tag awk 'BEGIN { exit ENVIRON["TAG"] !~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ }' || {
   echo "homebrew-formula: $tag is not vX.Y.Z" >&2
   exit 2
 }
