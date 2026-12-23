@@ -15,9 +15,11 @@ command -v jq >/dev/null || { echo "::error::no jq on this machine" >&2; exit 1;
 status=0
 for f in "$@"; do
   [ -e "$f" ] || { echo "scoop-bucket-check: no file $f" >&2; status=1; continue; }
-  name=$(basename "$f" .json)
-  # (awk checks the whole value: grep would pass a second line after a good one)
-  NAME=$name awk 'BEGIN { exit ENVIRON["NAME"] !~ /^[a-z0-9][a-z0-9-]*$/ }' || { echo "::error file=$f::$name is not a tool name"; status=1; continue; }
+  # (awk checks the whole file name, .json included: $(basename) would drop
+  # a line break before .json, and grep would pass a second line)
+  base=${f##*/}
+  NAME=$base awk 'BEGIN { exit ENVIRON["NAME"] !~ /^[a-z0-9][a-z0-9-]*\.json$/ }' || { echo "::error file=$f::$base is not a tool name"; status=1; continue; }
+  name=${base%.json}
   errs=$(jq -r --arg name "$name" '
     def str: type == "string" and length > 0;
     def archs: .architecture | objects | to_entries[];

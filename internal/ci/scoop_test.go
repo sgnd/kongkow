@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -391,5 +392,20 @@ func TestTheRecoveryWritesTheBucketsManifest(t *testing.T) {
 	sec = strings.Join(strings.Fields(sec), " ")
 	if !strings.Contains(sec, "`scripts/scoop-manifest.sh vX.Y.Z checksums.txt >bucket/kongkow.json`") {
 		t.Errorf("the recovery does not write bucket/kongkow.json:\n%s", sec)
+	}
+}
+
+// A file name with a line break right before .json is no tool name, though
+// $(basename) would drop that line break. Windows has no such file names.
+func TestTheBucketCheckRefusesALineBreakBeforeTheSuffix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no line break in a Windows file name")
+	}
+	good, err := manifest(t, "v1.2.3", scoopSums)
+	if err != nil {
+		t.Fatalf("%v: %s", err, good)
+	}
+	if out, err := bucketCheck(t, "kongkow\n", good); err == nil {
+		t.Errorf("a line break before .json passed:\n%s", out)
 	}
 }
