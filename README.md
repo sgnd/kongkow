@@ -40,7 +40,14 @@ brew install sgnd/tap/kongkow
 
 With Go: `go install github.com/sgnd/kongkow/cmd/kongkow@latest`.
 
-On Windows, download `kongkow_windows_amd64.zip` from
+On Windows, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add sgnd https://github.com/sgnd/scoop-bucket
+scoop install sgnd/kongkow
+```
+
+Or download `kongkow_windows_amd64.zip` (or `_arm64`) from
 [Releases](https://github.com/sgnd/kongkow/releases) and put `kongkow.exe`
 in a folder on your `PATH`.
 
@@ -69,6 +76,7 @@ installed it:
 | `install.sh` | `rm "$(command -v kongkow)"`: the one file it wrote, in `/usr/local/bin`, `~/.local/bin` or your `KONGKOW_INSTALL_DIR` |
 | The archive from Releases | Delete the `kongkow` (`kongkow.exe` on Windows) you put on your `PATH` |
 | Homebrew | `brew uninstall kongkow`; `brew untap sgnd/tap` if you added the tap only for kongkow |
+| Scoop | `scoop uninstall kongkow`; `scoop bucket rm sgnd` if you added the bucket only for kongkow |
 | `go install` | `rm "$(go env GOPATH)/bin/kongkow"` (in `$(go env GOBIN)` when that is set) |
 
 None of these touches your data. `~/.kongkow` (or your `KONGKOW_HOME`) keeps
