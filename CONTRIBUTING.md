@@ -46,6 +46,39 @@ make lint     # gofmt + go vet + staticcheck
 
 `make help` lists everything.
 
+## The walk
+
+The CI jobs `Walk (ubuntu-latest)`, `Walk (macos-latest)` and `Walk
+(windows-latest)` run [`scripts/walk.sh`](scripts/walk.sh) on the archives
+`make dist` builds (job `Walk (build archives)`), the way a person uses
+kongkow. Each one checks its archive against `checksums.txt`, unpacks it,
+and in a new `KONGKOW_HOME` runs the README flow with a file channel, the
+scheduler (stopped by `schedule stop`, by a kill and, on Linux and macOS, by
+Ctrl-C), the agent skill with `--project`, odd input (empty and 1 MiB
+bodies, bad names, Arabic and Japanese text, shell code), usage errors, a
+read-only data folder (Linux and macOS), and the stop of an AI agent's
+commands (`CLAUDECODE=1`). Output is checked as JSON and as text at a
+terminal. On Linux and macOS it also runs `install.sh` (v0.6.0, then the
+newest release, then again). No step calls a social network.
+
+Not covered: the signature of `checksums.txt` for the archives CI builds
+(a pull request run has no signing key; the `install.sh` step checks the
+signature of the real release), folder privacy on Windows, and a
+read-only data folder on Windows.
+
+To run it by hand, from your own terminal (in an AI agent's shell kongkow
+stops every data command, so the walk refuses to start):
+
+```bash
+make dist                      # every archive and checksums.txt in dist/
+sh scripts/walk.sh dist        # the walk, on this computer's archive
+sh scripts/walk.sh --install   # install.sh; downloads from GitHub
+```
+
+`sh scripts/walk.sh --home-free dist` runs only the steps that need no data
+folder (the archive, `version`, usage errors); it also runs in an AI
+agent's shell. The walk needs `jq`.
+
 ## Add or change a command
 
 Commands live in `internal/cli/`. Print results only via `out.P.Print`. Never
