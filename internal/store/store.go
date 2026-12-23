@@ -243,12 +243,54 @@ func Lock(name string) (unlock func(), err error) {
 }
 
 // SchedulerLock is the lock file a running scheduler holds, so one data
-// folder has one scheduler.
+// folder has one scheduler. A start takes it without waiting and is refused
+// when it is held, so a check must never take it, not even for a moment:
+// checks use SchedulerRuns.
 const SchedulerLock = ".scheduler.lock"
+
+// schedulerLive is the lock file a running scheduler holds as well, for
+// checks: SchedulerRuns takes a shared lock on it, which only a scheduler
+// excludes. A start waits for it, so a check delays a start by the moment
+// it takes, and never refuses it.
+const schedulerLive = ".scheduler.live"
+
+// HoldScheduler makes this process the scheduler of the data folder; ok is
+// false when another scheduler holds it.
+func HoldScheduler() (release func(), ok bool, err error) {
+	unlock, ok, err := TryLock(SchedulerLock)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	unlive, err := Lock(schedulerLive)
+	if err != nil {
+		unlock()
+		return nil, false, err
+	}
+	return func() { unlock(); unlive() }, true, nil
+}
+
+// SchedulerRuns says whether a scheduler holds the data folder. It takes
+// nothing a start takes without waiting, so it never makes a start fail. A
+// killed scheduler holds nothing: the system drops the locks of a process
+// that ends.
+func SchedulerRuns() (bool, error) {
+	unlock, free, err := tryLock(schedulerLive, flock.TryLockShared)
+	if err != nil {
+		return false, err
+	}
+	if free {
+		unlock()
+	}
+	return !free, nil
+}
 
 // TryLock takes the lock file name only when no other process holds it;
 // ok is false when one does.
 func TryLock(name string) (unlock func(), ok bool, err error) {
+	return tryLock(name, flock.TryLock)
+}
+
+func tryLock(name string, take func(*os.File) (bool, error)) (unlock func(), ok bool, err error) {
 	if err := ensureHome(); err != nil {
 		return nil, false, err
 	}
@@ -256,7 +298,7 @@ func TryLock(name string) (unlock func(), ok bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	ok, err = flock.TryLock(lf)
+	ok, err = take(lf)
 	if err != nil || !ok {
 		lf.Close()
 		return nil, false, err

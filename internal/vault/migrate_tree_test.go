@@ -371,7 +371,7 @@ func TestAMoveKeepsOneWholeCopy(t *testing.T) {
 // scheduler lock it refuses, and changes nothing.
 func TestTheMoveRefusesWhileASchedulerRuns(t *testing.T) {
 	home := v3Home(t)
-	unlock, ok, err := store.TryLock(store.SchedulerLock)
+	unlock, ok, err := store.HoldScheduler()
 	if err != nil || !ok {
 		t.Fatalf("lock: %v %v", ok, err)
 	}

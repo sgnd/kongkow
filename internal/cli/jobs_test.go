@@ -290,7 +290,7 @@ func TestScheduleStopAndOneSchedulerPerFolder(t *testing.T) {
 	if env["data"].(map[string]any)["action"] != "none_running" {
 		t.Fatalf("stop with none running: %v", env["data"])
 	}
-	unlock, ok, err := store.TryLock(store.SchedulerLock)
+	unlock, ok, err := store.HoldScheduler()
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
