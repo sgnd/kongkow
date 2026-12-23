@@ -139,9 +139,10 @@ jobs:
       # the formula: its SHA-256 lines come from the checksums.txt this job
       # just signed. It passes the bucket's own Manifests check (all but the
       # install) before the push, and the deploy key can write to that one
-      # repository only (CONTRIBUTING.md, "The Scoop manifest")
+      # repository only (CONTRIBUTING.md, "The Scoop manifest"). It runs
+      # also when the Homebrew step failed: the two do not wait on each other
       - name: Update the Scoop manifest
-        if: steps.publish.outputs.latest == 'true'
+        if: ${{ !cancelled() && steps.publish.outputs.latest == 'true' }}
         env:
           DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
         run: |
