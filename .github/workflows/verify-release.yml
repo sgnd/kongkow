@@ -1,0 +1,204 @@
+name: verify-release
+
+# Checks a PUBLISHED release the way a person gets it, on clean runners:
+# the files of the release against the signed checksums.txt (as install.sh
+# checks them) and their build provenance against release.yml; then kongkow
+# installed from every channel of the README (install.sh on Ubuntu and
+# macOS, Homebrew on macOS and Ubuntu, Scoop on Windows), its version
+# compared with the tag, the README's first commands run in an empty data
+# folder, and, for install.sh, the rollback to the release before.
+#
+# Run it by hand after a release is published: Actions, verify-release,
+# with the tag, such as v1.1.0. Nothing waits on it: release.yml does not
+# call it and no branch rule requires it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The published release to check, such as v1.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# one run per tag; a second run for the same tag waits
+concurrency:
+  group: verify-release-${{ inputs.tag }}
+
+jobs:
+  files:
+    name: Signature, sums and provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      SIGNER: sgnd/kongkow/.github/workflows/release.yml
+    steps:
+      - name: Check the tag
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be vX.Y.Z"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }}
+      - name: Download every file of the release
+        run: |
+          gh release download "$TAG" --dir dist
+          ls -l dist
+      # the key and the check of install.sh at that tag, as SECURITY.md
+      # shows them ("Check a download by hand")
+      - name: Check the signature of checksums.txt
+        working-directory: dist
+        run: |
+          key=$(sed -n 's/^KEYS="\([A-Za-z0-9+/]\{43\}=\).*"$/\1/p' ../install.sh)
+          [ -n "$key" ] || { echo "::error::no key on the KEYS line of install.sh"; exit 1; }
+          printf '%s\n' '-----BEGIN PUBLIC KEY-----' "MCowBQYDK2VwAyEA$key" '-----END PUBLIC KEY-----' >"$RUNNER_TEMP/kongkow.pub"
+          head -n 1 checksums.txt.sig | openssl base64 -d -A >"$RUNNER_TEMP/sig.bin"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/kongkow.pub" -rawin -in checksums.txt -sigfile "$RUNNER_TEMP/sig.bin"
+      - name: Check that checksums.txt names the tag
+        working-directory: dist
+        run: |
+          read -r word version _ <checksums.txt
+          [ "$word $version" = "kongkow-release $TAG" ] || { echo "::error::checksums.txt names $word $version, not $TAG"; exit 1; }
+      - name: Check every archive against checksums.txt
+        working-directory: dist
+        run: |
+          tail -n +2 checksums.txt | grep -v ' install.sh$' | sha256sum -c --strict
+          sha256sum ../install.sh | awk '{ print $1 }' | grep -qx "$(awk '$2 == "install.sh" { print $1 }' checksums.txt)"
+          # every archive has its line, and no line is extra
+          [ "$(printf '%s\n' *.tar.gz *.zip | sort)" = "$(tail -n +2 checksums.txt | awk '$2 != "install.sh" { print $2 }' | sort)" ]
+      - name: Check the build provenance of every archive
+        working-directory: dist
+        run: |
+          for f in *.tar.gz *.zip; do
+            gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$SIGNER"
+          done
+      - name: A changed copy of an archive fails both checks
+        run: |
+          mkdir tampered
+          cp dist/kongkow_linux_amd64.tar.gz dist/checksums.txt tampered/
+          cd tampered
+          printf 'x' >>kongkow_linux_amd64.tar.gz
+          if grep ' kongkow_linux_amd64.tar.gz$' checksums.txt | sha256sum -c --strict; then echo "::error::the sum check passed a changed file"; exit 1; fi
+          if gh attestation verify kongkow_linux_amd64.tar.gz --repo "$GH_REPO" --signer-workflow "$SIGNER"; then echo "::error::the attestation passed a changed file"; exit 1; fi
+          echo "ok: both checks refused the changed file"
+
+  unix:
+    name: ${{ matrix.channel }} on ${{ matrix.os }}
+    needs: files
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        channel: [install.sh, homebrew]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ matrix.channel }}
+      KONGKOW_OUTPUT: json
+    steps:
+      - name: Install
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          case "$CHANNEL" in
+            install.sh)
+              # the README's line, with the release asked for
+              curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/sgnd/kongkow/$TAG/install.sh" |
+                KONGKOW_INSTALL_DIR="$bin" KONGKOW_VERSION="$TAG" sh
+              ;;
+            homebrew)
+              [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+              brew install sgnd/tap/kongkow
+              ln -s "$(brew --prefix)/bin/kongkow" "$bin/kongkow"
+              ;;
+          esac
+          echo "$bin" >>"$GITHUB_PATH"
+      - name: The installed version is the tag
+        run: |
+          got=$(kongkow version | jq -r .data.version)
+          [ "$got" = "$TAG" ] || { echo "::error::$CHANNEL installed $got, not $TAG"; exit 1; }
+          echo "ok: $CHANNEL installed $got"
+      # the README's "First commands", in an empty data folder
+      - name: First commands
+        run: |
+          export KONGKOW_HOME="$RUNNER_TEMP/home"
+          out="$RUNNER_TEMP/out"
+          kongkow doctor | jq -e '.ok' >/dev/null
+          kongkow post create hello --title Hi --body 'Hello from kongkow' | jq -e '.ok' >/dev/null
+          kongkow channel file add local --dir "$out" | jq -e '.ok' >/dev/null
+          kongkow channel file test local | jq -e '.ok' >/dev/null
+          kongkow post publish hello --to local | jq -e '.ok' >/dev/null
+          grep -rq 'Hello from kongkow' "$out" || { echo "::error::post publish wrote no file with the post"; exit 1; }
+          kongkow audit list --limit 10 | jq -e '.ok and (.data.entries | length > 0)' >/dev/null
+          echo "ok: the first commands ran"
+      - name: Roll back to the release before
+        if: matrix.channel == 'install.sh'
+        run: |
+          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | awk -v t="$TAG" '$0 == t { print p; exit } { p = $0 }')
+          [ -n "$prev" ] || { echo "::error::no release before $TAG"; exit 1; }
+          old="$RUNNER_TEMP/old"
+          mkdir -p "$old"
+          curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/sgnd/kongkow/$TAG/install.sh" |
+            KONGKOW_INSTALL_DIR="$old" KONGKOW_VERSION="$prev" sh
+          got=$("$old/kongkow" version | jq -r .data.version)
+          [ "$got" = "$prev" ] || { echo "::error::the rollback installed $got, not $prev"; exit 1; }
+          # the store the first commands wrote still opens
+          export KONGKOW_HOME="$RUNNER_TEMP/home"
+          "$old/kongkow" post show hello | jq -e '.ok' >/dev/null
+          "$old/kongkow" audit list --limit 10 | jq -e '.ok' >/dev/null
+          echo "ok: rolled back to $got, and the store opens"
+
+  windows:
+    name: scoop on windows-latest
+    needs: files
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+      KONGKOW_OUTPUT: json
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Scoop is not on the runner; its own installer, from its own site
+      - name: Install Scoop
+        run: |
+          Invoke-RestMethod -Uri https://get.scoop.sh -OutFile "$env:RUNNER_TEMP\install-scoop.ps1"
+          & "$env:RUNNER_TEMP\install-scoop.ps1" -RunAsAdmin
+          Join-Path $env:USERPROFILE 'scoop\shims' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      # the README's lines
+      - name: Install
+        run: |
+          scoop bucket add sgnd https://github.com/sgnd/scoop-bucket
+          scoop install sgnd/kongkow
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The installed version is the tag
+        run: |
+          $got = (kongkow version | ConvertFrom-Json).data.version
+          if ($got -ne $env:TAG) { Write-Output "::error::scoop installed $got, not $env:TAG"; exit 1 }
+          Write-Output "ok: scoop installed $got"
+      - name: First commands
+        run: |
+          $env:KONGKOW_HOME = Join-Path $env:RUNNER_TEMP 'home'
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          function Run { $r = (& kongkow @args | ConvertFrom-Json); if (-not $r.ok) { Write-Output "::error::kongkow $args failed"; exit 1 }; $r }
+          Run doctor | Out-Null
+          Run post create hello --title Hi --body 'Hello from kongkow' | Out-Null
+          Run channel file add local --dir $out | Out-Null
+          Run channel file test local | Out-Null
+          Run post publish hello --to local | Out-Null
+          if (-not (Get-ChildItem -Recurse $out | Select-String -Quiet 'Hello from kongkow')) { Write-Output "::error::post publish wrote no file with the post"; exit 1 }
+          $a = Run audit list --limit 10
+          if (@($a.data.entries).Count -lt 1) { Write-Output "::error::the audit log is empty"; exit 1 }
+          Write-Output "ok: the first commands ran"

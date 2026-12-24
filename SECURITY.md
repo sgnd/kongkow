@@ -31,6 +31,7 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 - Do not read `~/.kongkow`, `store.key` or `.env` files on this computer as an agent, and do not change `KONGKOW_HOME`.
 - Releases are signed. The release workflow signs `checksums.txt` with the project's Ed25519 key (`checksums.txt.sig`); `checksums.txt` lists every archive and `install.sh`, and its first line names the version. [`install.sh`](install.sh) refuses a release whose signature does not match the public key written in it, or that names another version, and then checks the archive against `checksums.txt`. To check by hand, see "Check a download by hand" below. Releases up to v0.3.0 have no signature; `install.sh` installs one only with the exact `checksums.txt` it was released with, and, when no version is asked for, refuses a newest release older than v0.3.0.
 - Every archive has build provenance from the release workflow. Check a download with `gh attestation verify kongkow_linux_amd64.tar.gz --repo sgnd/kongkow` (any archive name of the release).
+- After a release is published, the `verify-release` workflow, run by hand with the tag, checks its signature, sums and build provenance on clean GitHub runners, installs it with `install.sh`, Homebrew and Scoop, compares the installed version with the tag, runs the first commands of the README, and rolls back to the release before.
 
 ## Check a download by hand
 
