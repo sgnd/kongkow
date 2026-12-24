@@ -3,6 +3,36 @@
 All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v1.1.0 - 2026-12-24
+
+More ways to install, clearer output, and a few fixes. Nothing is renamed or removed; three JSON fields are added.
+
+Added:
+
+- Install with Homebrew on macOS and Linux: `brew install sgnd/tap/kongkow`. Each release updates the formula.
+- Install with Scoop on Windows: `scoop bucket add sgnd https://github.com/sgnd/scoop-bucket`, then `scoop install sgnd/kongkow`. Each release updates the manifest.
+- `channel PROVIDER info` says what `post publish` checks, with three new fields for Mastodon and Bluesky: `publish_text_limit`, `publish_images` and `publish_image_bytes`.
+- `install.sh` shows its progress at a terminal.
+- The README has an Uninstall section, and SECURITY.md says how to check a download by hand.
+
+Changed:
+
+- A usage error names the problem in one plain line; for a mistyped command it suggests the closest one.
+- `post publish` shows the message number for a private Telegram chat; a public chat still shows its link.
+- A file-channel test no longer makes a missing folder. For a channel with a scheduled post, `doctor` names it as a warning and exits 0; a publish still makes the folder.
+- Turning the audit log off (`config set audit false --yes`) is itself the last entry of the log.
+- `make dist` archives and checksums only the targets in `PLATFORMS`.
+
+Fixed:
+
+- Running `status` or `schedule stop` can no longer make `schedule start` fail.
+- A credential rename changes the vault and the channels in one write, so a scheduler round never sees half a rename.
+- The release scripts check the whole value of a tag, a checksum and a manifest name.
+
+Upgrade note: restart a scheduler that an older kongkow started. Stop it the way you started it (your service manager, or the old `kongkow schedule stop` before you update), then start it with v1.1.0, as `docs/self-host.md`, "After an update", shows. Until then `status` and `schedule stop` read it as "not running", and it still keeps a second scheduler from starting.
+
+Rollback: on macOS or Linux, `curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/sgnd/kongkow/main/install.sh | KONGKOW_VERSION=v1.0.0 sh` (the variable is set for `sh`). With Homebrew or Scoop, uninstall that copy first. On Windows, download `kongkow_windows_amd64.zip` or `_arm64.zip` of v1.0.0 from the release page. Nothing in the store changes.
+
 ## v1.0.0 - 2026-12-22
 
 The first stable version. Commands, flags, error codes, exit codes and JSON fields, as `kongkow schema` lists them, stay the same until 2.0.0. A new command, flag, code or field may come in a minor release; nothing is removed or renamed before 2.0.0.
