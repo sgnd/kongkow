@@ -31,7 +31,7 @@ those posts. Comments, direct messages, more networks and job boards are in
 
 ## Works today
 
-As of v1.0.0. `kongkow schema` lists every command.
+As of v1.1.0. `kongkow schema` lists every command.
 
 | Area | What you can do |
 |---|---|
