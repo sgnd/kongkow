@@ -17,7 +17,7 @@ Added:
 
 Changed:
 
-- A usage error names the problem in one plain line and suggests a close command.
+- A usage error names the problem in one plain line; for a mistyped command it suggests the closest one.
 - `post publish` shows the message number for a private Telegram chat; a public chat still shows its link.
 - A file-channel test no longer makes a missing folder. For a channel with a scheduled post, `doctor` names it as a warning and exits 0; a publish still makes the folder.
 - Turning the audit log off (`config set audit false --yes`) is itself the last entry of the log.
