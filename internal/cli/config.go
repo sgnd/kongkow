@@ -73,7 +73,7 @@ func settingOf(key string) (setting, error) {
 func configCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "config",
-		Short: "Read and change kongkow's own settings",
+		Short: "Read and change Kongkow's own settings",
 	}
 	c.AddCommand(configGetCmd(), configSetCmd(), configShowCmd())
 	return c
@@ -170,7 +170,7 @@ func (r configShowResult) Text(w *out.Lines) {
 func configShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
-		Short: "Every setting, its default, and where kongkow keeps its files",
+		Short: "Every setting, its default, and where Kongkow keeps its files",
 		Args:  cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			st, err := store.Load()
