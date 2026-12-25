@@ -1,7 +1,14 @@
 # Changelog
 
-All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
+All notable changes to Kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
+
+## Unreleased
+
+On main, not yet in a release:
+
+- `channel mastodon feed` and `channel bluesky feed` read the home timeline of a channel, page by page.
+- `channel mastodon messages` and `channel bluesky messages` read direct conversations; `channel PROVIDER reply` answers in one. A reply follows the rules of a publish.
 
 ## v1.1.0 - 2026-12-24
 
