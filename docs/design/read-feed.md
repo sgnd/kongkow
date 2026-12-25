@@ -104,7 +104,7 @@ set by a person with `kongkow credential token edit NAME`.
 ## Telegram
 
 A bot cannot read a person's feed: Telegram has no home timeline for a
-bot, and a bot never sees the channels its owner follows. What the Bot
+bot, and a bot never sees the channels the person who made it follows. What the Bot
 API gives is `getUpdates`
 (https://core.telegram.org/bots/api#getupdates): the messages sent to the
 bot, and `channel_post` updates of the channels where the bot is an
