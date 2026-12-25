@@ -112,10 +112,17 @@ func TestMastodonFeed(t *testing.T) {
 	if got.NextCursor != "108" {
 		t.Errorf("cursor %q", got.NextCursor)
 	}
-	// a short page ends the feed
+	// a short page is not the end: the server drops filtered posts after the limit
 	got, err = ReadFeed(t.Context(), d, secretResolver, 20, "")
-	if err != nil || got.NextCursor != "" || f.query["/api/v1/timelines/home"] != "limit=20" {
+	if err != nil || got.NextCursor != "108" || f.query["/api/v1/timelines/home"] != "limit=20" {
 		t.Errorf("short page: %+v %v %q", got, err, f.query["/api/v1/timelines/home"])
+	}
+	// an empty page ends the feed
+	e := newFeedServer(t, map[string]string{"/api/v1/timelines/home": "[]"})
+	d.Server = e.srv.URL
+	got, err = ReadFeed(t.Context(), d, secretResolver, 20, "108")
+	if err != nil || got.NextCursor != "" || len(got.Posts) != 0 {
+		t.Errorf("empty page: %+v %v", got, err)
 	}
 	for _, c := range f.calls {
 		if !strings.HasPrefix(c, "GET ") {
@@ -207,9 +214,11 @@ func TestCheckFeedArgs(t *testing.T) {
 		{store.Mastodon, 0, "", false},
 		{store.Mastodon, 41, "", false},
 		{store.Mastodon, -1, "", false},
-		{store.Mastodon, 20, "12a", false},
+		{store.Mastodon, 20, "AfKb3x9QzL1", true},
+		{store.Mastodon, 20, "12.a", false},
 		{store.Mastodon, 20, "1&x=2", false},
-		{store.Mastodon, 20, strings.Repeat("1", 33), false},
+		{store.Mastodon, 20, strings.Repeat("1", 64), true},
+		{store.Mastodon, 20, strings.Repeat("1", 65), false},
 		{store.Bluesky, 20, "1735000000000::bafy+/=", true},
 		{store.Bluesky, 20, "a b", false},
 		{store.Bluesky, 20, "a\nb", false},
@@ -245,6 +254,7 @@ func TestCleanFeedText(t *testing.T) {
 	for in, want := range map[string]string{
 		"a\x00b\x1bc\x7fd\u0085e\u200bf\u202eg": "abcdefg",
 		"a\tb":                                  "a b",
+		"a\u00a0b\u202fc":                       "a b c",
 		"a\r\nb":                                "a\nb",
 		"a\n\n\n\nb":                            "a\n\nb",
 		"  a  \n":                               "a",

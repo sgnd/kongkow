@@ -91,9 +91,11 @@ kongkow's own. A last line names the next cursor.
 | Bluesky | `com.atproto.server.createSession`, then `GET /xrpc/app.bsky.feed.getTimeline?limit=N[&cursor=CURSOR]` on bsky.social, which proxies it to the AppView | https://docs.bsky.app/docs/api/app-bsky-feed-get-timeline | the channel's app password; a normal app password reads the timeline |
 
 Mastodon pages by status ID: `next_cursor` is the ID of the last (oldest)
-status of the page, passed back as `max_id`; a page shorter than the limit
-ends the feed with an empty cursor. The `Link` header says the same and
-is not read, so there is one rule. Bluesky gives `cursor` in the answer;
+status of the page, passed back as `max_id`. The server drops filtered and
+muted posts after it applies the limit, so a short page is not the end:
+only an empty page ends the feed with an empty cursor. IDs are letters,
+digits, `_` and `-` (Mastodon uses digits; Pleroma and Akkoma use other
+IDs). The `Link` header is not read. Bluesky gives `cursor` in the answer;
 it is passed through after the same check `--cursor` gets.
 
 A Mastodon token made for posting only (`write:statuses`) is refused by

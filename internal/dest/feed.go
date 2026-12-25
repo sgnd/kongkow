@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sgnd/kongkow/internal/out"
@@ -42,7 +43,7 @@ type Feed struct {
 }
 
 var (
-	mastodonCursor = regexp.MustCompile(`^[0-9]{1,32}$`)
+	mastodonCursor = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	blueskyCursor  = regexp.MustCompile(`^[A-Za-z0-9:._+=/-]{1,256}$`)
 )
 
@@ -130,8 +131,10 @@ func mastodonFeed(ctx context.Context, d *store.Channel, resolve ResolveToken, l
 			SharedBy:       by,
 		})
 	}
-	// max_id pages by the IDs of the timeline itself, boosts included
-	if len(page) == limit && mastodonCursor.MatchString(page[len(page)-1].ID) {
+	// max_id pages by the IDs of the timeline itself, boosts included.
+	// The server drops filtered and muted posts after the limit, so a short
+	// page is not the end: only an empty page is.
+	if len(page) > 0 && mastodonCursor.MatchString(page[len(page)-1].ID) {
 		f.NextCursor = page[len(page)-1].ID
 	}
 	return f, nil
@@ -294,7 +297,7 @@ func cleanFeedText(s string, oneLine bool) string {
 				b.WriteByte('\n')
 			}
 			continue
-		case r == '\t':
+		case r == '\t' || unicode.Is(unicode.Zs, r):
 			b.WriteByte(' ')
 		case r == utf8.RuneError || !strconv.IsPrint(r):
 			continue
