@@ -1,6 +1,6 @@
 # Roadmap
 
-Where Kongkow is going, what works today, and what is coming soon. The
+Where Kongkow is going, what works today, and what is Coming soon. The
 command line in this repository is free and open source. The web app and
 the iPhone and iPad app (Coming soon) will steer it on your own computer for
 free; the paid plan will add the hosted service. The apps and the service
@@ -17,8 +17,9 @@ is meant to do the job people pay hosted schedulers such as Buffer or
 Hootsuite for, without handing your accounts to a service.
 
 Today it posts to Telegram, Mastodon, Bluesky and a folder, and schedules
-those posts. Comments, direct messages, more networks and job boards are in
-"Coming soon".
+those posts. Reading the feed and direct messages of Mastodon and Bluesky is
+on main, not yet in a release. Comments, more networks and job boards are
+in "Coming soon".
 
 | Value | What it means for Kongkow |
 |---|---|
@@ -31,7 +32,7 @@ those posts. Comments, direct messages, more networks and job boards are in
 
 ## Works today
 
-As of v1.1.0. `kongkow schema` lists every command.
+As of v1.1.0, plus the Feed and Direct messages rows, which are on main and not yet in a release. `kongkow schema` lists every command.
 
 | Area | What you can do |
 |---|---|
@@ -92,10 +93,10 @@ no desktop app: the web app covers desk work.
 | A second person approves a post before it goes out | Cloud, iPhone and iPad app |
 | A team with roles and one shared inbox for comments and messages | Cloud |
 | Tools for the paid features over MCP | Cloud |
-| Sign in with your Efolusi account, the same one other Efolusi products use | Efolusi account and billing |
+| Sign in with Efolusi ID, the same sign-in other Efolusi products use | Efolusi ID and billing |
 
 The web app, the iPhone and iPad app and the paid plan are Coming soon.
-Login and billing come from the shared Efolusi account and billing service
+Login and billing come from Efolusi ID and the shared billing service
 and are never built into Kongkow.
 
 ## Known limits

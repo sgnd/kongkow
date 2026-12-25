@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
+All notable changes to Kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
 ## v1.1.0 - 2026-12-24
