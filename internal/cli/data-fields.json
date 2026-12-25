@@ -69,6 +69,22 @@
     "name",
     "provider"
   ],
+  "channel PROVIDER feed": [
+    "action",
+    "channel",
+    "next_cursor",
+    "posts",
+    "posts[].author",
+    "posts[].author_name",
+    "posts[].content_warning",
+    "posts[].created_at",
+    "posts[].id",
+    "posts[].shared_by",
+    "posts[].text",
+    "posts[].url",
+    "provider",
+    "untrusted"
+  ],
   "channel PROVIDER info": [
     "account",
     "action",

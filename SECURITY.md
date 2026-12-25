@@ -66,7 +66,8 @@ downloaded.
 
 kongkow has no telemetry. It sends nothing anywhere except the publish,
 test or account read you ask for (`post publish`, `test`,
-`channel PROVIDER test`, `channel PROVIDER info`, the scheduler and
+`channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`,
+the scheduler and
 `doctor`), to the channel you named. There is no
 kongkow account and no call home.
 
