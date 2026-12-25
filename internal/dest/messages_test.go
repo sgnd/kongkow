@@ -402,3 +402,27 @@ func TestCheckReplyArgs(t *testing.T) {
 		}
 	}
 }
+
+// A page with conversations but none kongkow can page by is not the end of
+// the list: it is an error, so paging never stops early without saying so.
+func TestMastodonConversationsPageWithoutCursor(t *testing.T) {
+	f := newDMServer(t, map[string]string{"GET /api/v1/conversations": `[{"id":"7","unread":false,"accounts":[],"last_status":null}]`})
+	if got, err := ReadConversations(t.Context(), mastodonDMChannel(f), secretResolver, 20, ""); err == nil {
+		t.Errorf("no error: %+v", got)
+	}
+}
+
+// The channel's own account is left out of the mentions whatever its case.
+func TestMastodonReplySkipsOwnAccountInAnyCase(t *testing.T) {
+	f := newDMServer(t, map[string]string{
+		"GET /api/v1/statuses/103":                `{"id":"103","visibility":"direct","content":"","account":{"acct":"alice"},"mentions":[{"acct":"ME"}]}`,
+		"GET /api/v1/accounts/verify_credentials": mastodonMe,
+		"POST /api/v1/statuses":                   mastodonPosted,
+	})
+	if _, err := SendReply(t.Context(), mastodonDMChannel(f), secretResolver, "103", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.call(t, "POST", "/api/v1/statuses"); c.body["status"] != "@alice hi" {
+		t.Errorf("body %v", c.body)
+	}
+}

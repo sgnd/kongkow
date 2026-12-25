@@ -279,6 +279,9 @@ func mastodonConversations(ctx context.Context, d *store.Channel, resolve Resolv
 	// (its Link header carries max_id of the last one); only an empty
 	// page is the end.
 	if len(page) > 0 {
+		if last == "" {
+			return nil, out.Errorf("mastodon: no conversation on this page has a status kongkow can page by")
+		}
 		cs.NextCursor = last
 	}
 	return cs, nil
@@ -352,7 +355,7 @@ func mastodonReply(ctx context.Context, d *store.Channel, resolve ResolveToken, 
 	}
 	var to []string
 	for _, a := range accts {
-		if a == me.Acct || containsFold(to, "@"+a) {
+		if strings.EqualFold(a, me.Acct) || containsFold(to, "@"+a) {
 			continue
 		}
 		// names from the network go into the text kongkow sends: only a
