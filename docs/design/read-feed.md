@@ -119,8 +119,8 @@ admin. That is the bot's own inbox, not a feed:
   kongkow reading it would take updates from another program that uses
   the same bot.
 
-So Telegram has no `feed`. Reading what reaches the bot belongs to the
-step for comments and direct messages, where it is an inbox.
+So Telegram has no `feed`. The same reasons keep Telegram out of direct
+messages: [direct-messages.md](direct-messages.md).
 
 ## Errors and exit codes
 

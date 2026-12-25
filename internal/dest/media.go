@@ -106,7 +106,7 @@ func mastodonUpload(ctx context.Context, base, tok string, img image) (string, e
 	var res struct {
 		ID string `json:"id"`
 	}
-	if err := rawCall(ctx, http.MethodPost, base+"/api/v2/media", tok, w.FormDataContentType(), &buf, &res); err != nil {
+	if err := rawCall(ctx, http.MethodPost, base+"/api/v2/media", tok, w.FormDataContentType(), nil, &buf, &res); err != nil {
 		return "", out.Errorf("upload %s: %w", img.Path, err)
 	}
 	return res.ID, nil
@@ -117,7 +117,7 @@ func bskyUpload(ctx context.Context, jwt string, img image) (json.RawMessage, er
 	var res struct {
 		Blob json.RawMessage `json:"blob"`
 	}
-	if err := rawCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.uploadBlob", jwt, img.Type, bytes.NewReader(img.Data), &res); err != nil {
+	if err := rawCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.uploadBlob", jwt, img.Type, nil, bytes.NewReader(img.Data), &res); err != nil {
 		return nil, out.Errorf("upload %s: %w", img.Path, err)
 	}
 	return res.Blob, nil

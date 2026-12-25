@@ -112,6 +112,32 @@
     "channels[].tags",
     "channels[].updated_at"
   ],
+  "channel PROVIDER messages": [
+    "action",
+    "channel",
+    "conversation",
+    "conversations",
+    "conversations[].id",
+    "conversations[].last",
+    "conversations[].last.from",
+    "conversations[].last.from_name",
+    "conversations[].last.id",
+    "conversations[].last.sent_at",
+    "conversations[].last.text",
+    "conversations[].last.url",
+    "conversations[].unread",
+    "conversations[].with",
+    "messages",
+    "messages[].from",
+    "messages[].from_name",
+    "messages[].id",
+    "messages[].sent_at",
+    "messages[].text",
+    "messages[].url",
+    "next_cursor",
+    "provider",
+    "untrusted"
+  ],
   "channel PROVIDER remove": [
     "action",
     "cancelled",
@@ -123,6 +149,15 @@
     "name",
     "new",
     "provider"
+  ],
+  "channel PROVIDER reply": [
+    "action",
+    "channel",
+    "conversation",
+    "id",
+    "provider",
+    "to",
+    "url"
   ],
   "channel PROVIDER show": [
     "chat",

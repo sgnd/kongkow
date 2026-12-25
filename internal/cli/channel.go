@@ -56,6 +56,9 @@ func providerCmd(p provider) *cobra.Command {
 	if dest.HasFeed(p.name) {
 		c.AddCommand(channelFeedCmd(p))
 	}
+	if dest.HasMessages(p.name) {
+		c.AddCommand(channelMessagesCmd(p), channelReplyCmd(p))
+	}
 	return c
 }
 
@@ -77,7 +80,7 @@ func (f *channelFlags) bind(c *cobra.Command, p provider, edit bool) {
 		slots += "; empty clears them"
 	}
 	c.Flags().StringVar(&f.slots, "slots", "", slots)
-	c.Flags().BoolVar(&f.protected, "protected", false, "edits, removal and publishing need a person (experimental: see SECURITY.md)")
+	c.Flags().BoolVar(&f.protected, "protected", false, "edits, removal, publishing and replies need a person (experimental: see SECURITY.md)")
 	c.Flags().StringVar(&f.notes, "notes", "", "free text")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 }

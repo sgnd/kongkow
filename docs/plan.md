@@ -44,6 +44,7 @@ As of v1.1.0. `kongkow schema` lists every command.
 | Health | `doctor` checks the store and the vault, names each credential tied to no host, tests the credential of every channel with a scheduled post, and lists items that failed in the last 7 days. `test` tests every channel. A failed item writes a `NOTICE` line. |
 | Vault | Tokens and app passwords are stored with AES-256-GCM in `~/.kongkow` (`credential token add`, typed at a prompt or piped). A channel names its credential. Each credential is added for one host and sent to that host only. |
 | Feed | Read the home timeline of a Mastodon or Bluesky channel as plain text, page by page (`channel PROVIDER feed`). Feed text is cleaned of HTML and control characters and marked untrusted for agents. Built against each network's documented API; live proof waits for an account. Telegram has none: a bot has no home timeline ([read-feed.md](design/read-feed.md)). |
+| Direct messages | Read the direct conversations of a Mastodon or Bluesky channel and the messages of one (`channel PROVIDER messages`), and answer in one (`channel PROVIDER reply`). Message text is cleaned like feed text and marked untrusted. A reply follows the rules of a publish: a protected channel needs a person, and an agent cannot reply through one. Built against each network's documented API; live proof waits for an account. Telegram has none yet ([direct-messages.md](design/direct-messages.md)). |
 | Record | `audit list` lists what was published or changed, and under which name; `audit check` checks the chain; `audit export` saves it. |
 | Agents | `agent skill install` writes the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's Kongkow refuses another data folder and the person-only commands (best effort: see SECURITY.md). |
 | Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (Windows: `scoop bucket add sgnd https://github.com/sgnd/scoop-bucket`, then `scoop install sgnd/kongkow`) or the release page. |
@@ -55,7 +56,7 @@ paid plan.
 
 | Step | What it adds |
 |---|---|
-| Comments and direct messages | Read and answer the comments on your posts and your direct messages, on Mastodon and Bluesky first, then Telegram. Saved replies that Kongkow sends by itself while your computer is on. A first comment under your own post right after it is published. |
+| Comments and direct messages | Read and answer the comments on your posts, on Mastodon and Bluesky first, then Telegram; direct messages on Telegram. Saved replies that Kongkow sends by itself while your computer is on. A first comment under your own post right after it is published. |
 | Agents over MCP | `agent mcp start` and `stop`: a local MCP server over the same commands. Tokens never go to the agent, and a protected channel still needs a person. |
 | Posts that go out with the laptop closed, for free | Mastodon posts handed to the Mastodon server's own schedule (`held_by: server`). |
 | Vault | A vault key that Kongkow generates at full strength, never a passphrase a person picks: `config vault passphrase`, and `export` and `import` sealed with a generated key. `config vault keychain` once Kongkow can reach the OS keychain without cgo. |
