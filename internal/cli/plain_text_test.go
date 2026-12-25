@@ -179,7 +179,9 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 			// pad so that the hint starts a row of the terminal
 			before := len(`Error: "mkdir `) + len(dir) + len("/posts")
 			pad := (width - before%width) % width
-			words := "posts" + strings.Repeat(" ", pad) + plainHint + strings.Repeat(" ", 60)
+			// a file name holds at most 255 bytes: the tail fills what is left
+			words := "posts" + strings.Repeat(" ", pad) + plainHint
+			words += strings.Repeat(" ", min(60, 255-len(words)))
 			if err := os.WriteFile(filepath.Join(dir, words), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
