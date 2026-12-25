@@ -34,6 +34,7 @@ var printed = map[string][]any{
 	"bookmark show":           {bookmarkView{}},
 	"channel PROVIDER add":    {fields{"name", "provider", "action"}},
 	"channel PROVIDER edit":   {fields{"name", "provider", "action"}},
+	"channel PROVIDER feed":   {feedResult{}, fields{"channel", "provider", "action"}},
 	"channel PROVIDER info":   {infoResult{}, fields{"channel", "provider", "action"}},
 	"channel PROVIDER list":   {channelListResult{}},
 	"channel PROVIDER remove": {removedResult{}},

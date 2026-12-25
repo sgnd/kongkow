@@ -33,6 +33,8 @@ func specTree() []string {
 			tree = append(tree, "channel "+p+" "+v)
 		}
 	}
+	// docs/design/read-feed.md: a provider with a home timeline
+	tree = append(tree, "channel mastodon feed", "channel bluesky feed")
 	for noun, verbs := range map[string][]string{
 		"post":                {"create", "edit", "list", "show", "rename", "remove", "publish"},
 		"schedule":            {"list", "show", "edit", "remove", "start", "stop"},
@@ -227,7 +229,7 @@ func collectKeys(v any, keys map[string]bool) {
 // P is any provider, KIND any kind of credential.
 var personTable = []struct{ pattern, rule string }{
 	{`^(list|test|status|doctor|version|schema|config get|config show|audit list|audit check|credential list)$`, agentAllowed},
-	{`^channel \w+ (list|show|info|test)$`, agentAllowed},
+	{`^channel \w+ (list|show|info|feed|test)$`, agentAllowed},
 	{`^credential \w+ (list|show)$`, agentAllowed},
 	{`^post (create|edit|list|show|rename|remove)$`, agentAllowed},
 	{`^(group|bookmark) \w+$`, agentAllowed},

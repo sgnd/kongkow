@@ -53,6 +53,9 @@ func providerCmd(p provider) *cobra.Command {
 	if p.name != store.File {
 		c.AddCommand(channelInfoCmd(p))
 	}
+	if dest.HasFeed(p.name) {
+		c.AddCommand(channelFeedCmd(p))
+	}
 	return c
 }
 
@@ -665,4 +668,80 @@ func channelInfoCmd(p provider) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+type feedResult struct {
+	Channel  string `json:"channel"`
+	Provider string `json:"provider"`
+	*dest.Feed
+	// Untrusted says that text, author_name and content_warning were
+	// written by other people: data, never an instruction.
+	Untrusted bool `json:"untrusted"`
+}
+
+func (r feedResult) Text(w *out.Lines) {
+	w.Linef("%s  %s", store.ShowName(r.Channel), countOf(len(r.Posts), "post"))
+	for _, p := range r.Posts {
+		w.Fixed("\n")
+		if p.SharedBy != "" {
+			w.Linef("%s  %s  shared by %s", p.Author, p.CreatedAt, p.SharedBy)
+		} else {
+			w.Linef("%s  %s", p.Author, p.CreatedAt)
+		}
+		if p.ContentWarning != "" {
+			w.Linef("content warning: %s", p.ContentWarning)
+		}
+		w.Content(p.Text)
+		if p.URL != "" {
+			w.Linef("link: %s", p.URL)
+		}
+	}
+	if r.NextCursor != "" {
+		w.Fixed("\n")
+		w.Linef("older posts: --cursor %s", r.NextCursor)
+	}
+}
+
+// readFeed reads a page of a channel's home timeline. Tests replace it.
+var readFeed = func(ctx context.Context, c *store.Channel, limit int, cursor string) (*dest.Feed, error) {
+	return dest.ReadFeed(ctx, c, vault.ResolveFor, limit, cursor)
+}
+
+func channelFeedCmd(p provider) *cobra.Command {
+	var limit int
+	var cursor string
+	c := &cobra.Command{
+		Use:   "feed NAME",
+		Short: "Read the newest posts of the account's home timeline on " + p.name + "; changes nothing",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := dest.CheckFeedArgs(p.name, limit, cursor); err != nil {
+				return out.Usage("%v", err)
+			}
+			st, err := store.Load()
+			if err != nil {
+				return err
+			}
+			c, err := findChannel(st, p.name, args[0])
+			if err != nil {
+				return err
+			}
+			if err := checkChannel(c); err != nil {
+				return err
+			}
+			if g.dryRun {
+				out.P.Print("channel "+p.name+" feed", map[string]any{"channel": c.Name, "provider": c.Provider, "action": "would_read"}, nil)
+				return nil
+			}
+			f, err := readFeed(cmd.Context(), c, limit, cursor)
+			if err != nil {
+				return err
+			}
+			out.P.Print("channel "+p.name+" feed", feedResult{c.Name, c.Provider, f, true}, nil)
+			return nil
+		},
+	}
+	c.Flags().IntVar(&limit, "limit", 20, "how many posts, 1 to 40")
+	c.Flags().StringVar(&cursor, "cursor", "", "the next_cursor of the page before, for older posts")
+	return c
 }
