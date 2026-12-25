@@ -33,7 +33,7 @@ kongkow channel bluesky  feed NAME [--limit N] [--cursor CURSOR]
   `/api/v1/timelines/home` takes; Bluesky takes 100, but one limit for
   both keeps the command the same everywhere. Anything else is `USAGE`.
 - `--cursor CURSOR`: the `next_cursor` of the page before. Opaque to the
-  caller. For Mastodon it is a status ID (digits only, at most 32); for
+  caller. For Mastodon it is a status ID (1 to 64 characters of `A-Za-z0-9_-`); for
   Bluesky it is the server's cursor (1 to 256 characters of
   `A-Za-z0-9:._-+=/`). Anything else is `USAGE`, before any call.
 - `--dry-run` prints `action: would_read` and sends nothing, like `info`.
