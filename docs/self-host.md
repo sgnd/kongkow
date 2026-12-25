@@ -23,11 +23,11 @@ kongkow schedule stop             # the running one finishes its round and exits
 - An item for a protected channel is sent when a person said yes to it
   (`post publish ... --yes`, or `schedule edit ID ... --yes` while it is
   pending) and the post has not changed since: its name, title, body, media
-  list, alt texts and the bytes of each image file. kongkow keeps a digest of
+  list, alt texts and the bytes of each image file. Kongkow keeps a digest of
   these with the yes and compares it before sending. Otherwise the item
   fails and says how to publish the post again. The scheduler needs no
   `--yes` of its own, and its `--yes` does not count.
-- Image files are read at the path the post names. kongkow keeps each
+- Image files are read at the path the post names. Kongkow keeps each
   `--media` path, and the `--dir` of a file channel, as a full path, so the
   scheduler finds them from any folder. An image moved after that does not
   match the yes, and the item fails.
@@ -99,7 +99,7 @@ loginctl enable-linger "$USER"   # keep it running after you log out
 
 ## After an update
 
-A scheduler that kongkow v1.0.0 or older started keeps running after you
+A scheduler that Kongkow v1.0.0 or older started keeps running after you
 install a newer one, but the new `kongkow status` reads it as not running,
 and `kongkow schedule stop` answers that none runs, until it is restarted. A
 second scheduler is still refused. Restart it once after the update:

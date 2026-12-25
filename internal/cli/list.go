@@ -177,7 +177,7 @@ func testTargets(st *store.State, args []string) ([]*store.Channel, error) {
 			continue
 		}
 		if _, err := path.Match(a, ""); err != nil {
-			return nil, out.Usage("pattern %s is not a pattern kongkow reads", out.Quote(a))
+			return nil, out.Usage("pattern %s is not a pattern Kongkow reads", out.Quote(a))
 		}
 		matched := false
 		for _, c := range st.SortedChannels() {

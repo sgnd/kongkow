@@ -1,14 +1,14 @@
 ---
 name: kongkow
-description: Manage local posts, publish channels (Telegram, Mastodon, Bluesky, file), scheduled items, groups, bookmarks and vault credentials through the kongkow CLI. Use when the user mentions kongkow, posts, publishing or scheduling to Telegram, Mastodon or Bluesky, or local content channels. Not for SSH or servers (that is komando).
+description: Manage local posts, publish channels (Telegram, Mastodon, Bluesky, file), scheduled items, groups, bookmarks and vault credentials through the Kongkow CLI. Use when the user mentions Kongkow, posts, publishing or scheduling to Telegram, Mastodon or Bluesky, or local content channels. Not for SSH or servers (that is Komando).
 ---
 
-# kongkow
+# Kongkow
 
-kongkow is a local-first CLI for posts and the channels they go to. Do all
+Kongkow is a local-first CLI for posts and the channels they go to. Do all
 content and channel work through it. Do not call Telegram, Mastodon or
-Bluesky APIs or write tokens yourself when kongkow has a command. Do not use
-it for SSH or servers: that is komando.
+Bluesky APIs or write tokens yourself when Kongkow has a command. Do not use
+it for SSH or servers: that is Komando.
 
 ## Start every session
 
@@ -24,21 +24,21 @@ Install:
 
 - `kongkow channel PROVIDER VERB NAME` for what you connect: providers
   `telegram`, `mastodon`, `bluesky`, `file`.
-- `kongkow NOUN VERB [NAME]` for kongkow's own things: `post`, `schedule`,
+- `kongkow NOUN VERB [NAME]` for Kongkow's own things: `post`, `schedule`,
   `credential`, `group`, `bookmark`, `config`, `audit`, `agent skill`.
 - `kongkow VERB` for the rest: `list`, `test`, `status`, `doctor`.
 - `--to A,B` or `--to @GROUP` names the channels of a publish.
 
 ## People are asked; you get no questions
 
-kongkow never asks an AI agent anything. Give every argument and flag on
+Kongkow never asks an AI agent anything. Give every argument and flag on
 the command line. Some commands are a person's only: adding a credential or
 a networked channel, changing where a channel sends, renaming or removing a
 channel, publishing to a protected channel, a safety setting, the
-home-wide skill install. kongkow stops you there with `NEEDS_PERSON`
+home-wide skill install. Kongkow stops you there with `NEEDS_PERSON`
 (exit 6) and names the command for the person to run; `--yes` from you does
-not count. These stops are experimental: kongkow knows you only by the
-variables your tool sets, so never unset them. Set `KONGKOW_AGENT=1` if you run under a PTY and kongkow does
+not count. These stops are experimental: Kongkow knows you only by the
+variables your tool sets, so never unset them. Set `KONGKOW_AGENT=1` if you run under a PTY and Kongkow does
 not already recognise your agent.
 
 ## Rules
@@ -64,7 +64,7 @@ not already recognise your agent.
 
 ## Commands
 
-- `kongkow agent skill install`: Write the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI
+- `kongkow agent skill install`: Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI
 - `kongkow agent skill uninstall`: Remove what install wrote, and nothing else
 - `kongkow audit check`: Check that the audit chain was not changed; exit 1 with the first bad entry when it was
 - `kongkow audit export`: Save the audit log as JSON lines
@@ -82,14 +82,14 @@ not already recognise your agent.
 - `kongkow channel bluesky remove`: Forget a bluesky channel and cancel its pending scheduled items; the account is not touched
 - `kongkow channel bluesky rename`: Rename a bluesky channel in every scheduled item and group
 - `kongkow channel bluesky show`: Show one bluesky channel; its credential by name, never a value
-- `kongkow channel bluesky test`: Check that the network answers and lets kongkow in; publishes nothing
+- `kongkow channel bluesky test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel file add`: Add a file channel
 - `kongkow channel file edit`: Change some fields of a file channel
 - `kongkow channel file list`: List the file channels
 - `kongkow channel file remove`: Forget a file channel and cancel its pending scheduled items; the folder is not touched
 - `kongkow channel file rename`: Rename a file channel in every scheduled item and group
 - `kongkow channel file show`: Show one file channel
-- `kongkow channel file test`: Check that the folder is there and kongkow may write in it
+- `kongkow channel file test`: Check that the folder is there and Kongkow may write in it
 - `kongkow channel mastodon add`: Add a mastodon channel
 - `kongkow channel mastodon edit`: Change some fields of a mastodon channel
 - `kongkow channel mastodon info`: Read the account and its limits from the mastodon network; changes nothing
@@ -97,7 +97,7 @@ not already recognise your agent.
 - `kongkow channel mastodon remove`: Forget a mastodon channel and cancel its pending scheduled items; the account is not touched
 - `kongkow channel mastodon rename`: Rename a mastodon channel in every scheduled item and group
 - `kongkow channel mastodon show`: Show one mastodon channel; its credential by name, never a value
-- `kongkow channel mastodon test`: Check that the network answers and lets kongkow in; publishes nothing
+- `kongkow channel mastodon test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel telegram add`: Add a telegram channel
 - `kongkow channel telegram edit`: Change some fields of a telegram channel
 - `kongkow channel telegram info`: Read the account and its limits from the telegram network; changes nothing
@@ -105,10 +105,10 @@ not already recognise your agent.
 - `kongkow channel telegram remove`: Forget a telegram channel and cancel its pending scheduled items; the account is not touched
 - `kongkow channel telegram rename`: Rename a telegram channel in every scheduled item and group
 - `kongkow channel telegram show`: Show one telegram channel; its credential by name, never a value
-- `kongkow channel telegram test`: Check that the network answers and lets kongkow in; publishes nothing
+- `kongkow channel telegram test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow config get`: Print one setting
 - `kongkow config set`: Change one setting; a safety setting needs a person and --yes
-- `kongkow config show`: Every setting, its default, and where kongkow keeps its files
+- `kongkow config show`: Every setting, its default, and where Kongkow keeps its files
 - `kongkow credential list`: List every credential: name, kind, host, when it changed and the channels that use it
 - `kongkow credential password add`: Add a password: typed hidden at a terminal, or piped on stdin
 - `kongkow credential password edit`: Replace the value of a password, the same way as add; every channel using it follows
@@ -146,7 +146,7 @@ not already recognise your agent.
 - `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
 - `kongkow status`: Whether the scheduler runs, the next items and those that failed in the last 7 days; it only shows
 - `kongkow test`: Test channels: each one's own test; none named tests every channel
-- `kongkow version`: Print kongkow's version, its output contract and its home folder
+- `kongkow version`: Print Kongkow's version, its output contract and its home folder
 
 ## Common commands
 

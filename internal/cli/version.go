@@ -26,7 +26,7 @@ func (v versionInfo) Text(w *out.Lines) {
 func versionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
-		Short: "Print kongkow's version, its output contract and its home folder",
+		Short: "Print Kongkow's version, its output contract and its home folder",
 		Args:  cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			out.P.Print("version", versionInfo{

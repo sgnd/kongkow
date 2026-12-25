@@ -323,9 +323,9 @@ func channelShowCmd(p provider) *cobra.Command {
 }
 
 func channelTestCmd(p provider) *cobra.Command {
-	short := "Check that the network answers and lets kongkow in; publishes nothing"
+	short := "Check that the network answers and lets Kongkow in; publishes nothing"
 	if p.name == store.File {
-		short = "Check that the folder is there and kongkow may write in it"
+		short = "Check that the folder is there and Kongkow may write in it"
 	}
 	return &cobra.Command{
 		Use:   "test NAME",

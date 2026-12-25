@@ -328,7 +328,7 @@ ok
 
 step "doctor as text at a terminal (pty: $tty)"
 at_tty 0 doctor
-has "All good: kongkow is ready." "$work/out"
+has "All good: Kongkow is ready." "$work/out"
 ok
 
 step "post publish hello --to local --dry-run"
