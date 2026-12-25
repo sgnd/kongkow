@@ -263,24 +263,32 @@ func testBluesky(ctx context.Context, d *store.Channel, resolve ResolveToken) (*
 // reads a JSON answer into dst. A non-2xx answer becomes an error with the
 // server's message, the bearer and each secret in hidden taken out.
 func jsonCall(ctx context.Context, method, u, bearer string, body, dst any, hidden ...string) error {
+	return headerCall(ctx, method, u, bearer, nil, body, dst, hidden...)
+}
+
+// headerCall is jsonCall with extra request headers.
+func headerCall(ctx context.Context, method, u, bearer string, hdr http.Header, body, dst any, hidden ...string) error {
 	if body == nil {
-		return rawCall(ctx, method, u, bearer, "", nil, dst, hidden...)
+		return rawCall(ctx, method, u, bearer, "", hdr, nil, dst, hidden...)
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	return rawCall(ctx, method, u, bearer, "application/json", bytes.NewReader(b), dst, hidden...)
+	return rawCall(ctx, method, u, bearer, "application/json", hdr, bytes.NewReader(b), dst, hidden...)
 }
 
 // rawCall sends body as contentType and reads a JSON answer into dst. The
 // bearer and each secret in hidden are taken out of any error it returns.
-func rawCall(ctx context.Context, method, u, bearer, contentType string, body io.Reader, dst any, hidden ...string) (err error) {
+func rawCall(ctx context.Context, method, u, bearer, contentType string, hdr http.Header, body io.Reader, dst any, hidden ...string) (err error) {
 	secrets := append([]string{bearer}, hidden...)
 	defer func() { err = scrubErr(err, Redact(u), secrets...) }()
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return err
+	}
+	for k, v := range hdr {
+		req.Header[k] = v
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
