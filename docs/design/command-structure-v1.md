@@ -39,6 +39,7 @@ kongkow
   channel
     telegram | mastodon | bluesky | file               what you connect
       add  list  show  test  edit  rename  remove  info
+      feed                                             mastodon and bluesky only
   post        create  edit  list  show  rename  remove  publish
   schedule    list  show  edit  remove  start  stop
   credential  list
@@ -54,6 +55,9 @@ kongkow
 ```
 
 `channel file` has no `info`: a folder has no account to describe.
+`feed` is only where the network has a home timeline the channel's login
+can read: `mastodon` and `bluesky` ([read-feed.md](read-feed.md) says why
+not `telegram`).
 
 Planned providers, not in v0.4.0: `threads`, `x`, `linkedin`. Each arrives
 as a new provider with the same eight verbs and its own typed flags.
@@ -81,6 +85,7 @@ komando's; kongkow adds only `publish`.
 | `remove` | kongkow forgets a thing | every provider, every noun |
 | `test` | check that something answers and lets kongkow in; change nothing | top, every provider |
 | `info` | a summary read from the other side | channel providers with an account |
+| `feed` | the newest posts of the account's home timeline, read only | mastodon, bluesky |
 | `publish` | send a post to channels, now or at a time | post |
 | `start` / `stop` | make something run / stop running | schedule, agent mcp |
 | `status` | the state of what runs | top |
@@ -169,6 +174,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `channel P rename NAME NEW` | Renames it in every scheduled item and group. |
 | `channel P remove NAME` | Forgets the channel. Pending scheduled items for it are cancelled and named in the output. The account is not touched. |
 | `channel P info NAME` | From the network: account name, text limit, image count and size limits. Read only. |
+| `channel P feed NAME` | `[--limit N] [--cursor CURSOR]`: one page of the home timeline as plain text, newest first, with `next_cursor` for older posts. Mastodon and Bluesky. Read only. [read-feed.md](read-feed.md). |
 
 ### 5.3 post
 
@@ -313,7 +319,7 @@ fails when a path has no row here.
 
 | Command path | Agent | Person |
 |---|---|---|
-| every `list`, `show`, `info`, `test`, `status`, `doctor`, `version`, `schema`, `config get`, `config show`, `audit list`, `audit check` | allowed | allowed |
+| every `list`, `show`, `info`, `feed`, `test`, `status`, `doctor`, `version`, `schema`, `config get`, `config show`, `audit list`, `audit check` | allowed | allowed |
 | `post create`, `post edit`, `post rename`, `post remove` | allowed | allowed |
 | `group *`, `bookmark *` | allowed | allowed |
 | `post publish` to channels that are not protected | allowed | allowed |

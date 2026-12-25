@@ -133,8 +133,8 @@ new commands.
 | Command | What it does |
 |---|---|
 | `channel telegram add / list / show / test / edit / rename / remove / info` | Telegram chats and channels, sent by a bot |
-| `channel mastodon add / list / show / test / edit / rename / remove / info` | Mastodon accounts (https only) |
-| `channel bluesky add / list / show / test / edit / rename / remove / info` | Bluesky accounts on bsky.social |
+| `channel mastodon add / list / show / test / edit / rename / remove / info / feed` | Mastodon accounts (https only) |
+| `channel bluesky add / list / show / test / edit / rename / remove / info / feed` | Bluesky accounts on bsky.social |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each |
@@ -172,7 +172,7 @@ so a dead one shows up before the post is due.
 
 ## Privacy
 
-No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `test`, the scheduler before each round, and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
+No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `test`, the scheduler before each round, and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 
