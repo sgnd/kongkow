@@ -2,14 +2,14 @@
 
 Thank you for helping. Please write issues, pull requests and docs in English.
 
-kongkow is open source under the [AGPL-3.0](LICENSE), and is also sold under a
+Kongkow is open source under the [AGPL-3.0](LICENSE), and is also sold under a
 [commercial license](COMMERCIAL_LICENSE.md) that pays for its work. Before your
 first pull request is merged, please sign the
 [Contributor License Agreement](CLA.md): type its
 sentence in the pull request description (every commit author signs), and a
 check looks for it. You keep the copyright of what you wrote.
 
-kongkow is a local-first CLI for posts and publish channels, for people and
+Kongkow is a local-first CLI for posts and publish channels, for people and
 their AI agents. It stays simple on purpose: one static binary, no menus or
 windows, safe by default.
 
@@ -22,7 +22,7 @@ Open a GitHub issue. For a security problem, see [SECURITY.md](SECURITY.md) inst
 A change fits when all of these are true:
 
 - It is about local posts, publish channels or the local vault, not SSH,
-  servers or DevOps (that is [komando](https://github.com/sgnd/komando)).
+  servers or DevOps (that is [Komando](https://github.com/sgnd/komando)).
 - It works as a command, for a person and for an AI agent.
 - It is safe by default: it only reads unless the user says otherwise.
 - It needs no new dependency, or the dependency is small and well kept.
@@ -52,7 +52,7 @@ The jobs `Walk (ubuntu-latest)`, `Walk (macos-latest)` and `Walk
 (windows-latest)` run [`scripts/walk.sh`](scripts/walk.sh) on the archives
 `make dist` builds (job `Walk (build archives)`) in the workflow
 [`walk.yml`](.github/workflows/walk.yml), the way a person uses
-kongkow. Each one checks its archive against `checksums.txt`, unpacks it,
+Kongkow. Each one checks its archive against `checksums.txt`, unpacks it,
 and in a new `KONGKOW_HOME` runs the README flow with a file channel, the
 scheduler (stopped by `schedule stop`, by a kill and, on Linux and macOS, by
 Ctrl-C), the agent skill with `--project`, odd input (empty and 1 MiB
@@ -70,7 +70,7 @@ Not covered: the signature of `checksums.txt` for the archives CI builds
 signature of the real release), folder privacy on Windows, and a
 read-only data folder on Windows.
 
-To run it by hand, from your own terminal (in an AI agent's shell kongkow
+To run it by hand, from your own terminal (in an AI agent's shell Kongkow
 stops every data command, so the walk refuses to start):
 
 ```bash

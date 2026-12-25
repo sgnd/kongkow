@@ -1,4 +1,4 @@
-# kongkow
+# Kongkow
 
 [![CI](https://github.com/sgnd/kongkow/actions/workflows/ci.yml/badge.svg)](https://github.com/sgnd/kongkow/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
@@ -6,7 +6,7 @@
 **One local command line to draft, schedule and publish your social media posts. For you and your AI agent.**
 
 You may write a post in one app, schedule it in another and keep the
-tokens for each network somewhere else again. kongkow keeps all of it on
+tokens for each network somewhere else again. Kongkow keeps all of it on
 your own computer, behind one command that you and an AI agent (Claude
 Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 
@@ -17,7 +17,7 @@ Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 - **Your own schedule.** Daily post times per channel, and a scheduler
   that runs on your machine.
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
-  key on this computer. No kongkow command prints a stored token.
+  key on this computer. No Kongkow command prints a stored token.
 - **Readable text for you, JSON for an agent.**
 - **A record of what was published or changed**, with the name each command ran under (`KONGKOW_ACTOR`, else the `USER` variable, else `unknown`). A person can turn it off with `config set audit false --yes`.
 - **One file to install**, no account, no telemetry.
@@ -64,7 +64,7 @@ To check a download by hand before you run it, see
 
 ## Uninstall
 
-First take the agent skill out, as it lives outside kongkow's folders:
+First take the agent skill out, as it lives outside Kongkow's folders:
 `kongkow agent skill uninstall` (and `kongkow agent skill uninstall
 --project` in each folder where you installed it with `--project`). If you
 run the scheduler under launchd or systemd, stop and remove that service
@@ -75,8 +75,8 @@ installed it:
 |---|---|
 | `install.sh` | `rm "$(command -v kongkow)"`: the one file it wrote, in `/usr/local/bin`, `~/.local/bin` or your `KONGKOW_INSTALL_DIR` |
 | The archive from Releases | Delete the `kongkow` (`kongkow.exe` on Windows) you put on your `PATH` |
-| Homebrew | `brew uninstall kongkow`; `brew untap sgnd/tap` if you added the tap only for kongkow |
-| Scoop | `scoop uninstall kongkow`; `scoop bucket rm sgnd` if you added the bucket only for kongkow |
+| Homebrew | `brew uninstall kongkow`; `brew untap sgnd/tap` if you added the tap only for Kongkow |
+| Scoop | `scoop uninstall kongkow`; `scoop bucket rm sgnd` if you added the bucket only for Kongkow |
 | `go install` | `rm "$(go env GOPATH)/bin/kongkow"` (in `$(go env GOBIN)` when that is set) |
 
 None of these touches your data. `~/.kongkow` (or your `KONGKOW_HOME`) keeps
@@ -117,12 +117,12 @@ kongkow post publish hello --to masto,bsky --dry-run
 ```
 
 A credential is added for one provider and its host: Telegram's and
-Bluesky's own service, or your Mastodon instance (https only). kongkow
+Bluesky's own service, or your Mastodon instance (https only). Kongkow
 sends it to that host and nowhere else. To use a value with another host,
 add it again under a name of its own.
 
 The grammar: `kongkow channel PROVIDER VERB NAME` for what you connect,
-`kongkow NOUN VERB [NAME]` for kongkow's own things, `kongkow VERB` for the
+`kongkow NOUN VERB [NAME]` for Kongkow's own things, `kongkow VERB` for the
 rest. `kongkow schema` lists every command with its flags and the fields of its
 `data`, and every error code and exit code.
 Coming from v0.3.0? The [CHANGELOG](CHANGELOG.md) has the table of old to
@@ -149,9 +149,9 @@ new commands.
 | `test` | Test every channel, or those named |
 | `status` | Whether the scheduler runs, what is next, what failed |
 | `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
-| `config get / set / show` | kongkow's own settings |
+| `config get / set / show` | Kongkow's own settings |
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
-| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use kongkow |
+| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow |
 | `version` | Version, output contract and home folder |
 | `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
 
@@ -172,7 +172,7 @@ so a dead one shows up before the post is due.
 
 ## Privacy
 
-No telemetry. kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `test`, the scheduler before each round, and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
+No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `test`, the scheduler before each round, and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 
@@ -183,10 +183,10 @@ kongkow agent skill install --dry-run  # show where it would write
 kongkow agent skill uninstall          # remove what install wrote
 ```
 
-It writes the kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
+It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
-others), and nothing else. It sends nothing anywhere. Unlike komando's
-installer it adds no guard hook. kongkow stops an AI agent's command when its
+others), and nothing else. It sends nothing anywhere. Unlike Komando's
+installer it adds no guard hook. Kongkow stops an AI agent's command when its
 data folder is not your usual `~/.kongkow` (exit 6, and no flag lets it
 through). Run it again after an update: a changed file is kept as `.bak`.
 
@@ -197,13 +197,13 @@ install. An AI agent gets `NEEDS_PERSON` (exit 6) with the command for you
 to run, and `--yes` from an agent does not count.
 
 These stops, and protected channels with them, are experimental and best
-effort. kongkow knows an AI agent only by the variables its tool sets
+effort. Kongkow knows an AI agent only by the variables its tool sets
 (`KONGKOW_AGENT`, `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT`,
 `GEMINI_CLI`). An agent that removes them counts as a person. So the stops
 catch an agent's mistake, not an agent that sets out to get past them.
 
-What kongkow does not stop: an AI agent runs as your user, so it can read
-your files, `~/.kongkow` and its `store.key` included. kongkow has no
+What Kongkow does not stop: an AI agent runs as your user, so it can read
+your files, `~/.kongkow` and its `store.key` included. Kongkow has no
 command that shows a stored credential, and it sends a credential only to
 the host it was added for (exit 6, and no flag lets it through); a person
 who needs a value, or wants it for another host, adds it again.
@@ -217,13 +217,13 @@ Since 1.0.0 the commands, flags, error codes, exit codes and JSON fields that `k
 
 ## License
 
-kongkow is free and open source under the
+Kongkow is free and open source under the
 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use it
-for any purpose, at home or at work. If you change kongkow and give it to
+for any purpose, at home or at work. If you change Kongkow and give it to
 others, or let them use it over a network, you must share the source code
 of your version under the same license.
 
-Want to build kongkow into a closed-source product, or does your company
+Want to build Kongkow into a closed-source product, or does your company
 not allow AGPL software? A [commercial license](COMMERCIAL_LICENSE.md) is
 available. Contributors sign a short
 [Contributor License Agreement](CLA.md) once.
@@ -234,7 +234,7 @@ available. Contributors sign a short
 
 - Product site: [kongkow.efolusi.com](https://kongkow.efolusi.com).
 - Roadmap, with the apps and what the paid plan adds: [docs/plan.md](docs/plan.md).
-- Server and DevOps work belongs in [komando](https://github.com/sgnd/komando),
+- Server and DevOps work belongs in [Komando](https://github.com/sgnd/komando),
   not here.
 - Earlier sketches of sync and team features:
   [docs/design/extensions.md](docs/design/extensions.md). None of it is built.

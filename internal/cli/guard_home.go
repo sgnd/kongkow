@@ -62,6 +62,6 @@ func guardHome(cmd *cobra.Command) error {
 	}
 	return out.Errf(out.ExitPolicy, "OTHER_HOME",
 		"take KONGKOW_HOME and any changed HOME out of the command's environment and run it again; no flag lets an AI agent use another data folder",
-		"kongkow would use %s, not %s: its channels, protection and audit log are not the usual ones, so an AI agent cannot use it",
+		"Kongkow would use %s, not %s: its channels, protection and audit log are not the usual ones, so an AI agent cannot use it",
 		h, defaultHome())
 }

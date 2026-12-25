@@ -198,7 +198,7 @@ func checkAudit() (int, error) {
 	})
 	if errors.Is(err, sealdb.ErrTampered) {
 		return n, out.Errf(out.ExitError, "STATE_CORRUPT",
-			"the audit log was changed outside kongkow; keep the data folder as it is, and compare it with a backup",
+			"the audit log was changed outside Kongkow; keep the data folder as it is, and compare it with a backup",
 			"audit entry %d or the end of the log does not match the chain: %v", n+1, err)
 	}
 	return n, err
@@ -252,7 +252,7 @@ func auditExportCmd() *cobra.Command {
 func writeNewFile(path string, b []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		return out.Errf(out.ExitConflict, "EXISTS", "give a --file that does not exist yet", "%s exists; kongkow does not write over it", path)
+		return out.Errf(out.ExitConflict, "EXISTS", "give a --file that does not exist yet", "%s exists; Kongkow does not write over it", path)
 	}
 	if err == nil {
 		_, err = f.Write(b)

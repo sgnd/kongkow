@@ -49,7 +49,7 @@ func (r doctorReport) Text(w *out.Lines) {
 	}
 	switch {
 	case fails == 0 && warns == 0:
-		w.Fixed("\nAll good: kongkow is ready.\n")
+		w.Fixed("\nAll good: Kongkow is ready.\n")
 	default:
 		w.Linef("\n%s to fix, %s.", countOf(fails, "problem"), countOf(warns, "warning"))
 	}
@@ -132,7 +132,7 @@ func looseCredentialsCheck(list []vault.Info) doctorCheck {
 	}
 	switch {
 	case len(loose) > 0:
-		return doctorCheck{Name: "credentials", OK: false, Detail: out.Sayf("%s tied to no host, so kongkow sends %s nowhere: %s; a person who knows each value adds it again with `kongkow credential token edit NAME --provider telegram`, `--provider mastodon --server https://INSTANCE`, or `kongkow credential password edit NAME --user HANDLE`",
+		return doctorCheck{Name: "credentials", OK: false, Detail: out.Sayf("%s tied to no host, so Kongkow sends %s nowhere: %s; a person who knows each value adds it again with `kongkow credential token edit NAME --provider telegram`, `--provider mastodon --server https://INSTANCE`, or `kongkow credential password edit NAME --user HANDLE`",
 			countOf(len(loose), "credential"), map[bool]string{true: "it", false: "them"}[len(loose) == 1], out.Join(loose, ", "))}
 	case len(noUser) > 0:
 		return doctorCheck{Name: "credentials", OK: false, Detail: out.Sayf("%s without a user name: %s; a person sets it with `kongkow credential password edit NAME --user HANDLE`",
@@ -172,7 +172,7 @@ func doctorCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check the setup, the store, the vault, and the credential of every channel with a pending item",
-		Long:  `Checks kongkow's setup and store, names each credential that is tied to no host (kongkow sends it nowhere until a person adds it again), and tests the credential of every channel that has a pending scheduled item, so a dead one shows up before the post is due. That test asks each channel's network, so it needs the network; --offline skips it. An item that failed in the last 7 days is listed too.`,
+		Long:  `Checks Kongkow's setup and store, names each credential that is tied to no host (Kongkow sends it nowhere until a person adds it again), and tests the credential of every channel that has a pending scheduled item, so a dead one shows up before the post is due. That test asks each channel's network, so it needs the network; --offline skips it. An item that failed in the last 7 days is listed too.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := doctorReport{optional: map[string]bool{

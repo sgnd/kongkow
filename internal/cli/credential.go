@@ -23,7 +23,7 @@ func credentialCmd() *cobra.Command {
 or a password with a user name (Bluesky). Its value is sealed in the vault,
 never printed and never given on the command line; a person types it at a
 terminal or pipes it on stdin. Each credential is tied to the one provider
-and host it was added for, and kongkow sends it nowhere else.`,
+and host it was added for, and Kongkow sends it nowhere else.`,
 	}
 	c.AddCommand(credentialListCmd(""))
 	for _, kind := range vault.Kinds {
@@ -255,7 +255,7 @@ type credentialListResult struct {
 // forWhat says where a credential may be sent.
 func forWhat(i vault.Info) out.Said {
 	if i.Provider == "" {
-		return "tied to no host, so kongkow sends it nowhere: a person adds it again with edit"
+		return "tied to no host, so Kongkow sends it nowhere: a person adds it again with edit"
 	}
 	return out.Sayf("for %s at %s", i.Provider, i.Host)
 }

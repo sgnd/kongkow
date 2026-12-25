@@ -54,11 +54,11 @@ func (r skillResult) Text(w *out.Lines) {
 func agentCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "agent",
-		Short: "Teach AI agents to use kongkow",
+		Short: "Teach AI agents to use Kongkow",
 	}
 	skill := &cobra.Command{
 		Use:   "skill",
-		Short: "The kongkow skill: the text that tells an AI agent how to use kongkow",
+		Short: "The Kongkow skill: the text that tells an AI agent how to use Kongkow",
 	}
 	skill.AddCommand(skillInstallCmd(), skillUninstallCmd())
 	c.AddCommand(skill)
@@ -118,8 +118,8 @@ func skillInstallCmd() *cobra.Command {
 	var f skillFlags
 	c := &cobra.Command{
 		Use:   "install",
-		Short: "Write the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI",
-		Long: `Writes the kongkow skill (kongkow/SKILL.md) into the folders AI agents read
+		Short: "Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI",
+		Long: `Writes the Kongkow skill (kongkow/SKILL.md) into the folders AI agents read
 skills from: .claude/skills (Claude Code) and .agents/skills (Codex, Cursor,
 Gemini CLI), in your home folder or, with --project, the current folder.
 Then restart the agent. It writes only those files and sends nothing
@@ -194,7 +194,7 @@ func uninstallSkill(path string, dryRun bool) (skillFile, error) {
 	case err != nil:
 		return f, err
 	case !fi.Mode().IsRegular():
-		return f, out.Errorf("%s is not a file kongkow wrote; nothing was changed", path)
+		return f, out.Errorf("%s is not a file Kongkow wrote; nothing was changed", path)
 	}
 	if dryRun {
 		return f, nil
@@ -250,7 +250,7 @@ func backupName(path string, now time.Time) string {
 func writeAtomic(path string, b []byte, mode os.FileMode, replace bool) error {
 	if !replace {
 		if _, err := os.Lstat(path); err == nil {
-			return out.Errorf("%s appeared while kongkow wrote it; nothing was changed, run it again", path)
+			return out.Errorf("%s appeared while Kongkow wrote it; nothing was changed, run it again", path)
 		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
@@ -292,7 +292,7 @@ func noLinksUnder(base string, paths []string) error {
 				return err
 			}
 			if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // Irregular: a Windows junction
-				return out.Errorf("%s is a link, and kongkow does not follow links in a project folder; nothing was changed", cur)
+				return out.Errorf("%s is a link, and Kongkow does not follow links in a project folder; nothing was changed", cur)
 			}
 		}
 	}

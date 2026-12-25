@@ -1,18 +1,18 @@
-# Instructions for AI agents: using kongkow
+# Instructions for AI agents: using Kongkow
 
 Using Claude Code, Codex, Cursor or Gemini CLI? Prefer the skill under
 `skills/kongkow/`. For any other agent, copy this file into your project
 and set `KONGKOW_AGENT=1`.
 
-kongkow never asks an agent or a script anything: give every argument and
+Kongkow never asks an agent or a script anything: give every argument and
 flag on the command line.
 
 ## Rules
 
 1. Use `kongkow` for local posts, channels and vault credentials. Do not
    call Telegram, Mastodon or Bluesky APIs or write their tokens yourself
-   when kongkow has a command for it. Do not use kongkow for SSH or servers
-   (komando).
+   when Kongkow has a command for it. Do not use Kongkow for SSH or servers
+   (Komando).
 2. At the start of a session, run `kongkow list` and `kongkow status`. Run
    `kongkow doctor` when unsure about state, and `kongkow schema` for the
    exact flags of a command.
@@ -35,14 +35,14 @@ flag on the command line.
 9. Read `error.hint` on every failure. After a publish, report the live
    link from `url` (or the file path) in `post publish`, `post show` and
    `schedule list`. Run `kongkow agent skill install` only when the human
-   asks: it writes the kongkow skill into their home folder (`--project`:
+   asks: it writes the Kongkow skill into their home folder (`--project`:
    the current folder).
-10. kongkow is local-first: do not assume a efolusi.com API, sync or SSO
+10. Kongkow is local-first: do not assume a efolusi.com API, sync or SSO
     exists in this open-source CLI.
 
 ## Commands
 
-- `kongkow agent skill install`: Write the kongkow skill for Claude Code, Codex, Cursor and Gemini CLI
+- `kongkow agent skill install`: Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI
 - `kongkow agent skill uninstall`: Remove what install wrote, and nothing else
 - `kongkow audit check`: Check that the audit chain was not changed; exit 1 with the first bad entry when it was
 - `kongkow audit export`: Save the audit log as JSON lines
@@ -61,14 +61,14 @@ flag on the command line.
 - `kongkow channel bluesky remove`: Forget a bluesky channel and cancel its pending scheduled items; the account is not touched
 - `kongkow channel bluesky rename`: Rename a bluesky channel in every scheduled item and group
 - `kongkow channel bluesky show`: Show one bluesky channel; its credential by name, never a value
-- `kongkow channel bluesky test`: Check that the network answers and lets kongkow in; publishes nothing
+- `kongkow channel bluesky test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel file add`: Add a file channel
 - `kongkow channel file edit`: Change some fields of a file channel
 - `kongkow channel file list`: List the file channels
 - `kongkow channel file remove`: Forget a file channel and cancel its pending scheduled items; the folder is not touched
 - `kongkow channel file rename`: Rename a file channel in every scheduled item and group
 - `kongkow channel file show`: Show one file channel
-- `kongkow channel file test`: Check that the folder is there and kongkow may write in it
+- `kongkow channel file test`: Check that the folder is there and Kongkow may write in it
 - `kongkow channel mastodon add`: Add a mastodon channel
 - `kongkow channel mastodon edit`: Change some fields of a mastodon channel
 - `kongkow channel mastodon feed`: Read the newest posts of the account's home timeline on mastodon; changes nothing
@@ -77,7 +77,7 @@ flag on the command line.
 - `kongkow channel mastodon remove`: Forget a mastodon channel and cancel its pending scheduled items; the account is not touched
 - `kongkow channel mastodon rename`: Rename a mastodon channel in every scheduled item and group
 - `kongkow channel mastodon show`: Show one mastodon channel; its credential by name, never a value
-- `kongkow channel mastodon test`: Check that the network answers and lets kongkow in; publishes nothing
+- `kongkow channel mastodon test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel telegram add`: Add a telegram channel
 - `kongkow channel telegram edit`: Change some fields of a telegram channel
 - `kongkow channel telegram info`: Read the account and its limits from the telegram network; changes nothing
@@ -85,10 +85,10 @@ flag on the command line.
 - `kongkow channel telegram remove`: Forget a telegram channel and cancel its pending scheduled items; the account is not touched
 - `kongkow channel telegram rename`: Rename a telegram channel in every scheduled item and group
 - `kongkow channel telegram show`: Show one telegram channel; its credential by name, never a value
-- `kongkow channel telegram test`: Check that the network answers and lets kongkow in; publishes nothing
+- `kongkow channel telegram test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow config get`: Print one setting
 - `kongkow config set`: Change one setting; a safety setting needs a person and --yes
-- `kongkow config show`: Every setting, its default, and where kongkow keeps its files
+- `kongkow config show`: Every setting, its default, and where Kongkow keeps its files
 - `kongkow credential list`: List every credential: name, kind, host, when it changed and the channels that use it
 - `kongkow credential password add`: Add a password: typed hidden at a terminal, or piped on stdin
 - `kongkow credential password edit`: Replace the value of a password, the same way as add; every channel using it follows
@@ -126,7 +126,7 @@ flag on the command line.
 - `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
 - `kongkow status`: Whether the scheduler runs, the next items and those that failed in the last 7 days; it only shows
 - `kongkow test`: Test channels: each one's own test; none named tests every channel
-- `kongkow version`: Print kongkow's version, its output contract and its home folder
+- `kongkow version`: Print Kongkow's version, its output contract and its home folder
 
 Run `kongkow COMMAND --help`, or `kongkow schema`, for the flags of each.
 
