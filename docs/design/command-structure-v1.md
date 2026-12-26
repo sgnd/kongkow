@@ -188,9 +188,9 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | Command | Arguments and flags | Does |
 |---|---|---|
 | `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
-| `post edit NAME` | the same flags; an empty value clears a field | Changes the post. |
+| `post edit NAME` | the same flags; an empty value clears a field. `--for CHANNEL` with `--body` or `--body-file` only: the text sent to that channel instead of the body; an empty text clears it | Changes the post. [text-per-channel.md](text-per-channel.md). |
 | `post list` | `--group NAME`, `--tags A,B` | Lists posts. |
-| `post show NAME` | | The post, where it has gone (channel, time, link to the live post) and what is still scheduled. |
+| `post show NAME` | | The post, its text per channel (`variants`), where it has gone (channel, time, link to the live post) and what is still scheduled. |
 | `post rename NAME NEW` | | Renames it in every scheduled item and group. |
 | `post remove NAME` | | Forgets the post. Fails with `POST_SCHEDULED` while a scheduled item is pending. Live posts on networks stay. |
 | `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature` | See below. |
@@ -210,6 +210,8 @@ There is no `--target`, `--kind` or `--secret-ref`.
   next free slot. `NO_SLOTS` when a channel has none; `QUEUE_FULL` when no
   slot is free inside `schedule.horizon-days`.
 - `--at` and `--next-slot` exclude each other.
+- A channel with its own text (`post edit NAME --for CHANNEL`) gets that
+  text instead of the body; the length check counts each channel's text.
 - Each channel's `--signature` goes at the end of the post, and the length
   check counts it. When the signature is what pushes a post over,
   `POST_TOO_LONG` names it. `--no-signature` sends the post without it; a

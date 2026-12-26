@@ -362,7 +362,8 @@
     "scheduled",
     "tags",
     "title",
-    "updated_at"
+    "updated_at",
+    "variants"
   ],
   "schedule edit": [
     "action",

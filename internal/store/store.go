@@ -28,16 +28,19 @@ const (
 // Post is local content waiting to be published. The groups it belongs to
 // are kept on the groups.
 type Post struct {
-	Name      string    `json:"name"`
-	Title     string    `json:"title,omitempty"`
-	Body      string    `json:"body,omitempty"`
-	Media     []string  `json:"media,omitempty"` // local file paths
-	Alt       []string  `json:"alt,omitempty"`   // alt text per media file, same order
-	Tags      []string  `json:"tags,omitempty"`
-	Notes     string    `json:"notes,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Rec       Rec       `json:"-"`
+	Name  string   `json:"name"`
+	Title string   `json:"title,omitempty"`
+	Body  string   `json:"body,omitempty"`
+	Media []string `json:"media,omitempty"` // local file paths
+	Alt   []string `json:"alt,omitempty"`   // alt text per media file, same order
+	Tags  []string `json:"tags,omitempty"`
+	Notes string   `json:"notes,omitempty"`
+	// Variants is the text sent to a channel instead of Body, by channel
+	// name.
+	Variants  map[string]string `json:"variants,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+	Rec       Rec               `json:"-"`
 }
 
 // Channel is one place posts go: an account on a network, or a folder.

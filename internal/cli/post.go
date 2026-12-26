@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ func postCmd() *cobra.Command {
 type postFlags struct {
 	title, body, bodyFile, media, tags, group string
 	alt                                       []string
+	forChannel                                string // edit only
 }
 
 func (f *postFlags) bind(c *cobra.Command, edit bool) {
@@ -47,6 +49,9 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 		group += "; empty takes it out of every group"
 	}
 	c.Flags().StringVar(&f.group, "group", "", group)
+	if edit {
+		c.Flags().StringVar(&f.forChannel, "for", "", "with --body or --body-file: the text sent to this channel instead of the body; an empty text clears it")
+	}
 }
 
 // readBody is the text --body or --body-file gives.
@@ -194,6 +199,9 @@ func postEditCmd() *cobra.Command {
 				return err
 			}
 			name := args[0]
+			if changed("for") {
+				return editVariant(cmd, name, f.forChannel, text)
+			}
 			var media []string
 			if changed("media") {
 				if media, err = mediaFiles(splitCSV(f.media)); err != nil {
@@ -252,6 +260,60 @@ func postEditCmd() *cobra.Command {
 	}
 	f.bind(c, true)
 	return c
+}
+
+// editVariant stores text as what post name sends to channel ch, or
+// clears it when text is empty. ch must be a channel now; a variant is
+// typed text with the checks of a body, and not only spaces.
+func editVariant(cmd *cobra.Command, name, ch, text string) error {
+	for _, fl := range []string{"title", "media", "alt", "tags", "group"} {
+		if cmd.Flags().Changed(fl) {
+			return out.Usage("--for changes only the text of one channel; give --%s in its own `kongkow post edit NAME`", fl)
+		}
+	}
+	if !cmd.Flags().Changed("body") && !cmd.Flags().Changed("body-file") {
+		return out.Usage("--for needs --body TEXT or --body-file FILE; an empty --body clears the channel's text")
+	}
+	action := "changed"
+	err := store.Update(func(s *store.State) error {
+		p := s.Posts[name]
+		if p == nil {
+			return postNotFound(name)
+		}
+		if s.Channels[ch] == nil {
+			return channelNotFound(ch)
+		}
+		if text == "" {
+			if _, ok := p.Variants[ch]; !ok {
+				action = "unchanged"
+				return nil
+			}
+			delete(p.Variants, ch)
+			if len(p.Variants) == 0 {
+				p.Variants = nil
+			}
+			action = "cleared"
+		} else {
+			if err := checkBody(text, p.Variants[ch]); err != nil {
+				return err
+			}
+			if strings.TrimSpace(text) == "" {
+				return out.Usage("the text for channel %s holds only spaces; give text, or an empty --body to clear it", store.ShowName(ch))
+			}
+			if p.Variants == nil {
+				p.Variants = map[string]string{}
+			}
+			p.Variants[ch] = text
+		}
+		p.UpdatedAt = time.Now().UTC()
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	audit("post edit", true, map[string]any{"name": name, "channel": ch})
+	out.P.Print("post edit", map[string]any{"name": name, "action": action}, nil)
+	return nil
 }
 
 type postListResult struct {
@@ -348,7 +410,7 @@ type published struct {
 
 func (v postView) Text(w *out.Lines) {
 	p := *v.Post
-	p.Body = ""
+	p.Body, p.Variants = "", nil
 	w.Record(&p)
 	if len(v.Groups) > 0 {
 		w.Linef("groups: %s", out.List(v.Groups))
@@ -366,6 +428,10 @@ func (v postView) Text(w *out.Lines) {
 	if v.Body != "" {
 		w.Fixed("body:\n")
 		w.Content(v.Body)
+	}
+	for _, ch := range slices.Sorted(maps.Keys(v.Variants)) {
+		w.Linef("text for %s:", store.ShowName(ch))
+		w.Content(v.Variants[ch])
 	}
 }
 
@@ -537,7 +603,9 @@ channels are done. A protected channel needs a person's --yes, and an AI
 agent cannot publish to one (experimental: Kongkow knows an agent only by
 the variables its tool sets; see SECURITY.md). A channel's --signature is
 added to the end of the post and counted in its length check;
---no-signature sends the post without it.`,
+--no-signature sends the post without it. A channel with its own text
+(post edit NAME --for CHANNEL --body TEXT) gets that text instead of the
+body, checked against that channel's limit.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -780,7 +848,8 @@ func checkLength(c *store.Channel, content dest.Content, noSignature bool) error
 		}
 	}
 	return out.Errf(out.ExitUsage, "POST_TOO_LONG",
-		"shorten the post with `kongkow post edit NAME`", "%v", err)
+		"shorten the post with `kongkow post edit NAME`, or give the channel its own text with `kongkow post edit NAME --for CHANNEL --body TEXT`",
+		"%v (channel %s)", err, store.ShowName(c.Name))
 }
 
 // checkMedia refuses images c's network cannot take, before anything is sent.
@@ -797,10 +866,21 @@ func contentOf(p *store.Post) dest.Content {
 	return dest.Content{Name: p.Name, Title: p.Title, Body: p.Body, Media: p.Media, Alt: p.Alt}
 }
 
-// contentFor is what post p sends to channel c: c's signature goes at the
-// end of the body, after an empty line, unless noSignature.
+// textFor is the text post p sends to channel c: its variant for c, else
+// its body.
+func textFor(p *store.Post, c *store.Channel) string {
+	if v, ok := p.Variants[c.Name]; ok {
+		return v
+	}
+	return p.Body
+}
+
+// contentFor is what post p sends to channel c: its variant for c or its
+// body, then c's signature at the end, after an empty line, unless
+// noSignature.
 func contentFor(p *store.Post, c *store.Channel, noSignature bool) dest.Content {
 	content := contentOf(p)
+	content.Body = textFor(p, c)
 	if noSignature || c.Signature == "" {
 		return content
 	}
