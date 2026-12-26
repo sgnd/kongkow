@@ -115,7 +115,7 @@ func TestSourceFirstReadPostsNothing(t *testing.T) {
 	f := useFakeFeed(t)
 	f.set(feedItem("b", "B"), feedItem("a", "A"))
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	if d["status"] != "seeded" || d["new"] != 2.0 || len(d["posts"].([]any)) != 0 {
 		t.Fatalf("first read %v", d)
 	}
@@ -175,10 +175,10 @@ func TestSourceDuplicateKeys(t *testing.T) {
 	f := useFakeFeed(t)
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
 	f.set(feedItem("old", "Old"))
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
 	f.set(feedItem("new", "New"), feedItem("new", "New again"), feedItem("old", "Old, retitled"))
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	if d["new"] != 1.0 || len(d["posts"].([]any)) != 1 {
 		t.Fatalf("read %v", d)
 	}
@@ -193,10 +193,10 @@ func TestSourceNoPublish(t *testing.T) {
 	outDir := setupJobs(t)
 	f := useFakeFeed(t)
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1", "--no-publish")
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
 	f.set(feedItem("a", "A"))
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	p := d["posts"].([]any)[0].(map[string]any)
 	if len(p["scheduled"].([]any)) != 0 || len(p["not_sent"].([]any)) != 1 {
 		t.Fatalf("post %v", p)
@@ -239,10 +239,10 @@ func TestSourceProtectedChannel(t *testing.T) {
 	os.Unsetenv("KONGKOW_TEST_AGENT")
 
 	run(t, 0, append(add, "--yes")...)
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
 	f.set(feedItem("a", "A"))
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	p := d["posts"].([]any)[0].(map[string]any)
 	sched, notSent := p["scheduled"].([]any), p["not_sent"].([]any)
 	if len(sched) != 1 || sched[0] != "open" || len(notSent) != 1 || notSent[0].(map[string]any)["channel"] != "safe" {
@@ -262,16 +262,16 @@ func TestSourceSkipsItemsWithoutHTTPS(t *testing.T) {
 	setupJobs(t)
 	f := useFakeFeed(t)
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
 	f.set(dest.WebFeedItem{Key: "plain", Title: "Plain", Skip: "the item's link is not https"})
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	sk := d["skipped"].([]any)
 	if len(d["posts"].([]any)) != 0 || len(sk) != 1 || sk[0].(map[string]any)["reason"] != "the item's link is not https" {
 		t.Fatalf("read %v", d)
 	}
 	rewind(t, "blog")
-	if d := sourceData(t, "source", "check", "blog"); d["new"] != 0.0 {
+	if d := sourceData(t, "source", "pull", "blog"); d["new"] != 0.0 {
 		t.Fatalf("offered again: %v", d)
 	}
 }
@@ -284,9 +284,9 @@ func TestSourceSendsValidators(t *testing.T) {
 	f.etag = `"v1"`
 	f.set(feedItem("a", "A"))
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	if d["status"] != "not_modified" || f.sent[0] != "" || f.sent[1] != `"v1"` {
 		t.Fatalf("read %v, sent %q", d, f.sent)
 	}
@@ -302,8 +302,8 @@ func TestSourceMinimumInterval(t *testing.T) {
 	f := useFakeFeed(t)
 	run(t, out.ExitUsage, "source", "add", "fast", "--url", "https://blog.example/feed.xml", "--to", "f1", "--every", "5m")
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1", "--every", "30m")
-	run(t, 0, "source", "check", "blog")
-	env := runJSON(t, out.ExitConflict, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
+	env := runJSON(t, out.ExitConflict, "source", "pull", "blog")
 	if e, _ := env["error"].(map[string]any); e["code"] != "SOURCE_TOO_SOON" {
 		t.Fatalf("second read: %v", env["error"])
 	}
@@ -334,17 +334,17 @@ func TestSourceCheckDryRun(t *testing.T) {
 	setupJobs(t)
 	f := useFakeFeed(t)
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
-	if d := sourceData(t, "source", "check", "blog", "--dry-run"); d["status"] != "would_seed" {
+	if d := sourceData(t, "source", "pull", "blog", "--dry-run"); d["status"] != "would_seed" {
 		t.Fatalf("dry first read %v", d)
 	}
 	if src := loadSource(t, "blog"); src.Seeded || !src.LastCheck.IsZero() {
 		t.Fatalf("a dry run wrote %+v", src)
 	}
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
 	f.set(feedItem("a", "A"))
 	before, _ := os.ReadFile(store.DBPath())
-	d := sourceData(t, "source", "check", "blog", "--dry-run")
+	d := sourceData(t, "source", "pull", "blog", "--dry-run")
 	p := d["posts"].([]any)[0].(map[string]any)
 	if d["status"] != "would_read" || p["text"] != "A\nhttps://blog.example/a" || p["scheduled"].([]any)[0] != "f1" {
 		t.Fatalf("dry read %v", d)
@@ -352,7 +352,7 @@ func TestSourceCheckDryRun(t *testing.T) {
 	if after, _ := os.ReadFile(store.DBPath()); string(after) != string(before) {
 		t.Fatal("a dry run changed the store")
 	}
-	if d := sourceData(t, "source", "check", "blog"); d["new"] != 1.0 {
+	if d := sourceData(t, "source", "pull", "blog"); d["new"] != 1.0 {
 		t.Fatalf("real read %v", d)
 	}
 }
@@ -374,7 +374,7 @@ func TestSourceFailedReadIsRecorded(t *testing.T) {
 		t.Fatalf("show %v", d)
 	}
 	rewind(t, "blog")
-	run(t, out.ExitError, "source", "check", "blog")
+	run(t, out.ExitError, "source", "pull", "blog")
 }
 
 // Renaming a channel renames it in its sources; removing it takes it out.
@@ -413,7 +413,7 @@ func TestSourceAddRefusals(t *testing.T) {
 	}
 	run(t, 0, "source", "remove", "blog")
 	run(t, out.ExitNotFound, "source", "show", "blog")
-	run(t, out.ExitNotFound, "source", "check", "blog")
+	run(t, out.ExitNotFound, "source", "pull", "blog")
 }
 
 // The seen list keeps the newest keys only, so the store stays bounded.
@@ -430,7 +430,7 @@ func TestSourceSeenListIsBounded(t *testing.T) {
 		if round > 0 {
 			rewind(t, "blog")
 		}
-		run(t, 0, "source", "check", "blog")
+		run(t, 0, "source", "pull", "blog")
 	}
 	if src := loadSource(t, "blog"); len(src.Seen) != store.SourceSeenMax {
 		t.Fatalf("seen %d", len(src.Seen))
@@ -444,21 +444,21 @@ func TestSourceCapsPostsPerRead(t *testing.T) {
 	setupJobs(t)
 	f := useFakeFeed(t)
 	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
-	run(t, 0, "source", "check", "blog")
+	run(t, 0, "source", "pull", "blog")
 	rewind(t, "blog")
 	var items []dest.WebFeedItem
 	for i := 30; i > 0; i-- { // newest first
 		items = append(items, feedItem(fmt.Sprintf("k%02d", i), "t"))
 	}
 	f.set(items...)
-	d := sourceData(t, "source", "check", "blog")
+	d := sourceData(t, "source", "pull", "blog")
 	posts := d["posts"].([]any)
 	if d["new"] != 30.0 || len(posts) != maxSourcePosts || len(d["skipped"].([]any)) != 30-maxSourcePosts ||
 		posts[0].(map[string]any)["link"] != "https://blog.example/k01" {
 		t.Fatalf("read %v", d)
 	}
 	rewind(t, "blog")
-	if d := sourceData(t, "source", "check", "blog"); d["new"] != 0.0 {
+	if d := sourceData(t, "source", "pull", "blog"); d["new"] != 0.0 {
 		t.Fatalf("the skipped items came back: %v", d)
 	}
 }

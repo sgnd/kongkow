@@ -46,7 +46,7 @@ kongkow
     token | password    add  edit  list  show  rename  remove
   group       create  edit  list  show  rename  remove
   bookmark    add  edit  list  show  rename  remove
-  source      add  list  show  check  remove
+  source      add  list  show  pull  remove
   status  export  import                                cross-type
   agent
     skill   install  uninstall
@@ -94,7 +94,8 @@ komando's; kongkow adds only `publish`.
 | `publish` | send a post to channels, now or at a time | post |
 | `start` / `stop` | make something run / stop running | schedule, agent mcp |
 | `status` | the state of what runs | top |
-| `check` | compare with a stored value: `audit check` changes nothing; `source check` reads a feed against the items it has seen and turns the new ones into posts ([posts-from-feed.md](posts-from-feed.md)) | audit, source |
+| `check` | compare with a stored value; change nothing | audit |
+| `pull` | read a source now and turn its new items into posts | source |
 | `install` / `uninstall` | put the skill into an agent / take it out | agent skill |
 | `get` / `set` | read / write one setting | config |
 | `import` / `export` | load / save kongkow's own list | top, audit (export only) |
@@ -340,7 +341,7 @@ A source is an RSS 2.0 or Atom feed whose new items become posts.
 | `source add NAME` | `--url URL` (required, https), `--to CHANNEL,CHANNEL` (required, channel names), `--no-publish`, `--every DURATION` (default `1h`, at least `15m`), `--notes TEXT` | Saves the source. Fetches nothing. A protected channel in `--to` needs a person's `--yes`; an agent is refused. |
 | `source list` | | Lists sources: feed, channels, last read, last error. |
 | `source show NAME` | | Every field, the count of items seen and of posts made, the last read and its error. |
-| `source check NAME` | | Reads the feed now (at most once in 15 minutes, `SOURCE_TOO_SOON`) and turns each new item into a post, scheduled now to each channel. The first read takes the items there are and posts none. `--dry-run` reads the feed and shows the posts, and changes nothing. |
+| `source pull NAME` | | Reads the feed now (at most once in 15 minutes, `SOURCE_TOO_SOON`) and turns each new item into a post, scheduled now to each channel. The first read takes the items there are and posts none. `--dry-run` reads the feed and shows the posts, and changes nothing. |
 | `source remove NAME` | | Forgets the source. The posts it made stay. |
 
 `source edit` and `source rename` are not built: remove the source and add
@@ -385,7 +386,7 @@ fails when a path has no row here.
 | `agent mcp start`, `agent mcp stop` | allowed | allowed |
 | `source add` with no protected channel in `--to` | allowed | allowed |
 | `source add` with a protected channel in `--to` | refused | `--yes` |
-| `source list`, `show`, `check`, `remove` | allowed | allowed |
+| `source list`, `show`, `pull`, `remove` | allowed | allowed |
 
 Why `channel P add` with a credential and the target flags are person only: a channel pairs
 a stored credential with a place to send it. An agent that could choose the
@@ -441,7 +442,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
 | `SOURCE_NOT_FOUND` | 3 | no source has the name | new, with `source` |
-| `SOURCE_TOO_SOON` | 8 | `source check` less than 15 minutes after the last read | new, with `source` |
+| `SOURCE_TOO_SOON` | 8 | `source pull` less than 15 minutes after the last read | new, with `source` |
 | `SCHEDULE_NOT_PENDING` | 8 | editing or removing an item that is done | `JOB_NOT_PENDING` |
 | `SCHEDULER_RUNNING` | 8 | a second `schedule start` in one home, or the move of a v0.3.0 store while a scheduler of either version sends | new |
 | `POST_SCHEDULED` | 8 | removing a post with a pending item | new |

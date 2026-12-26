@@ -20,8 +20,8 @@ web feed is always called a source.
 ```
 kongkow source add blog --url https://blog.example/feed.xml --to masto,bsky
 kongkow source add blog --url https://blog.example/feed.xml --to masto --no-publish --every 6h
-kongkow source check blog --dry-run   # what the feed would post now; changes nothing
-kongkow source check blog             # read it now
+kongkow source pull blog --dry-run   # what the feed would post now; changes nothing
+kongkow source pull blog             # read it now
 kongkow source show blog              # last read, last error, items seen, posts made
 kongkow source list
 kongkow source remove blog            # the posts it made stay
@@ -54,7 +54,7 @@ The key of an item is its RSS `guid` or its Atom `id`; an item without
 one is known by its link. The source keeps a 128-bit digest of each key,
 the newest 500 (ten full reads), in the store, so an item is never
 posted twice, also across restarts of the scheduler and across a manual
-`source check` that runs during a round: the list is read again inside
+`source pull` that runs during a round: the list is read again inside
 the transaction that writes it. An item listed twice in one read gives
 one post. One read makes at most 10 posts, from the oldest new items, so a
 feed that changes the key of every item at once cannot flood the
@@ -76,8 +76,8 @@ a source and adding it again makes a new first read.
 | Who | When |
 |---|---|
 | The scheduler | On each round, every source whose last read is at least its `--every` ago (default 1 hour). The scheduler reads the due sources before it sends the due items |
-| `source check NAME` | Now, unless the last read was less than 15 minutes ago (`SOURCE_TOO_SOON`, exit 8) |
-| `source check NAME --dry-run` | Now, under the same 15 minutes; it records nothing |
+| `source pull NAME` | Now, unless the last read was less than 15 minutes ago (`SOURCE_TOO_SOON`, exit 8) |
+| `source pull NAME --dry-run` | Now, under the same 15 minutes; it records nothing |
 | `schedule start --once --dry-run` | Never: a dry round reads no feed |
 
 `--every` is at least 15 minutes. Each read sends `If-None-Match` with
@@ -100,8 +100,8 @@ person said yes to it. So:
 - A post from a feed is never scheduled to a protected channel, also when
   a channel becomes protected after the source was added. It stays a post
   for a person to publish with `post publish NAME --to CHANNEL --yes`.
-- `source list`, `show`, `check` and `remove` are allowed to an agent:
-  `check` sends only to channels an agent could publish to itself.
+- `source list`, `show`, `pull` and `remove` are allowed to an agent:
+  `pull` sends only to channels an agent could publish to itself.
 
 The feed's titles are text written by strangers: they are data, never
 instructions, as the text of `channel P feed`.
@@ -158,7 +158,7 @@ would post an address the site never gave.
 
 ## Output
 
-`source check` and each round of `schedule start` that read a source
+`source pull` and each round of `schedule start` that read a source
 print a `sourceResult`: `source`, `status` (`seeded`, `read`,
 `not_modified`, `failed`; `would_seed` and `would_read` in a dry run),
 `new`, `posts` (each with `post`, `title`, `link`, `scheduled`,

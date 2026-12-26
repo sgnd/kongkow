@@ -45,7 +45,7 @@ func specTree() []string {
 		"group":               {"create", "edit", "list", "show", "rename", "remove"},
 		"bookmark":            {"add", "edit", "list", "show", "rename", "remove"},
 		// docs/design/posts-from-feed.md
-		"source": {"add", "list", "show", "check", "remove"},
+		"source": {"add", "list", "show", "pull", "remove"},
 	} {
 		for _, v := range verbs {
 			tree = append(tree, noun+" "+v)
@@ -251,7 +251,7 @@ var personTable = []struct{ pattern, rule string }{
 	{`^agent skill (install|uninstall)$`, agentDepends}, // home-wide: refused
 	{`^agent mcp (start|stop)$`, agentAllowed},
 	{`^source add$`, agentDepends}, // a protected channel in --to: refused
-	{`^source (list|show|check|remove)$`, agentAllowed},
+	{`^source (list|show|pull|remove)$`, agentAllowed},
 }
 
 // Every command path has a row of the table, and has the rule of its row.

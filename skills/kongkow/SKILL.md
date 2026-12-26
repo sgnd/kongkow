@@ -154,7 +154,7 @@ not already recognise your agent.
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit
 - `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
 - `kongkow source add`: Add a feed whose new items become posts published to --to channels
-- `kongkow source check`: Read a source now and turn its new items into posts; --dry-run shows them and posts nothing
+- `kongkow source pull`: Read a source now and turn its new items into posts; --dry-run shows them and posts nothing
 - `kongkow source list`: List sources
 - `kongkow source remove`: Forget a source; the posts it made stay
 - `kongkow source show`: Show one source: its feed, channels, last read, last error and the items seen
@@ -186,7 +186,7 @@ kongkow schedule edit ID --at '2030-01-02 09:00'
 kongkow schedule remove ID      # only a pending or stuck item
 kongkow schedule start --once   # send what is due now
 kongkow source add blog --url https://blog.example/feed.xml --to masto   # new feed items become posts; the first read posts none
-kongkow source check blog --dry-run   # what the feed would post now; changes nothing
+kongkow source pull blog --dry-run   # what the feed would post now; changes nothing
 kongkow channel mastodon info masto   # the account and its limits
 kongkow channel mastodon feed masto --limit 10   # the home timeline, read only
 kongkow channel mastodon messages masto          # direct conversations, read only

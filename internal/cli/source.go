@@ -43,7 +43,7 @@ and turns each item it has not seen into a post (the item's title and link),
 published to the source's channels, or kept with --no-publish. The first read takes
 the items there are and posts none, so adding a feed does not flood.`,
 	}
-	c.AddCommand(sourceAddCmd(), sourceListCmd(), sourceShowCmd(), sourceCheckCmd(), sourceRemoveCmd())
+	c.AddCommand(sourceAddCmd(), sourceListCmd(), sourceShowCmd(), sourcePullCmd(), sourceRemoveCmd())
 	return c
 }
 
@@ -61,7 +61,7 @@ func sourceAddCmd() *cobra.Command {
 		Use:   "add NAME",
 		Short: "Add a feed whose new items become posts published to --to channels",
 		Long: `Adds an RSS 2.0 or Atom feed. It is read by the scheduler every --every
-(at least 15 minutes, default 1 hour), or now with ` + "`kongkow source check NAME`" + `.
+(at least 15 minutes, default 1 hour), or now with ` + "`kongkow source pull NAME`" + `.
 Nothing is fetched when it is added. The first read takes the items there
 are and posts none; from then on each new item becomes a post with its
 title and link, published to the channels of --to; with --no-publish the
@@ -320,9 +320,9 @@ func (r sourceResult) Text(w *out.Lines) {
 	}
 }
 
-func sourceCheckCmd() *cobra.Command {
+func sourcePullCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "check NAME",
+		Use:   "pull NAME",
 		Short: "Read a source now and turn its new items into posts; --dry-run shows them and posts nothing",
 		Long: `Reads the feed now, at most once in 15 minutes, and turns each item not seen
 before into a post, scheduled now to the source's channels: the scheduler
@@ -351,12 +351,12 @@ posted, and changes nothing.`,
 				return err
 			}
 			if r.Status == "failed" {
-				audit("source check", false, map[string]any{"name": src.Name, "error": r.Error})
+				audit("source pull", false, map[string]any{"name": src.Name, "error": r.Error})
 				return out.Errf(out.ExitError, "ERROR", "check the address with `kongkow source show NAME`; the scheduler tries again at its next read",
 					"source %s could not be read: %s", store.ShowName(src.Name), r.Error)
 			}
-			audit("source check", true, map[string]any{"name": src.Name, "new": r.New, "posts": len(r.Posts)})
-			out.P.Print("source check", r, nil)
+			audit("source pull", true, map[string]any{"name": src.Name, "new": r.New, "posts": len(r.Posts)})
+			out.P.Print("source pull", r, nil)
 			return nil
 		},
 	}
@@ -548,9 +548,9 @@ func readDueSources(ctx context.Context) ([]sourceResult, error) {
 		if r.Status == "failed" {
 			out.Notef(os.Stderr, "NOTICE: source %s could not be read: %s. See `kongkow source show NAME`; the scheduler tries again at its next read.",
 				store.ShowName(name), r.Error)
-			audit("source check", false, map[string]any{"name": name, "error": r.Error})
+			audit("source pull", false, map[string]any{"name": name, "error": r.Error})
 		} else {
-			audit("source check", true, map[string]any{"name": name, "new": r.New, "posts": len(r.Posts)})
+			audit("source pull", true, map[string]any{"name": name, "new": r.New, "posts": len(r.Posts)})
 		}
 		rs = append(rs, r)
 	}

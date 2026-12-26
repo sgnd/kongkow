@@ -129,7 +129,7 @@ flag on the command line.
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit
 - `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
 - `kongkow source add`: Add a feed whose new items become posts published to --to channels
-- `kongkow source check`: Read a source now and turn its new items into posts; --dry-run shows them and posts nothing
+- `kongkow source pull`: Read a source now and turn its new items into posts; --dry-run shows them and posts nothing
 - `kongkow source list`: List sources
 - `kongkow source remove`: Forget a source; the posts it made stay
 - `kongkow source show`: Show one source: its feed, channels, last read, last error and the items seen

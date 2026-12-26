@@ -474,7 +474,16 @@
     "action",
     "name"
   ],
-  "source check": [
+  "source list": [
+    "sources",
+    "sources[].last_check",
+    "sources[].last_error",
+    "sources[].name",
+    "sources[].no_publish",
+    "sources[].to",
+    "sources[].url"
+  ],
+  "source pull": [
     "error",
     "new",
     "posts",
@@ -491,15 +500,6 @@
     "skipped[].title",
     "source",
     "status"
-  ],
-  "source list": [
-    "sources",
-    "sources[].last_check",
-    "sources[].last_error",
-    "sources[].name",
-    "sources[].no_publish",
-    "sources[].to",
-    "sources[].url"
   ],
   "source remove": [
     "action",
