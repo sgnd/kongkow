@@ -561,7 +561,7 @@ func TestTheYesCoversEverySentField(t *testing.T) {
 	base := func() *store.Post {
 		return &store.Post{Name: "n1", Title: "t", Body: "b", Media: []string{img}, Alt: []string{"alt"}, Tags: []string{"x"}, Notes: "n"}
 	}
-	yes := approval(base())
+	yes := approval(base(), "")
 	sent := map[string]func(p *store.Post){
 		"name":  func(p *store.Post) { p.Name = "n2" },
 		"title": func(p *store.Post) { p.Title = "t2" },
@@ -572,7 +572,7 @@ func TestTheYesCoversEverySentField(t *testing.T) {
 	for field, change := range sent {
 		p := base()
 		change(p)
-		if approval(p) == yes {
+		if approval(p, "") == yes {
 			t.Errorf("a change of the %s keeps the yes", field)
 		}
 	}
@@ -583,7 +583,7 @@ func TestTheYesCoversEverySentField(t *testing.T) {
 	for field, change := range notSent {
 		p := base()
 		change(p)
-		if approval(p) != yes {
+		if approval(p, "") != yes {
 			t.Errorf("a change of the %s, which is not sent, drops the yes", field)
 		}
 	}

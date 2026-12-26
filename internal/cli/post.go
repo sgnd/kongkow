@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -488,6 +489,9 @@ type publishRow struct {
 	Path     string    `json:"path,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	// Text is what a dry run would send to the channel, its signature
+	// included.
+	Text string `json:"text,omitempty"`
 }
 
 type publishResult struct {
@@ -512,12 +516,15 @@ func (r publishResult) Text(w *out.Lines) {
 			line = out.Sayf("%s  %s", line, row.Detail)
 		}
 		w.Linef("%s", line)
+		if row.Text != "" {
+			w.Content(row.Text)
+		}
 	}
 }
 
 func postPublishCmd() *cobra.Command {
 	var to, at string
-	var nextSlot bool
+	var nextSlot, noSignature bool
 	c := &cobra.Command{
 		Use:   "publish NAME",
 		Short: "Send a post to channels now, at a time, or at each channel's next free slot",
@@ -528,7 +535,9 @@ and nothing is sent. Sending now goes to one channel after another and exits
 0 only when every one succeeded; a partial result exits 5 and says which
 channels are done. A protected channel needs a person's --yes, and an AI
 agent cannot publish to one (experimental: Kongkow knows an agent only by
-the variables its tool sets; see SECURITY.md).`,
+the variables its tool sets; see SECURITY.md). A channel's --signature is
+added to the end of the post and counted in its length check;
+--no-signature sends the post without it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -549,7 +558,7 @@ the variables its tool sets; see SECURITY.md).`,
 				return err
 			}
 			if at == "" && !nextSlot {
-				return publishNow(cmd, args[0], names)
+				return publishNow(cmd, args[0], names, noSignature)
 			}
 			var rows []publishRow
 			err = store.Update(func(s *store.State) error {
@@ -557,11 +566,11 @@ the variables its tool sets; see SECURITY.md).`,
 				if p == nil {
 					return postNotFound(args[0])
 				}
-				chs, err := checkTargets(cmd, s, names, contentOf(p), "scheduling a post to it")
+				chs, err := checkTargets(cmd, s, names, p, noSignature, "scheduling a post to it")
 				if err != nil {
 					return err
 				}
-				rows, err = addItems(s, p, chs, func(c *store.Channel) (time.Time, error) {
+				rows, err = addItems(s, p, chs, noSignature, func(c *store.Channel) (time.Time, error) {
 					if nextSlot {
 						return nextFreeSlot(s, c, time.Now())
 					}
@@ -582,11 +591,12 @@ the variables its tool sets; see SECURITY.md).`,
 	c.Flags().StringVar(&to, "to", "", "channel names separated by commas, or @GROUP for the channels of a group")
 	c.Flags().StringVar(&at, "at", "", "send at this time (RFC 3339 or 2006-01-02 15:04, local)")
 	c.Flags().BoolVar(&nextSlot, "next-slot", false, "send at the next free slot of each channel")
+	c.Flags().BoolVar(&noSignature, "no-signature", false, "send without the channels' signatures")
 	return depends(c)
 }
 
 // publishNow sends post to the channels names gives, one after another.
-func publishNow(cmd *cobra.Command, post string, names []string) error {
+func publishNow(cmd *cobra.Command, post string, names []string, noSignature bool) error {
 	st, err := store.Load()
 	if err != nil {
 		return err
@@ -595,15 +605,15 @@ func publishNow(cmd *cobra.Command, post string, names []string) error {
 	if p == nil {
 		return postNotFound(post)
 	}
-	content := contentOf(p)
-	chs, err := checkTargets(cmd, st, names, content, "publishing to it")
+	chs, err := checkTargets(cmd, st, names, p, noSignature, "publishing to it")
 	if err != nil {
 		return err
 	}
 	res := publishResult{Post: p.Name, Results: []publishRow{}}
 	if g.dryRun {
 		for _, c := range chs {
-			res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish"})
+			res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish",
+				Text: dest.PostText(c, contentFor(p, c, noSignature))})
 		}
 		out.P.Print("post publish", res, nil)
 		return nil
@@ -611,7 +621,7 @@ func publishNow(cmd *cobra.Command, post string, names []string) error {
 	failed := 0
 	var lastErr error
 	for _, c := range chs {
-		row, err := sendNow(cmd.Context(), p, c)
+		row, err := sendNow(cmd.Context(), p, c, noSignature)
 		if err != nil {
 			failed++
 			lastErr = err
@@ -634,7 +644,7 @@ func publishNow(cmd *cobra.Command, post string, names []string) error {
 // sendNow publishes p to c and keeps the result as a scheduled item, so
 // `post show` and `schedule list` show where it went. The item is claimed
 // (running) before anything is sent: a run cut off mid-send shows as stuck.
-func sendNow(ctx context.Context, p *store.Post, c *store.Channel) (publishRow, error) {
+func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature bool) (publishRow, error) {
 	row := publishRow{Channel: c.Name, Provider: c.Provider}
 	id, err := newItemID()
 	if err != nil {
@@ -643,13 +653,13 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel) (publishRow, 
 	now := time.Now().UTC()
 	if err := store.Update(func(s *store.State) error {
 		s.Items[id] = &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
-			HeldBy: store.HeldLocal, CreatedAt: now, UpdatedAt: now}
+			HeldBy: store.HeldLocal, NoSignature: noSignature, CreatedAt: now, UpdatedAt: now}
 		return nil
 	}); err != nil {
 		return row, err
 	}
 	row.ID = id
-	res, pubErr := publish(ctx, c, contentOf(p))
+	res, pubErr := publish(ctx, c, contentFor(p, c, noSignature))
 	_ = store.Update(func(s *store.State) error {
 		if it := s.Items[id]; it != nil {
 			applyResult(it, res, pubErr, time.Now().UTC())
@@ -724,8 +734,9 @@ func channelsOf(s *store.State, names []string) ([]*store.Channel, error) {
 }
 
 // checkTargets finds every channel and checks it, its protection and the
-// post's text and images for it, before anything is sent or scheduled.
-func checkTargets(cmd *cobra.Command, s *store.State, names []string, c dest.Content, doing out.Said) ([]*store.Channel, error) {
+// post's text, with the channel's signature unless noSignature, and images
+// for it, before anything is sent or scheduled.
+func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.Post, noSignature bool, doing out.Said) ([]*store.Channel, error) {
 	chs, err := channelsOf(s, names)
 	if err != nil {
 		return nil, err
@@ -737,7 +748,8 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, c dest.Con
 		if err := protectChannel(cmd, ch, doing); err != nil {
 			return nil, err
 		}
-		if err := checkLength(ch, c); err != nil {
+		c := contentFor(p, ch, noSignature)
+		if err := checkLength(ch, c, noSignature); err != nil {
 			return nil, err
 		}
 		if err := checkMedia(ch, c); err != nil {
@@ -748,13 +760,27 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, c dest.Con
 }
 
 // checkLength refuses a post that is too long for c's network, before
-// anything is sent or scheduled.
-func checkLength(c *store.Channel, content dest.Content) error {
-	if err := dest.CheckLength(c, content); err != nil {
-		return out.Errf(out.ExitUsage, "POST_TOO_LONG",
-			"shorten the post with `kongkow post edit NAME`", "%v", err)
+// anything is sent or scheduled. content holds c's signature unless
+// noSignature; when the signature is what pushes the post over, the error
+// says so.
+func checkLength(c *store.Channel, content dest.Content, noSignature bool) error {
+	err := dest.CheckLength(c, content)
+	if err == nil {
+		return nil
 	}
-	return nil
+	if !noSignature && c.Signature != "" {
+		bare := content
+		bare.Body = strings.TrimSuffix(content.Body, c.Signature)
+		bare.Body = strings.TrimSuffix(bare.Body, "\n\n")
+		if dest.CheckLength(c, bare) == nil {
+			return out.Errf(out.ExitUsage, "POST_TOO_LONG",
+				"publish with --no-signature, or shorten the signature with `kongkow channel PROVIDER edit NAME --signature TEXT`",
+				"%v, with the signature of channel %s (%d characters); without it the post fits",
+				err, store.ShowName(c.Name), utf8.RuneCountInString(c.Signature))
+		}
+	}
+	return out.Errf(out.ExitUsage, "POST_TOO_LONG",
+		"shorten the post with `kongkow post edit NAME`", "%v", err)
 }
 
 // checkMedia refuses images c's network cannot take, before anything is sent.
@@ -769,6 +795,21 @@ func checkMedia(c *store.Channel, content dest.Content) error {
 // contentOf is what a post sends to a channel.
 func contentOf(p *store.Post) dest.Content {
 	return dest.Content{Name: p.Name, Title: p.Title, Body: p.Body, Media: p.Media, Alt: p.Alt}
+}
+
+// contentFor is what post p sends to channel c: c's signature goes at the
+// end of the body, after an empty line, unless noSignature.
+func contentFor(p *store.Post, c *store.Channel, noSignature bool) dest.Content {
+	content := contentOf(p)
+	if noSignature || c.Signature == "" {
+		return content
+	}
+	if strings.TrimSpace(content.Body) == "" {
+		content.Body = c.Signature
+	} else {
+		content.Body = strings.TrimRight(content.Body, "\n") + "\n\n" + c.Signature
+	}
+	return content
 }
 
 // checkAlt refuses more alt texts than images.

@@ -99,7 +99,7 @@ func newItemID() (string, error) {
 
 // addItems adds one pending item of post p per channel, at the time at
 // gives it.
-func addItems(s *store.State, p *store.Post, chs []*store.Channel, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
+func addItems(s *store.State, p *store.Post, chs []*store.Channel, noSignature bool, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
 	var rows []publishRow
 	now := time.Now().UTC()
 	for _, c := range chs {
@@ -113,16 +113,16 @@ func addItems(s *store.State, p *store.Post, chs []*store.Channel, at func(*stor
 		}
 		s.Items[id] = &store.Item{
 			ID: id, Post: p.Name, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
-			CreatedAt: now, UpdatedAt: now,
+			NoSignature: noSignature, CreatedAt: now, UpdatedAt: now,
 		}
 		if c.Protected {
-			s.Items[id].Approved = approval(p) // checkTargets let it through: a person's yes
+			s.Items[id].Approved = approval(p, sentSignature(c, noSignature)) // checkTargets let it through: a person's yes
 		}
-		status := "scheduled"
+		row := publishRow{Channel: c.Name, Provider: c.Provider, Status: "scheduled", ID: id, At: when.UTC()}
 		if g.dryRun {
-			status = "would_schedule"
+			row.Status, row.Text = "would_schedule", dest.PostText(c, contentFor(p, c, noSignature))
 		}
-		rows = append(rows, publishRow{Channel: c.Name, Provider: c.Provider, Status: status, ID: id, At: when.UTC()})
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
@@ -271,7 +271,7 @@ func scheduleEditCmd() *cobra.Command {
 				}
 				it.At, it.UpdatedAt = when.UTC(), time.Now().UTC()
 				if p := s.Posts[it.Post]; c != nil && c.Protected && p != nil {
-					it.Approved = approval(p) // protectChannel let it through: a person's yes
+					it.Approved = approval(p, sentSignature(c, it.NoSignature)) // protectChannel let it through: a person's yes
 				}
 				return nil
 			})
@@ -573,6 +573,11 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		case c.Protected:
 			fail = unapproved(cur, p, c)
 		}
+		if fail == nil {
+			// a signature made longer after scheduling fails here, not on
+			// the network
+			fail = checkLength(c, contentFor(p, c, cur.NoSignature), cur.NoSignature)
+		}
 		if fail != nil {
 			applyResult(cur, nil, fail, now)
 		} else {
@@ -588,7 +593,7 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
 		return shown(&it), nil
 	}
-	res, pubErr := publish(ctx, c, contentOf(p))
+	res, pubErr := publish(ctx, c, contentFor(p, c, it.NoSignature))
 	err = store.Update(func(s *store.State) error {
 		if cur := s.Items[id]; cur != nil {
 			applyResult(cur, res, pubErr, time.Now().UTC())
@@ -617,24 +622,39 @@ func unapproved(it *store.Item, p *store.Post, c *store.Channel) error {
 	switch {
 	case it.Approved == "":
 		return out.Errorf("channel %s is protected, and no person said yes to this item; %s", store.ShowName(c.Name), again)
-	case it.Approved != approval(p):
-		return out.Errorf("post %s or one of its image files changed after a person said yes to sending it to protected channel %s; %s",
-			store.ShowName(p.Name), store.ShowName(c.Name), again)
+	case it.Approved != approval(p, sentSignature(c, it.NoSignature)):
+		return out.Errorf("post %s or one of its image files changed, or the signature of channel %s did, after a person said yes to sending it to protected channel %s; %s",
+			store.ShowName(p.Name), store.ShowName(c.Name), store.ShowName(c.Name), again)
 	}
 	return nil
 }
 
 // approval is the digest of what post p sends: its name, title, body, media
-// list and alt texts, and the bytes of each media file as they are now. A
-// person's yes to a protected channel keeps it with the item, and the item
-// is sent only while the digest is the same.
-func approval(p *store.Post) string {
+// list and alt texts, the channel signature sig that goes with it, and the
+// bytes of each media file as they are now. A person's yes to a protected
+// channel keeps it with the item, and the item is sent only while the
+// digest is the same. Without a signature the digest is the one items
+// approved before signatures existed carry.
+func approval(p *store.Post, sig string) string {
 	h := sha256.New()
-	_ = json.NewEncoder(h).Encode([]any{p.Name, p.Title, p.Body, p.Media, p.Alt}) // a hash never fails a write
+	parts := []any{p.Name, p.Title, p.Body, p.Media, p.Alt}
+	if sig != "" {
+		parts = append(parts, sig)
+	}
+	_ = json.NewEncoder(h).Encode(parts) // a hash never fails a write
 	for _, m := range p.Media {
 		h.Write([]byte(fileDigest(m) + "\n"))
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// sentSignature is the signature channel c adds to a post: none with
+// noSignature.
+func sentSignature(c *store.Channel, noSignature bool) string {
+	if c == nil || noSignature {
+		return ""
+	}
+	return c.Signature
 }
 
 // fileDigest is the SHA-256 of the regular file at path, or a word for why

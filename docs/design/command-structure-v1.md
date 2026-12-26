@@ -154,6 +154,7 @@ Shared flags of `add` and `edit`, on every provider:
 |---|---|
 | `--slots HH:MM,HH:MM` | Daily post times, local, used by `--next-slot`. Empty clears them. |
 | `--protected[=false]` | Edits, removal, publishing and replies need a person. |
+| `--signature TEXT` | Added to the end of every post published on the channel, after an empty line, and counted in its length check. Empty clears it. Not added to a direct message `reply`. [channel-signature.md](channel-signature.md). |
 | `--notes TEXT` | Free text. |
 | `--tags A,B` | Tags. |
 
@@ -192,7 +193,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `post show NAME` | | The post, where it has gone (channel, time, link to the live post) and what is still scheduled. |
 | `post rename NAME NEW` | | Renames it in every scheduled item and group. |
 | `post remove NAME` | | Forgets the post. Fails with `POST_SCHEDULED` while a scheduled item is pending. Live posts on networks stay. |
-| `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot` | See below. |
+| `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature` | See below. |
 
 `post publish`:
 
@@ -209,7 +210,12 @@ There is no `--target`, `--kind` or `--secret-ref`.
   next free slot. `NO_SLOTS` when a channel has none; `QUEUE_FULL` when no
   slot is free inside `schedule.horizon-days`.
 - `--at` and `--next-slot` exclude each other.
-- `--dry-run` runs every check and prints what would be sent or scheduled.
+- Each channel's `--signature` goes at the end of the post, and the length
+  check counts it. When the signature is what pushes a post over,
+  `POST_TOO_LONG` names it. `--no-signature` sends the post without it; a
+  scheduled item keeps that choice.
+- `--dry-run` runs every check and prints what would be sent or scheduled,
+  with the text each channel would get (`text`), signature included.
 - A `--protected` channel in `--to` makes the command person only.
 - On `mastodon`, a scheduled item is handed to the server's own scheduler
   when the server supports it, so it goes out with this computer off. The

@@ -108,6 +108,7 @@
     "channels[].protected",
     "channels[].provider",
     "channels[].server",
+    "channels[].signature",
     "channels[].slots",
     "channels[].tags",
     "channels[].updated_at"
@@ -170,6 +171,7 @@
     "protected",
     "provider",
     "server",
+    "signature",
     "slots",
     "tags",
     "updated_at"
@@ -333,6 +335,7 @@
     "results[].path",
     "results[].provider",
     "results[].status",
+    "results[].text",
     "results[].url"
   ],
   "post remove": [
@@ -374,6 +377,7 @@
     "items[].created_at",
     "items[].held_by",
     "items[].id",
+    "items[].no_signature",
     "items[].post",
     "items[].result",
     "items[].status",
@@ -391,6 +395,7 @@
     "created_at",
     "held_by",
     "id",
+    "no_signature",
     "post",
     "result",
     "status",
@@ -406,6 +411,7 @@
     "ran[].created_at",
     "ran[].held_by",
     "ran[].id",
+    "ran[].no_signature",
     "ran[].post",
     "ran[].result",
     "ran[].status",
@@ -450,6 +456,7 @@
     "failed[].created_at",
     "failed[].held_by",
     "failed[].id",
+    "failed[].no_signature",
     "failed[].post",
     "failed[].result",
     "failed[].status",
@@ -462,6 +469,7 @@
     "next[].created_at",
     "next[].held_by",
     "next[].id",
+    "next[].no_signature",
     "next[].post",
     "next[].result",
     "next[].status",
