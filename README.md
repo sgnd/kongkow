@@ -136,7 +136,7 @@ new commands.
 | `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages (`feed`, `messages` and `reply` are on main, not yet in a release) |
 | `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages` and `reply` as for Mastodon (on main, not yet in a release) |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
-| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone |
+| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text (on main, not yet in a release) |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out) |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
