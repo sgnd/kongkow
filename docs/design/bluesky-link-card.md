@@ -51,7 +51,7 @@ The link comes from post text, so the fetch treats it as hostile.
 | Page | `Content-Type` `text/html`, and the bytes sniff as HTML. Read up to 1 MiB; the rest is cut off |
 | Image | `Content-Type` `image/*`, and the bytes sniff as JPEG, PNG, GIF or WebP. At most 1,000,000 bytes (the Bluesky blob limit for post images). The same URL rules as the page |
 | Headers | `User-Agent: Kongkow link card`, nothing else of the person's: no cookies, no authorization |
-| Parsing | A strict scan of the head: `<meta>` tags and `<title>`, up to `<body>` or `</head>`. Comments, scripts and styles are skipped; nothing runs. Only `og:title`, `og:description`, `og:image` and `<title>` are read, the first of each |
+| Parsing | A strict scan of the head: `<meta>` tags and `<title>`, up to `<body>` or `</head>`. Comments, scripts and styles are skipped; nothing runs. Only `og:title`, `og:description`, `og:image` and `<title>` are read, the first of each. The scan is linear in the page: at most 4,096 tags, a tag ends at its first `>`, and a tag over 8 KB is skipped |
 | Text | Cleaned as feed text (control and bidirectional characters out, one line), title capped at 300 characters, description at 1,000 |
 
 ## Failure

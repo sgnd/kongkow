@@ -1,7 +1,6 @@
 package dest
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -289,39 +288,57 @@ func capRunes(s string, n int) string {
 	return string([]rune(s)[:n-1]) + "…"
 }
 
+// Caps of the head scan, so a hostile page costs linear time.
+const (
+	maxHeadTags = 4096    // tags read before the scan stops
+	maxTagBytes = 8 << 10 // a longer tag is skipped
+)
+
 // scanHead reads the <meta> tags and the <title> of an HTML head, without
 // running anything: it stops at <body> or </head>, skips comments, scripts
 // and styles, and keeps the first og:title, og:description, og:image and
-// title it meets.
+// title it meets. A tag ends at its first '>'. Every search moves forward
+// only, so the scan is linear in the page; it reads at most maxHeadTags
+// tags and skips a tag longer than maxTagBytes.
 func scanHead(b []byte) map[string]string {
 	m := map[string]string{}
 	s := string(b)
-	for i := 0; i < len(s); {
+	lower := asciiLower(b)
+	tags := 0
+	for i := 0; i < len(s) && tags < maxHeadTags; {
 		lt := strings.IndexByte(s[i:], '<')
 		if lt < 0 {
 			break
 		}
 		i += lt
-		rest := s[i:]
-		if strings.HasPrefix(rest, "<!--") {
-			end := strings.Index(rest, "-->")
+		if strings.HasPrefix(s[i:], "<!--") {
+			end := strings.Index(s[i:], "-->")
 			if end < 0 {
 				break
 			}
 			i += end + 3
 			continue
 		}
-		name, attrs, n := readTag(rest)
-		if n == 0 {
+		gt := strings.IndexByte(s[i:], '>')
+		if gt < 0 {
+			break // no tag after this one can close
+		}
+		tags++
+		if gt+1 > maxTagBytes {
+			i += gt + 1
+			continue
+		}
+		name, attrs := readTag(s[i : i+gt+1])
+		if name == "" {
 			i++
 			continue
 		}
-		i += n
+		i += gt + 1
 		switch name {
 		case "body", "/head":
 			return m
 		case "script", "style", "title":
-			end := strings.Index(strings.ToLower(s[i:]), "</"+name)
+			end := strings.Index(lower[i:], "</"+name)
 			if end < 0 {
 				return m
 			}
@@ -345,59 +362,65 @@ func scanHead(b []byte) map[string]string {
 	return m
 }
 
-// readTag parses the tag at the start of s ("<name attr=value ...>"). It
-// returns the lower-case name, the attributes with entities decoded, and
-// the bytes read; 0 when s does not start with a tag.
-func readTag(s string) (string, map[string]string, int) {
-	end := strings.IndexByte(s, '>')
-	if end < 0 || len(s) < 2 {
-		return "", nil, 0
+// asciiLower lower-cases A to Z only, so every byte keeps its offset.
+func asciiLower(b []byte) string {
+	l := make([]byte, len(b))
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		l[i] = c
 	}
+	return string(l)
+}
+
+// readTag parses one whole tag, "<name attr=value ...>", ending at its
+// only '>'. It returns the lower-case name and the attributes with
+// entities decoded; an empty name when it is not a tag.
+func readTag(t string) (string, map[string]string) {
+	if len(t) < 3 || t[0] != '<' || t[len(t)-1] != '>' {
+		return "", nil
+	}
+	s := t[:len(t)-1]
 	j := 1
-	for j < end && (isNameByte(s[j]) || s[j] == '/' && j == 1) {
+	for j < len(s) && (isNameByte(s[j]) || s[j] == '/' && j == 1) {
 		j++
 	}
 	if j == 1 {
-		return "", nil, 0
+		return "", nil
 	}
 	name := strings.ToLower(s[1:j])
 	attrs := map[string]string{}
+	space := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
 	for j < len(s) {
-		for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r' || s[j] == '\f' || s[j] == '/') {
+		for j < len(s) && (space(s[j]) || s[j] == '/') {
 			j++
 		}
-		if j >= len(s) {
-			return "", nil, 0
-		}
-		if s[j] == '>' {
-			return name, attrs, j + 1
-		}
 		k := j
-		for k < len(s) && !bytes.ContainsRune([]byte(" \t\n\r\f/>="), rune(s[k])) {
+		for k < len(s) && !space(s[k]) && s[k] != '/' && s[k] != '=' {
 			k++
 		}
 		key := strings.ToLower(s[j:k])
 		j = k
-		for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+		for j < len(s) && space(s[j]) {
 			j++
 		}
 		val := ""
 		if j < len(s) && s[j] == '=' {
 			j++
-			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+			for j < len(s) && space(s[j]) {
 				j++
 			}
 			if j < len(s) && (s[j] == '"' || s[j] == '\'') {
-				q := s[j]
-				e := strings.IndexByte(s[j+1:], q)
+				e := strings.IndexByte(s[j+1:], s[j])
 				if e < 0 {
-					return "", nil, 0
+					return name, attrs // an unclosed quote ends the tag
 				}
 				val = s[j+1 : j+1+e]
 				j += e + 2
 			} else {
 				k := j
-				for k < len(s) && !bytes.ContainsRune([]byte(" \t\n\r\f>"), rune(s[k])) {
+				for k < len(s) && !space(s[k]) {
 					k++
 				}
 				val = s[j:k]
@@ -410,7 +433,7 @@ func readTag(s string) (string, map[string]string, int) {
 			}
 		}
 	}
-	return "", nil, 0
+	return name, attrs
 }
 
 func isNameByte(c byte) bool {

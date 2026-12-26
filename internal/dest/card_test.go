@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sgnd/kongkow/internal/store"
 )
@@ -416,5 +417,30 @@ func TestPublicAddr(t *testing.T) {
 		if got := publicAddr(netip.MustParseAddr(s)); got != want {
 			t.Errorf("%s: %v", s, got)
 		}
+	}
+}
+
+// Many script tags, or one tag with an unclosed quote, cost linear time:
+// the scan finishes well under a second on a full 1 MiB page.
+func TestScanHeadIsLinear(t *testing.T) {
+	pages := map[string]string{
+		"scripts":     strings.Repeat("<script></script>", 60000),
+		"open quote":  `<meta content="` + strings.Repeat("a", cardPageBytes),
+		"many quotes": strings.Repeat(`<meta a="`, 100000),
+	}
+	for name, p := range pages {
+		start := time.Now()
+		_ = scanHead([]byte(p))
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Errorf("%s: %v", name, d)
+		}
+	}
+	m := scanHead([]byte(strings.Repeat("<meta>", maxHeadTags) + `<meta property="og:title" content="late">`))
+	if m["og:title"] != "" {
+		t.Fatalf("read past the tag cap: %q", m)
+	}
+	long := `<meta property="og:title" content="` + strings.Repeat("a", maxTagBytes) + `">`
+	if m := scanHead([]byte(long + `<meta property="og:title" content="short">`)); m["og:title"] != "short" {
+		t.Fatalf("an over-long tag was not skipped: %q", m)
 	}
 }
