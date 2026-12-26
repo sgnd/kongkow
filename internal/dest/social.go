@@ -237,6 +237,27 @@ func publishBluesky(ctx context.Context, d *store.Channel, c Content, resolve Re
 	if fs := bskyFacets(text, func(h string) (string, error) { return bskyResolveHandle(ctx, h) }); len(fs) > 0 {
 		record["facets"] = fs
 	}
+	var warning string
+	if len(imgs) == 0 {
+		var thumb json.RawMessage
+		cd, err := bskyCard(ctx, d, c, text)
+		if err != nil {
+			warning = "posted without a link card: " + err.Error()
+		} else if cd != nil {
+			warning = cd.ImageNote
+			if cd.Image != nil {
+				if thumb, err = bskyUpload(ctx, s.AccessJwt, *cd.Image); err != nil {
+					warning = "card image skipped: the upload failed"
+					thumb = nil
+				}
+			}
+			ext := map[string]any{"uri": cd.URI, "title": cd.Title, "description": cd.Description}
+			if thumb != nil {
+				ext["thumb"] = thumb
+			}
+			record["embed"] = map[string]any{"$type": "app.bsky.embed.external", "external": ext}
+		}
+	}
 	if len(imgs) > 0 {
 		var embeds []map[string]any
 		for _, img := range imgs {
@@ -252,7 +273,7 @@ func publishBluesky(ctx context.Context, d *store.Channel, c Content, resolve Re
 	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.createRecord", s.AccessJwt, body, &res); err != nil {
 		return nil, out.Errorf("bluesky: %w", err)
 	}
-	return &Result{Channel: d.Name, Provider: d.Provider, To: s.Handle, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: s.Handle, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI, Warning: warning}, nil
 }
 
 func testBluesky(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result, error) {

@@ -193,7 +193,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `post show NAME` | | The post, its text per channel (`variants`), where it has gone (channel, time, link to the live post) and what is still scheduled. |
 | `post rename NAME NEW` | | Renames it in every scheduled item and group. |
 | `post remove NAME` | | Forgets the post. Fails with `POST_SCHEDULED` while a scheduled item is pending. Live posts on networks stay. |
-| `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature` | See below. |
+| `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature`, `--no-card` | See below. |
 
 `post publish`:
 
@@ -216,8 +216,16 @@ There is no `--target`, `--kind` or `--secret-ref`.
   check counts it. When the signature is what pushes a post over,
   `POST_TOO_LONG` names it. `--no-signature` sends the post without it; a
   scheduled item keeps that choice.
+- On `bluesky`, a post with an https link and no images gets a link card
+  (`app.bsky.embed.external`) with the page's Open Graph title,
+  description and image. `--no-card` sends it without one; a scheduled
+  item keeps that choice (`no_card`). A card that cannot be built never
+  stops the post: it is sent without the card, and the result has a
+  `warning`. The fetch rules are in `bluesky-link-card.md`.
 - `--dry-run` runs every check and prints what would be sent or scheduled,
-  with the text each channel would get (`text`), signature included.
+  with the text each channel would get (`text`), signature included, and
+  in `detail` the link a Bluesky card would be fetched for. A dry run
+  fetches nothing.
 - A `--protected` channel in `--to` makes the command person only.
 - On `mastodon`, a scheduled item is handed to the server's own scheduler
   when the server supports it, so it goes out with this computer off. The

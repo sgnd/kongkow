@@ -110,6 +110,9 @@ type Item struct {
 	// NoSignature sends the post without the channel's signature
 	// (post publish --no-signature).
 	NoSignature bool `json:"no_signature,omitempty"`
+	// NoCard sends a Bluesky post without a link card (post publish
+	// --no-card).
+	NoCard bool `json:"no_card,omitempty"`
 	// Approved is the digest of the post a person said yes to sending to a
 	// protected channel; empty for any other item.
 	Approved  string    `json:"approved,omitempty"`

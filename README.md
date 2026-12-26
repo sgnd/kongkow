@@ -137,7 +137,7 @@ new commands.
 | `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages` and `reply` as for Mastodon (on main, not yet in a release) |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text (on main, not yet in a release) |
-| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out) |
+| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out) |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
 | `credential token add / edit / list / show / rename / remove` | Tokens for Telegram and Mastodon, sealed in the vault |

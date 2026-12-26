@@ -22,6 +22,9 @@ type Content struct {
 	Body  string
 	Media []string
 	Alt   []string // alt text per media file, same order
+	// NoCard sends a Bluesky post without a link card (post publish
+	// --no-card).
+	NoCard bool
 }
 
 // Result is one publish outcome.
@@ -32,7 +35,10 @@ type Result struct {
 	Path     string
 	URL      string // the live post, when it has a public page
 	Detail   string
-	Missing  bool // Test: the folder of a file channel does not exist yet
+	// Warning says what was left out of a post that was still sent, such
+	// as a link card that could not be built.
+	Warning string
+	Missing bool // Test: the folder of a file channel does not exist yet
 }
 
 // Login is what a channel logs in with: a value, and the user name of a
