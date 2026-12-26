@@ -39,7 +39,10 @@ kongkow post publish NAME --to CHANNEL --no-signature
   the text in one place (`contentFor` in `internal/cli/post.go`).
 - `--no-signature` sends the post without it. A scheduled item keeps that
   choice in its field `no_signature`. The scheduler reads the channel's
-  signature when it sends, so an edit made after scheduling counts.
+  signature when it sends, so an edit made after scheduling counts, and
+  checks the length again first: a signature made longer after scheduling
+  fails the item locally, with the `POST_TOO_LONG` text, before anything
+  is sent.
 - A direct message `reply` never gets the signature: it answers one
   person in a conversation, and is not a post.
 
@@ -55,10 +58,15 @@ kongkow post publish NAME --to CHANNEL --no-signature
   scheduled.
 - `--dry-run` prints in `text` what each channel would get, signature
   included.
-- A protected channel's approval covers the post, not the signature: a
-  signature edited after a person said yes is sent with the item.
+- A protected channel's approval covers the text sent, signature
+  included (and `no_signature`). A signature changed after a person said
+  yes holds the item: it fails with a message that names the signature,
+  and nothing is sent until a person publishes it again with `--yes`.
+  Without a signature the digest is the one items approved before this
+  change carry, so they keep their yes.
 
 ## Depends on
 
 `internal/cli/post.go` (`contentFor`, `checkLength`),
-`internal/cli/common.go` (`checkSignature`), `internal/cli/schedule.go`.
+`internal/cli/common.go` (`checkSignature`), `internal/cli/schedule.go`
+(`approval`, `unapproved`, `runItem`).

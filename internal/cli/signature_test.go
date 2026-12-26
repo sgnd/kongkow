@@ -187,3 +187,78 @@ func TestReplyHasNoSignature(t *testing.T) {
 		t.Fatalf("sent %q", sent)
 	}
 }
+
+// On a protected channel the signature is an edit that needs a person: an
+// agent is refused, a person without --yes gets PROTECTED_CHANNEL, a person
+// with --yes changes it.
+func TestProtectedChannelSignatureNeedsPerson(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	env := runJSON(t, out.ExitPolicy, "channel", "file", "edit", "f1", "--signature", "-- sig")
+	if e, _ := env["error"].(map[string]any); e["code"] != "PROTECTED_CHANNEL" {
+		t.Fatalf("error %v", e)
+	}
+	run(t, 0, "channel", "file", "edit", "f1", "--signature", "-- sig", "--yes")
+	if got := signatureOf(t, "f1"); got != "-- sig" {
+		t.Fatalf("with --yes: %q", got)
+	}
+	asAgent(t, filepath.Dir(outDir))
+	needsPersonRun(t, "channel", "file", "edit", "f1", "--signature", "-- other", "--yes")
+	if got := signatureOf(t, "f1"); got != "-- sig" {
+		t.Fatalf("an agent changed it: %q", got)
+	}
+}
+
+// A person's yes covers the text sent, signature included: a signature
+// changed after the yes holds the item and nothing is written; a new yes
+// sends the new text.
+func TestSignatureChangedAfterTheYesIsHeld(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--signature", "-- one", "--yes")
+	at := time.Now().Add(time.Hour).Format(time.RFC3339)
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", at, "--yes")
+	makeDue(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--signature", "-- two", "--yes")
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "signature of channel f1") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
+		t.Fatalf("%d files written", len(ents))
+	}
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", at, "--yes")
+	makeDue(t)
+	run(t, 0, "schedule", "start", "--once")
+	if got := onlyFile(t, outDir); got != "hi\n\n-- two\n" {
+		t.Fatalf("after the new yes: %q", got)
+	}
+}
+
+// A signature made longer after scheduling fails the item with
+// POST_TOO_LONG's text before anything reaches the network.
+func TestSchedulerChecksLengthWithSignature(t *testing.T) {
+	setupJobs(t)
+	setCred(t, "bs", "MADE-UP", "bluesky")
+	run(t, 0, "channel", "bluesky", "add", "bs", "--credential", "bs")
+	run(t, 0, "post", "create", "fits", "--body", strings.Repeat("a", 290))
+	run(t, 0, "post", "publish", "fits", "--to", "bs", "--at", time.Now().Add(time.Hour).Format(time.RFC3339))
+	makeDue(t)
+	run(t, 0, "channel", "bluesky", "edit", "bs", "--signature", "-- sent with Kongkow")
+	stubTest(t, func(_ context.Context, c *store.Channel) (*dest.Result, error) {
+		return &dest.Result{Channel: c.Name, Provider: c.Provider, Detail: "ok"}, nil
+	})
+	sent := 0
+	old := publish
+	publish = func(context.Context, *store.Channel, dest.Content) (*dest.Result, error) {
+		sent++
+		return &dest.Result{}, nil
+	}
+	t.Cleanup(func() { publish = old })
+	run(t, 1, "schedule", "start", "--once")
+	if it := onlyItem(t); it.Status != store.Failed || !strings.Contains(it.Result, "signature of channel bs") {
+		t.Fatalf("status %q, result %q", it.Status, it.Result)
+	}
+	if sent != 0 {
+		t.Fatalf("sent %d times", sent)
+	}
+}
