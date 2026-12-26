@@ -53,6 +53,7 @@ type Channel struct {
 	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
 	Tags       []string  `json:"tags,omitempty"`
 	Notes      string    `json:"notes,omitempty"`
+	Signature  string    `json:"signature,omitempty"` // added to the end of every post published here
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	Rec        Rec       `json:"-"`
@@ -103,6 +104,9 @@ type Item struct {
 	HeldBy  string    `json:"held_by"` // local: this computer sends it
 	Result  string    `json:"result,omitempty"`
 	URL     string    `json:"url,omitempty"` // the live post, when the channel has a public page
+	// NoSignature sends the post without the channel's signature
+	// (post publish --no-signature).
+	NoSignature bool `json:"no_signature,omitempty"`
 	// Approved is the digest of the post a person said yes to sending to a
 	// protected channel; empty for any other item.
 	Approved  string    `json:"approved,omitempty"`

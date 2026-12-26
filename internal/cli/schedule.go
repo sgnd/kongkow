@@ -99,7 +99,7 @@ func newItemID() (string, error) {
 
 // addItems adds one pending item of post p per channel, at the time at
 // gives it.
-func addItems(s *store.State, p *store.Post, chs []*store.Channel, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
+func addItems(s *store.State, p *store.Post, chs []*store.Channel, noSignature bool, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
 	var rows []publishRow
 	now := time.Now().UTC()
 	for _, c := range chs {
@@ -113,16 +113,16 @@ func addItems(s *store.State, p *store.Post, chs []*store.Channel, at func(*stor
 		}
 		s.Items[id] = &store.Item{
 			ID: id, Post: p.Name, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
-			CreatedAt: now, UpdatedAt: now,
+			NoSignature: noSignature, CreatedAt: now, UpdatedAt: now,
 		}
 		if c.Protected {
 			s.Items[id].Approved = approval(p) // checkTargets let it through: a person's yes
 		}
-		status := "scheduled"
+		row := publishRow{Channel: c.Name, Provider: c.Provider, Status: "scheduled", ID: id, At: when.UTC()}
 		if g.dryRun {
-			status = "would_schedule"
+			row.Status, row.Text = "would_schedule", dest.PostText(c, contentFor(p, c, noSignature))
 		}
-		rows = append(rows, publishRow{Channel: c.Name, Provider: c.Provider, Status: status, ID: id, At: when.UTC()})
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
@@ -588,7 +588,7 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
 		return shown(&it), nil
 	}
-	res, pubErr := publish(ctx, c, contentOf(p))
+	res, pubErr := publish(ctx, c, contentFor(p, c, it.NoSignature))
 	err = store.Update(func(s *store.State) error {
 		if cur := s.Items[id]; cur != nil {
 			applyResult(cur, res, pubErr, time.Now().UTC())

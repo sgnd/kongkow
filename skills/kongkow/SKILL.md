@@ -170,6 +170,8 @@ kongkow channel bluesky add bsky --credential bsky
 kongkow post create pic --body 'New logo' --media logo.png --alt 'Red kongkow logo'   # up to 4 images
 kongkow post publish hello --to tg,masto --at '2030-01-01 09:00'
 kongkow channel telegram edit tg --slots 09:00,18:00
+kongkow channel telegram edit tg --signature '#kongkow'   # added to every post; '' clears it
+kongkow post publish hello --to tg --no-signature
 kongkow post publish hello --to @launch --next-slot
 kongkow schedule list --status failed
 kongkow schedule edit ID --at '2030-01-02 09:00'

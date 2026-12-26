@@ -54,6 +54,10 @@ func publishLimits(p string) (text, images, imageBytes int) {
 	return 0, 0, 0
 }
 
+// PostText is the text a post sends to d: the title, the body and, where
+// d cannot take the images, their paths.
+func PostText(d *store.Channel, c Content) string { return postText(d, c) }
+
 // CheckLength says whether c fits the text limit of d's network.
 func CheckLength(d *store.Channel, c Content) error {
 	limit, _, _ := publishLimits(d.Provider)

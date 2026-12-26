@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -74,6 +75,29 @@ func checkBody(body, stored string) error {
 		return nil
 	}
 	return out.Usage("the body holds a control character or one that reorders text; only line breaks and tabs are kept")
+}
+
+// maxSignature is the longest signature a channel takes, in characters.
+const maxSignature = 500
+
+// checkSignature refuses a --signature that a post body would refuse (a
+// control character other than a line break or a tab), one of only
+// spaces, and one longer than maxSignature. The text is kept as typed.
+// Empty is no signature; a stored value can be set again.
+func checkSignature(sig, stored string) error {
+	if sig == "" || sig == stored {
+		return nil
+	}
+	if strings.TrimSpace(sig) == "" {
+		return out.Usage("--signature holds only spaces; give text, or an empty value to clear it")
+	}
+	if n := utf8.RuneCountInString(sig); n > maxSignature {
+		return out.Usage("--signature has %d characters; it takes at most %d", n, maxSignature)
+	}
+	if err := checkBody(sig, ""); err != nil {
+		return out.Usage("--signature holds a control character or one that reorders text; only line breaks and tabs are kept")
+	}
+	return nil
 }
 
 // notInLine reports whether r has no place in one line of plain text: a C0

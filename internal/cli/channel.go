@@ -64,8 +64,8 @@ func providerCmd(p provider) *cobra.Command {
 
 // channelFlags are the flags of `add` and `edit`.
 type channelFlags struct {
-	where, credential, slots, notes, tags string
-	protected                             bool
+	where, credential, slots, notes, tags, signature string
+	protected                                        bool
 }
 
 func (f *channelFlags) bind(c *cobra.Command, p provider, edit bool) {
@@ -81,6 +81,11 @@ func (f *channelFlags) bind(c *cobra.Command, p provider, edit bool) {
 	}
 	c.Flags().StringVar(&f.slots, "slots", "", slots)
 	c.Flags().BoolVar(&f.protected, "protected", false, "edits, removal, publishing and replies need a person (experimental: see SECURITY.md)")
+	signature := "text added to the end of every post published on the channel, counted in its length check"
+	if edit {
+		signature += "; empty clears it"
+	}
+	c.Flags().StringVar(&f.signature, "signature", "", signature)
 	c.Flags().StringVar(&f.notes, "notes", "", "free text")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 }
@@ -207,6 +212,9 @@ func channelAddCmd(p provider) *cobra.Command {
 			if err := checkTexts("tags", tags, nil); err != nil {
 				return err
 			}
+			if err := checkSignature(f.signature, ""); err != nil {
+				return err
+			}
 			slots, err := parseSlots(f.slots)
 			if err != nil {
 				return err
@@ -214,7 +222,7 @@ func channelAddCmd(p provider) *cobra.Command {
 			now := time.Now().UTC()
 			ch := &store.Channel{
 				Name: name, Provider: p.name, Protected: f.protected, Slots: slots,
-				Tags: tags, Notes: f.notes, CreatedAt: now, UpdatedAt: now,
+				Tags: tags, Notes: f.notes, Signature: f.signature, CreatedAt: now, UpdatedAt: now,
 			}
 			if err := setWhere(ch, f.where); err != nil {
 				return err
@@ -466,6 +474,12 @@ func channelEditCmd(p provider) *cobra.Command {
 						return err
 					}
 					ch.Notes = f.notes
+				}
+				if changed("signature") {
+					if err := checkSignature(f.signature, ch.Signature); err != nil {
+						return err
+					}
+					ch.Signature = f.signature
 				}
 				if changed("tags") {
 					tags := splitCSV(f.tags)
