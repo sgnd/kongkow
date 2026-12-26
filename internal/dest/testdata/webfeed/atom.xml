@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atom, after the examples of RFC 4287 section 1.1 (https://www.rfc-editor.org/rfc/rfc4287#section-1.1) -->
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Feed</title>
+  <link href="https://example.org/"/>
+  <updated>2003-12-13T18:30:02Z</updated>
+  <id>urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6</id>
+  <entry>
+    <title>Atom-Powered Robots Run Amok</title>
+    <link href="https://example.org/2003/12/13/atom03"/>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <updated>2003-12-13T18:30:02Z</updated>
+  </entry>
+  <entry>
+    <title type="html">Less &lt;em&gt;than&lt;/em&gt; obvious</title>
+    <link rel="edit" href="https://example.org/edit/2"/>
+    <link rel="alternate" type="text/html" href="https://example.org/2003/12/14/two"/>
+    <id>tag:example.org,2003:3.2397</id>
+  </entry>
+  <entry>
+    <title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">An <b>xhtml</b> title</div></title>
+    <link rel="enclosure" href="https://example.org/audio.mp3"/>
+    <id>tag:example.org,2003:3.2398</id>
+  </entry>
+</feed>

@@ -545,6 +545,11 @@ func channelRenameCmd(p provider) *cobra.Command {
 				for _, gr := range s.Groups {
 					gr.Channels = renamed(gr.Channels, name, to)
 				}
+				for _, src := range s.Sources {
+					if i := slices.Index(src.To, name); i >= 0 {
+						src.To[i] = to
+					}
+				}
 				for _, post := range s.Posts {
 					if v, ok := post.Variants[name]; ok {
 						delete(post.Variants, name)
@@ -605,6 +610,10 @@ func channelRemoveCmd(p provider) *cobra.Command {
 				}
 				for _, gr := range s.Groups {
 					gr.Channels = slices.DeleteFunc(gr.Channels, func(n string) bool { return n == name })
+				}
+				for _, src := range s.Sources {
+					// a source left with no channel keeps its posts as drafts
+					src.To = slices.DeleteFunc(src.To, func(n string) bool { return n == name })
 				}
 				for _, post := range s.Posts {
 					// a post's text for a channel goes with it

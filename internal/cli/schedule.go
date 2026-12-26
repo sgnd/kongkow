@@ -360,9 +360,14 @@ var stopPoll = time.Second
 type roundResult struct {
 	Ran     []*store.Item `json:"ran"`
 	Pending int           `json:"pending"`
+	// Sources are the feeds read this round (docs/design/posts-from-feed.md).
+	Sources []sourceResult `json:"sources,omitempty"`
 }
 
 func (r roundResult) Text(w *out.Lines) {
+	for _, s := range r.Sources {
+		s.Text(w)
+	}
 	if len(r.Ran) == 0 {
 		w.Linef("nothing was due; %s pending", countOf(r.Pending, "item"))
 		return
@@ -385,7 +390,9 @@ tests the credential of every channel with a due item; a bad one fails
 those items without sending. An item for a protected channel is sent only
 when a person said yes to it and the post, its image files included, has
 not changed since; the scheduler's own --yes does not count. A failed item
-writes a NOTICE line and is never retried by itself.`,
+writes a NOTICE line and is never retried by itself. Each round first reads
+the sources that are due (` + "`kongkow source`" + `) and schedules their new items
+for the same round.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !once && every < minEvery {
@@ -478,6 +485,10 @@ func runScheduler(ctx context.Context, every time.Duration) error {
 // oneRound sends what is due. With always it prints its result even when
 // nothing ran; it exits 1 when an item failed.
 func oneRound(ctx context.Context, always bool) error {
+	srcs, err := readDueSources(ctx)
+	if err != nil {
+		return err
+	}
 	ran, err := runDue(ctx)
 	_ = store.WriteFileAtomic(store.Path(lastRoundFile), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
 	if err != nil {
@@ -487,13 +498,13 @@ func oneRound(ctx context.Context, always bool) error {
 	if err != nil {
 		return err
 	}
-	r := roundResult{Ran: ran}
+	r := roundResult{Ran: ran, Sources: srcs}
 	for _, it := range st.Items {
 		if it.Status == store.Pending {
 			r.Pending++
 		}
 	}
-	if always || len(ran) > 0 {
+	if always || len(ran) > 0 || len(srcs) > 0 {
 		out.P.Print("schedule start", r, nil)
 	}
 	printNotices(ran)

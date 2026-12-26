@@ -421,7 +421,24 @@
     "ran[].result",
     "ran[].status",
     "ran[].updated_at",
-    "ran[].url"
+    "ran[].url",
+    "sources",
+    "sources[].error",
+    "sources[].new",
+    "sources[].posts",
+    "sources[].posts[].link",
+    "sources[].posts[].not_sent",
+    "sources[].posts[].not_sent[].channel",
+    "sources[].posts[].not_sent[].reason",
+    "sources[].posts[].post",
+    "sources[].posts[].scheduled",
+    "sources[].posts[].text",
+    "sources[].posts[].title",
+    "sources[].skipped",
+    "sources[].skipped[].reason",
+    "sources[].skipped[].title",
+    "sources[].source",
+    "sources[].status"
   ],
   "schedule stop": [
     "action"
@@ -452,6 +469,56 @@
     "global_flags[].short",
     "global_flags[].type",
     "global_flags[].usage"
+  ],
+  "source add": [
+    "action",
+    "name"
+  ],
+  "source check": [
+    "error",
+    "new",
+    "posts",
+    "posts[].link",
+    "posts[].not_sent",
+    "posts[].not_sent[].channel",
+    "posts[].not_sent[].reason",
+    "posts[].post",
+    "posts[].scheduled",
+    "posts[].text",
+    "posts[].title",
+    "skipped",
+    "skipped[].reason",
+    "skipped[].title",
+    "source",
+    "status"
+  ],
+  "source list": [
+    "sources",
+    "sources[].last_check",
+    "sources[].last_error",
+    "sources[].name",
+    "sources[].no_publish",
+    "sources[].to",
+    "sources[].url"
+  ],
+  "source remove": [
+    "action",
+    "name"
+  ],
+  "source show": [
+    "created_at",
+    "every_minutes",
+    "last_check",
+    "last_error",
+    "name",
+    "no_publish",
+    "notes",
+    "posted",
+    "seeded",
+    "seen",
+    "to",
+    "updated_at",
+    "url"
   ],
   "status": [
     "failed",

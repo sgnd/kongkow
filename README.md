@@ -10,7 +10,7 @@ tokens for each network somewhere else again. Kongkow keeps all of it on
 your own computer, behind one command that you and an AI agent (Claude
 Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 
-- **One place** for posts, channels, groups and bookmarks.
+- **One place** for posts, channels, groups, bookmarks and the web feeds that become posts.
 - **Write once, send to many.** Telegram, Mastodon, Bluesky and a file
   folder today, with images on Mastodon and Bluesky. Dry-run first, then
   publish.
@@ -145,6 +145,7 @@ new commands.
 | `credential list` | Every credential: kind, host, when it changed, the channels that use it; never a value |
 | `group create / edit / list / show / rename / remove` | Group posts and channels; `--to @GROUP` publishes to a group's channels |
 | `bookmark add / edit / list / show / rename / remove` | Keep links |
+| `source add / list / show / check / remove` | Turn the new items of an RSS or Atom feed into posts, sent by the scheduler or kept with `--no-publish`; the first read posts nothing (on main, not yet in a release) |
 | `list` | Everything, one line each |
 | `test` | Test every channel, or those named |
 | `status` | Whether the scheduler runs, what is next, what failed |
@@ -172,7 +173,7 @@ so a dead one shows up before the post is due.
 
 ## Privacy
 
-No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `channel PROVIDER messages`, the replies you send with `channel PROVIDER reply` (`feed`, `messages` and `reply` are on main, not yet in a release), `test`, the scheduler before each round, and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
+No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `channel PROVIDER messages`, the replies you send with `channel PROVIDER reply` (`feed`, `messages` and `reply` are on main, not yet in a release), `test`, the scheduler before each round, the web feeds of `source` (read by the scheduler at most every 15 minutes, and by `source check`), and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 
