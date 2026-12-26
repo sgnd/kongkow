@@ -46,6 +46,7 @@ kongkow
     token | password    add  edit  list  show  rename  remove
   group       create  edit  list  show  rename  remove
   bookmark    add  edit  list  show  rename  remove
+  source      add  list  show  pull  remove
   status  export  import                                cross-type
   agent
     skill   install  uninstall
@@ -78,7 +79,7 @@ komando's; kongkow adds only `publish`.
 
 | Verb | The one meaning | Where |
 |---|---|---|
-| `add` | put a thing that exists elsewhere into kongkow | channel, credential, bookmark |
+| `add` | put a thing that exists elsewhere into kongkow | channel, credential, bookmark, source |
 | `create` | make a new thing | post, group |
 | `list` | list the things of the level you are at | top, every provider, every noun |
 | `show` | everything about one thing | every provider, every noun |
@@ -94,6 +95,7 @@ komando's; kongkow adds only `publish`.
 | `start` / `stop` | make something run / stop running | schedule, agent mcp |
 | `status` | the state of what runs | top |
 | `check` | compare with a stored value; change nothing | audit |
+| `pull` | read a source now and turn its new items into posts | source |
 | `install` / `uninstall` | put the skill into an agent / take it out | agent skill |
 | `get` / `set` | read / write one setting | config |
 | `import` / `export` | load / save kongkow's own list | top, audit (export only) |
@@ -127,7 +129,7 @@ section 6. Times are RFC 3339 or `YYYY-MM-DD HH:MM` in local time.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `list` | `[--tags A,B]` | Names and one line each of every channel, post, group, bookmark and credential. Credential values never. |
+| `list` | `[--tags A,B]` | Names and one line each of every channel, post, group, bookmark, source and credential. Credential values never. |
 | `test` | `[NAME\|@GROUP\|PATTERN ...]`, none means every channel | Runs each channel's `test`. Exit 0 only when all pass; the data lists each result. |
 | `config get` | `KEY` | Prints one setting. |
 | `config set` | `KEY VALUE` | Changes one setting. A safety setting is person only. |
@@ -247,6 +249,8 @@ printed by `post publish`.
 
 Before each round the scheduler tests the credential of every channel that
 has a due item, and reports a bad one without sending.
+Each round first reads the sources that are due (section 5.10) and
+schedules their new items for that round.
 
 ### 5.5 credential
 
@@ -327,6 +331,23 @@ publish person only.
 The text that tells an agent how to use kongkow lives in the skill file
 that `agent skill install` writes. There is no `guide` command.
 
+### 5.10 source
+
+A source is an RSS 2.0 or Atom feed whose new items become posts.
+[posts-from-feed.md](posts-from-feed.md) holds the rules.
+
+| Command | Arguments and flags | Does |
+|---|---|---|
+| `source add NAME` | `--url URL` (required, https), `--to CHANNEL,CHANNEL` (required, channel names), `--no-publish`, `--every DURATION` (default `1h`, at least `15m`), `--notes TEXT` | Saves the source. Fetches nothing. A protected channel in `--to` needs a person's `--yes`; an agent is refused. |
+| `source list` | | Lists sources: feed, channels, last read, last error. |
+| `source show NAME` | | Every field, the count of items seen and of posts made, the last read and its error. |
+| `source pull NAME` | | Reads the feed now (at most once in 15 minutes, `SOURCE_TOO_SOON`) and turns each new item into a post, scheduled now to each channel. The first read takes the items there are and posts none. `--dry-run` reads the feed and shows the posts, and changes nothing. |
+| `source remove NAME` | | Forgets the source. The posts it made stay. |
+
+`source edit` and `source rename` are not built: remove the source and add
+it again. That reads the feed once more as a first read, so it posts
+nothing.
+
 ## 6. Person only
 
 An agent is a process with one of the agent variables set
@@ -363,6 +384,9 @@ fails when a path has no row here.
 | `agent skill install`, `uninstall` with `--project` or `--dry-run` | allowed | allowed |
 | `agent skill install`, `uninstall` home-wide | refused | allowed |
 | `agent mcp start`, `agent mcp stop` | allowed | allowed |
+| `source add` with no protected channel in `--to` | allowed | allowed |
+| `source add` with a protected channel in `--to` | refused | `--yes` |
+| `source list`, `show`, `pull`, `remove` | allowed | allowed |
 
 Why `channel P add` with a credential and the target flags are person only: a channel pairs
 a stored credential with a place to send it. An agent that could choose the
@@ -396,6 +420,7 @@ Records in `data`:
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |
 | bookmark | `name`, `url`, `title`, `tags`, `notes`, `created_at`, `updated_at` |
+| source | `name`, `url`, `to`, `no_publish`, `every_minutes`, `seeded`, `seen` (a count), `posted`, `more`, `last_check`, `last_error`, `notes`, `created_at`, `updated_at` |
 
 A test fails when any output holds a contract 1 field name.
 
@@ -416,6 +441,8 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CREDENTIAL_IN_USE` | 8 | removing a credential a channel uses | new |
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
+| `SOURCE_NOT_FOUND` | 3 | no source has the name | new, with `source` |
+| `SOURCE_TOO_SOON` | 8 | `source pull` less than 15 minutes after the last read | new, with `source` |
 | `SCHEDULE_NOT_PENDING` | 8 | editing or removing an item that is done | `JOB_NOT_PENDING` |
 | `SCHEDULER_RUNNING` | 8 | a second `schedule start` in one home, or the move of a v0.3.0 store while a scheduler of either version sends | new |
 | `POST_SCHEDULED` | 8 | removing a post with a pending item | new |

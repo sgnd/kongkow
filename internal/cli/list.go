@@ -48,7 +48,7 @@ func listCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List every channel, post, group, bookmark and credential, one line each",
+		Short:   "List every channel, post, group, bookmark, source and credential, one line each",
 		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			want := splitCSV(tags)
@@ -89,7 +89,10 @@ func listCmd() *cobra.Command {
 					r.Items = append(r.Items, listItem{Type: "bookmark", Name: b.Name, Info: b.URL})
 				}
 			}
-			if len(want) == 0 { // a credential has no tags
+			if len(want) == 0 { // a source and a credential have no tags
+				for _, v := range st.SortedSources() {
+					r.Items = append(r.Items, listItem{Type: "source", Name: v.Name, Info: v.URL})
+				}
 				creds, err := credentialRows("")
 				if err != nil {
 					return err

@@ -113,7 +113,7 @@ flag on the command line.
 - `kongkow group remove`: Forget a group; its posts and channels stay
 - `kongkow group rename`: Rename a group
 - `kongkow group show`: Show a group and its members, by kind
-- `kongkow list`: List every channel, post, group, bookmark and credential, one line each
+- `kongkow list`: List every channel, post, group, bookmark, source and credential, one line each
 - `kongkow post create`: Save a new post
 - `kongkow post edit`: Change a post; an empty value clears a field
 - `kongkow post list`: List posts
@@ -128,6 +128,11 @@ flag on the command line.
 - `kongkow schedule start`: Run the scheduler in the foreground: send what is due, then wait
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit
 - `kongkow schema`: Every command with its flags and data fields, every error code and exit code, machine-readable
+- `kongkow source add`: Add a feed whose new items become posts published to --to channels
+- `kongkow source pull`: Read a source now and turn its new items into posts; --dry-run shows them and posts nothing
+- `kongkow source list`: List sources
+- `kongkow source remove`: Forget a source; the posts it made stay
+- `kongkow source show`: Show one source: its feed, channels, last read, last error and the items seen
 - `kongkow status`: Whether the scheduler runs, the next items and those that failed in the last 7 days; it only shows
 - `kongkow test`: Test channels: each one's own test; none named tests every channel
 - `kongkow version`: Print Kongkow's version, its output contract and its home folder

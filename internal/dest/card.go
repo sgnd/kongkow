@@ -187,33 +187,61 @@ func cardLink(text string) string {
 	return strings.TrimRight(text[m[0]:m[1]], ".,;:!?)'")
 }
 
-// get fetches u and returns at most limit bytes of its body and its
-// Content-Type; cut says whether the body went on past limit.
-func (f *cardFetcher) get(ctx context.Context, u *url.URL, limit int64) (body []byte, ctype string, cut bool, err error) {
+// fetched is what do read: the status, the headers, at most the limit of
+// the body, and whether the body went on past it.
+type fetched struct {
+	Status int
+	Header http.Header
+	Body   []byte
+	Cut    bool
+}
+
+// do fetches u under the rules of this file with the request headers hdr,
+// and reads at most limit bytes of the body.
+func (f *cardFetcher) do(ctx context.Context, u *url.URL, limit int64, hdr http.Header) (*fetched, error) {
 	if err := checkCardURL(u); err != nil {
-		return nil, "", false, err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, "", false, err
+		return nil, err
 	}
-	req.Header.Set("User-Agent", cardUserAgent)
+	for k, vs := range hdr {
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
+	}
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return nil, "", false, err
+		return nil, err
 	}
 	defer resp.Body.Close()
+	r := &fetched{Status: resp.StatusCode, Header: resp.Header}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", false, out.Errorf("the page answered %d", resp.StatusCode)
+		return r, nil
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, "", false, err
+		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return b[:limit], resp.Header.Get("Content-Type"), true, nil
+		b, r.Cut = b[:limit], true
 	}
-	return b, resp.Header.Get("Content-Type"), false, nil
+	r.Body = b
+	return r, nil
+}
+
+// get fetches u and returns at most limit bytes of its body and its
+// Content-Type; cut says whether the body went on past limit.
+func (f *cardFetcher) get(ctx context.Context, u *url.URL, limit int64) (body []byte, ctype string, cut bool, err error) {
+	r, err := f.do(ctx, u, limit, http.Header{"User-Agent": {cardUserAgent}})
+	if err != nil {
+		return nil, "", false, err
+	}
+	if r.Status != http.StatusOK {
+		return nil, "", false, out.Errorf("the page answered %d", r.Status)
+	}
+	return r.Body, r.Header.Get("Content-Type"), r.Cut, nil
 }
 
 // fetch builds the card for link: the page's og:title, og:description and

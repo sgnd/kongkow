@@ -25,6 +25,8 @@ var errorCodes = map[string]int{
 	"BOOKMARK_NOT_FOUND":      out.ExitNotFound,
 	"CREDENTIAL_NOT_FOUND":    out.ExitNotFound,
 	"SCHEDULE_NOT_FOUND":      out.ExitNotFound,
+	"SOURCE_NOT_FOUND":        out.ExitNotFound,
+	"SOURCE_TOO_SOON":         out.ExitConflict,
 	"CREDENTIAL_KIND":         out.ExitUsage,
 	"CREDENTIAL_IN_USE":       out.ExitConflict,
 	"CREDENTIAL_NOT_FOR_HOST": out.ExitPolicy,

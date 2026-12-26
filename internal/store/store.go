@@ -23,6 +23,7 @@ const (
 	KindGroup    = "group"
 	KindBookmark = "bookmark"
 	KindSchedule = "schedule"
+	KindSource   = "source"
 )
 
 // Post is local content waiting to be published. The groups it belongs to
@@ -131,6 +132,38 @@ const (
 	HeldLocal = "local"
 )
 
+// Source is a web feed (RSS 2.0 or Atom) whose new items become posts
+// (docs/design/posts-from-feed.md).
+type Source struct {
+	Name string   `json:"name"`
+	URL  string   `json:"url"`
+	To   []string `json:"to"` // channel names
+	// NoPublish keeps the posts it makes unsent: nothing is scheduled.
+	NoPublish bool `json:"no_publish,omitempty"`
+	// Every is how often the scheduler reads the feed, in minutes.
+	Every int `json:"every_minutes"`
+	// Seen holds a digest of the key of each item already taken, newest
+	// last, at most SourceSeenMax.
+	Seen []string `json:"seen,omitempty"`
+	// Seeded: the first read is done. It takes the items there are and
+	// posts none.
+	Seeded       bool      `json:"seeded"`
+	ETag         string    `json:"etag,omitempty"`
+	LastModified string    `json:"last_modified,omitempty"`
+	LastCheck    time.Time `json:"last_check,omitzero"`
+	LastError    string    `json:"last_error,omitempty"`
+	Posted       int       `json:"posted"`
+	// More: the last read found more items than one read takes.
+	More      bool      `json:"more,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rec       Rec       `json:"-"`
+}
+
+// SourceSeenMax is how many item keys a source keeps: ten full reads.
+const SourceSeenMax = 500
+
 // Settings are kongkow's own settings (`kongkow config`).
 type Settings struct {
 	Audit       bool   `json:"audit"`
@@ -148,6 +181,7 @@ type State struct {
 	Groups    map[string]*Group
 	Bookmarks map[string]*Bookmark
 	Items     map[string]*Item
+	Sources   map[string]*Source
 	Settings  Settings
 
 	settingsRec Rec
@@ -221,6 +255,9 @@ func (s *State) init() {
 	}
 	if s.Items == nil {
 		s.Items = map[string]*Item{}
+	}
+	if s.Sources == nil {
+		s.Sources = map[string]*Source{}
 	}
 }
 
@@ -450,6 +487,10 @@ func (s *State) SortedGroups() []*Group {
 
 func (s *State) SortedBookmarks() []*Bookmark {
 	return sortedBy(s.Bookmarks, func(b *Bookmark) string { return b.Name })
+}
+
+func (s *State) SortedSources() []*Source {
+	return sortedBy(s.Sources, func(v *Source) string { return v.Name })
 }
 
 // SortedItems is every scheduled item, soonest first.
