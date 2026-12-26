@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -197,6 +198,7 @@ type sourceView struct {
 	Seeded    bool      `json:"seeded"`
 	Seen      int       `json:"seen"`
 	Posted    int       `json:"posted"`
+	More      bool      `json:"more"`
 	LastCheck time.Time `json:"last_check,omitzero"`
 	LastError string    `json:"last_error,omitempty"`
 	Notes     string    `json:"notes,omitempty"`
@@ -222,7 +224,7 @@ func sourceShowCmd() *cobra.Command {
 			}
 			out.P.Print("source show", sourceView{
 				Name: v.Name, URL: v.URL, To: v.To, NoPublish: v.NoPublish, Every: v.Every, Seeded: v.Seeded,
-				Seen: len(v.Seen), Posted: v.Posted, LastCheck: v.LastCheck, LastError: v.LastError,
+				Seen: len(v.Seen), Posted: v.Posted, More: v.More, LastCheck: v.LastCheck, LastError: v.LastError,
 				Notes: v.Notes, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 			}, nil)
 			return nil
@@ -261,8 +263,10 @@ type sourceResult struct {
 	Source string `json:"source"`
 	// Status: seeded (the first read: items taken, none posted), read,
 	// not_modified, failed; would_seed and would_read in a dry run.
-	Status  string       `json:"status"`
-	New     int          `json:"new"`
+	Status string `json:"status"`
+	New    int    `json:"new"`
+	// More: the feed held more than one read takes; the newest were read.
+	More    bool         `json:"more,omitempty"`
 	Posts   []sourcePost `json:"posts"`
 	Skipped []sourceSkip `json:"skipped,omitempty"`
 	Error   string       `json:"error,omitempty"`
@@ -329,7 +333,8 @@ before into a post, scheduled now to the source's channels: the scheduler
 sends it on its next round, under the rules of ` + "`kongkow post publish`" + `
 (length, signature, protected channels). The first read takes the items
 there are and posts none. --dry-run reads the feed and shows what would be
-posted, and changes nothing.`,
+posted, and changes nothing: it records no read, so it does not count
+toward the 15 minutes.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.Load()
@@ -402,6 +407,7 @@ func readSource(ctx context.Context, name string, now time.Time) (sourceResult, 
 			r.Status = "not_modified"
 			return nil
 		}
+		cur.More, r.More = feed.More, feed.More
 		takeItems(s, cur, feed.Items, now, &r)
 		return nil
 	})
@@ -532,7 +538,8 @@ func dueSources(st *store.State, now time.Time) []string {
 }
 
 // readDueSources reads each due source once; a failed read is recorded on
-// the source and said in a NOTICE line, and does not stop the round.
+// the source and said in a NOTICE line, and does not stop the round. A
+// source removed meanwhile is skipped; only a store error stops it.
 func readDueSources(ctx context.Context) ([]sourceResult, error) {
 	st, err := store.Load()
 	if err != nil {
@@ -542,6 +549,10 @@ func readDueSources(ctx context.Context) ([]sourceResult, error) {
 	var rs []sourceResult
 	for _, name := range dueSources(st, now) {
 		r, err := readSource(ctx, name, now)
+		var gone *out.Error
+		if errors.As(err, &gone) && gone.Code == "SOURCE_NOT_FOUND" {
+			continue // removed while the round ran
+		}
 		if err != nil {
 			return rs, err
 		}

@@ -420,7 +420,7 @@ Records in `data`:
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |
 | bookmark | `name`, `url`, `title`, `tags`, `notes`, `created_at`, `updated_at` |
-| source | `name`, `url`, `to`, `no_publish`, `every_minutes`, `seeded`, `seen` (a count), `posted`, `last_check`, `last_error`, `notes`, `created_at`, `updated_at` |
+| source | `name`, `url`, `to`, `no_publish`, `every_minutes`, `seeded`, `seen` (a count), `posted`, `more`, `last_check`, `last_error`, `notes`, `created_at`, `updated_at` |
 
 A test fails when any output holds a contract 1 field name.
 

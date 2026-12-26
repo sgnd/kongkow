@@ -3,12 +3,16 @@ package dest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/sgnd/kongkow/internal/out"
@@ -26,7 +30,8 @@ const (
 	webFeedTitleChars = 300
 	webFeedLinkBytes  = 2048
 	webFeedIDBytes    = 1024
-	webFeedDepth      = 32 // elements nested deeper make the feed refused
+	webFeedDepth      = 32   // elements nested deeper make the feed refused
+	webFeedParsed     = 5000 // items parsed for the date sort; a 2 MiB feed holds fewer
 	webFeedUserAgent  = "Kongkow feed reader"
 	atomNS            = "http://www.w3.org/2005/Atom"
 )
@@ -154,6 +159,7 @@ type rssItem struct {
 	Titles []xmlText `xml:"title"`
 	Links  []xmlText `xml:"link"`
 	GUIDs  []xmlText `xml:"guid"`
+	Dates  []xmlText `xml:"pubDate"`
 }
 
 type atomText struct {
@@ -168,16 +174,19 @@ type atomLink struct {
 }
 
 type atomEntry struct {
-	ID    string     `xml:"http://www.w3.org/2005/Atom id"`
-	Title atomText   `xml:"http://www.w3.org/2005/Atom title"`
-	Links []atomLink `xml:"http://www.w3.org/2005/Atom link"`
+	ID        string     `xml:"http://www.w3.org/2005/Atom id"`
+	Title     atomText   `xml:"http://www.w3.org/2005/Atom title"`
+	Links     []atomLink `xml:"http://www.w3.org/2005/Atom link"`
+	Updated   string     `xml:"http://www.w3.org/2005/Atom updated"`
+	Published string     `xml:"http://www.w3.org/2005/Atom published"`
 }
 
 // ParseWebFeed reads an RSS 2.0 or Atom feed strictly: a document type
 // declaration (and so any entity it declares) is refused, an entity other
-// than XML's five is an error, the text must be UTF-8, elements nest at
-// most webFeedDepth deep, and at most WebFeedItems items are read, in the
-// feed's order. more says the feed held more.
+// than XML's five is an error, the text must be UTF-8, and elements nest at
+// most webFeedDepth deep. When every item has a date the items are sorted
+// newest first (a feed may list the oldest first); else the feed's order
+// stands. The first WebFeedItems are kept; more says the feed held more.
 func ParseWebFeed(r io.Reader) (items []WebFeedItem, more bool, err error) {
 	d := xml.NewDecoder(r)
 	d.Strict = true
@@ -187,6 +196,7 @@ func ParseWebFeed(r io.Reader) (items []WebFeedItem, more bool, err error) {
 	kind := ""
 	depth := 0
 	items = []WebFeedItem{}
+	var dates []time.Time
 	for {
 		tok, err := d.Token()
 		if errors.Is(err, io.EOF) {
@@ -224,18 +234,20 @@ func ParseWebFeed(r io.Reader) (items []WebFeedItem, more bool, err error) {
 					return nil, false, out.Errorf("the feed is not well-formed XML in UTF-8")
 				}
 				it = rssToItem(ri)
+				dates = append(dates, rssDate(ri))
 			case kind == "atom" && t.Name.Local == "entry" && t.Name.Space == atomNS:
 				var ae atomEntry
 				if err := d.DecodeElement(&ae, &t); err != nil {
 					return nil, false, out.Errorf("the feed is not well-formed XML in UTF-8")
 				}
 				it = atomToItem(ae)
+				dates = append(dates, atomDate(ae))
 			default:
 				continue
 			}
 			depth-- // DecodeElement read the end of the element
-			if len(items) == WebFeedItems {
-				return items, true, nil
+			if len(items) == webFeedParsed {
+				return newest(items, dates), true, nil
 			}
 			items = append(items, it)
 		}
@@ -243,7 +255,63 @@ func ParseWebFeed(r io.Reader) (items []WebFeedItem, more bool, err error) {
 	if kind == "" {
 		return nil, false, out.Errorf("the address is not an RSS 2.0 or Atom feed")
 	}
-	return items, false, nil
+	more = len(items) > WebFeedItems
+	return newest(items, dates), more, nil
+}
+
+// newest is the first WebFeedItems of items, newest first by dates when
+// every item has one, else in the feed's order.
+func newest(items []WebFeedItem, dates []time.Time) []WebFeedItem {
+	if !slices.ContainsFunc(dates, time.Time.IsZero) {
+		idx := make([]int, len(items))
+		for i := range idx {
+			idx[i] = i
+		}
+		slices.SortStableFunc(idx, func(a, b int) int { return dates[b].Compare(dates[a]) })
+		sorted := make([]WebFeedItem, len(items))
+		for i, j := range idx {
+			sorted[i] = items[j]
+		}
+		items = sorted
+	}
+	if len(items) > WebFeedItems {
+		items = items[:WebFeedItems]
+	}
+	return items
+}
+
+// rssDates are the forms of RFC 822 dates feeds use for pubDate.
+var rssDates = []string{time.RFC1123Z, time.RFC1123, time.RFC822Z, time.RFC822,
+	"Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "2 Jan 2006 15:04:05 -0700", "Mon, 02 Jan 2006 15:04 -0700"}
+
+func rssDate(ri rssItem) time.Time {
+	d, _ := own(ri.Dates)
+	v := strings.TrimSpace(d.Text)
+	for _, f := range rssDates {
+		if t, err := time.Parse(f, v); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+// atomDate is atom:updated, which every entry has (RFC 4287, 4.1.2), else
+// atom:published.
+func atomDate(ae atomEntry) time.Time {
+	for _, v := range []string{ae.Updated, ae.Published} {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(v)); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+// inert keeps a feed title from acting in a post: "@" becomes the
+// full-width "＠" and "://" becomes "：//", so the title mentions no account
+// and holds no link a network would turn into a mention, a link or a card.
+// The item's link, after the title, is the only link of the post.
+func inert(s string) string {
+	return strings.NewReplacer("@", "\uff20", "://", "\uff1a//").Replace(s)
 }
 
 // own is the text of the first element of list in no namespace.
@@ -298,18 +366,17 @@ func atomToItem(ae atomEntry) WebFeedItem {
 }
 
 // finish cleans and caps an item's fields and says why it gives no post:
-// no link, a link that is not https, or one too long.
+// no link, a link that is not https, or one too long. A key longer than
+// webFeedIDBytes is replaced by the digest of all of it.
 func finish(it WebFeedItem) WebFeedItem {
-	if len(it.Key) > webFeedIDBytes {
-		it.Key = it.Key[:webFeedIDBytes]
-	}
 	if it.Key == "" {
 		it.Key = it.Link
-		if len(it.Key) > webFeedIDBytes {
-			it.Key = it.Key[:webFeedIDBytes]
-		}
 	}
-	it.Title = capRunes(cleanFeedText(it.Title, true), webFeedTitleChars)
+	if len(it.Key) > webFeedIDBytes {
+		h := sha256.Sum256([]byte(it.Key))
+		it.Key = "sha256:" + hex.EncodeToString(h[:])
+	}
+	it.Title = capRunes(inert(cleanFeedText(it.Title, true)), webFeedTitleChars)
 	switch {
 	case it.Key == "":
 		it.Skip = "the item has no id and no link"

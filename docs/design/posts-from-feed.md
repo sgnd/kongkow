@@ -31,8 +31,11 @@ kongkow source remove blog            # the posts it made stay
 
 1. Fetch the feed under the fetch rules below, with the validators of
    the last read. A 304 ends the read: nothing is new.
-2. Parse at most 50 items, the first in the feed's order (feeds list the
-   newest first).
+2. Parse the items. When every item has a date (RSS `pubDate`, Atom
+   `updated`, else `published`) they are sorted newest first, since a
+   feed may list the oldest first; otherwise the feed's order stands.
+   The newest 50 are kept. When the feed holds more, the read and the
+   source say `more`.
 3. Inside one store transaction, oldest item first: an item whose key is
    in the source's list of seen items is skipped. Each other item is
    added to that list, and becomes a post.
@@ -60,6 +63,15 @@ one post. One read makes at most 10 posts, from the oldest new items, so a
 feed that changes the key of every item at once cannot flood the
 channels.
 
+## The title cannot mention or link
+
+The title is the site's text, and Bluesky and Mastodon turn `@handle` and
+`https://...` in a post into a mention, a link and (on Bluesky) the link
+card. In a feed title, `@` becomes the full-width `＠` and `://` becomes
+`：//`. The title then mentions no account and links nowhere: the
+item's link, after the title, is the only link of the post, and the
+Bluesky card is built for it.
+
 ## The first read posts nothing
 
 The first read of a new source takes every item the feed lists and
@@ -77,7 +89,7 @@ a source and adding it again makes a new first read.
 |---|---|
 | The scheduler | On each round, every source whose last read is at least its `--every` ago (default 1 hour). The scheduler reads the due sources before it sends the due items |
 | `source pull NAME` | Now, unless the last read was less than 15 minutes ago (`SOURCE_TOO_SOON`, exit 8) |
-| `source pull NAME --dry-run` | Now, under the same 15 minutes; it records nothing |
+| `source pull NAME --dry-run` | Now, under the same 15 minutes; it records no read, so it does not count toward them |
 | `schedule start --once --dry-run` | Never: a dry round reads no feed |
 
 `--every` is at least 15 minutes. Each read sends `If-None-Match` with
@@ -88,6 +100,8 @@ that is not one line of printable ASCII up to 256 bytes is not kept.
 A failed read is kept on the source (`last_error`, shown by `source show`
 and `source list`), writes a NOTICE line, and does not stop the round:
 the due items are still sent. The scheduler tries again after `--every`.
+A source removed while a round reads it is skipped; only a store error
+stops the round.
 
 ## Protected channels and agents
 
@@ -138,7 +152,8 @@ headers and the size limit differ.
 | Items | At most 50 per read |
 | Title | RSS `title` in no namespace (not `media:title`); Atom `title`, made plain when its type is `html` or `xhtml`. Cleaned as feed text (control, invisible and bidirectional characters out, one line), at most 300 characters |
 | Link | RSS `link` in no namespace, else a `guid` that is a permalink (`isPermaLink` is not `false`); Atom `link` with `rel="alternate"` or no `rel` (RFC 4287, section 4.2.7.2) |
-| Key | RSS `guid` or Atom `id`, else the link; at most 1024 bytes |
+| Key | RSS `guid` or Atom `id`, else the link; a key over 1024 bytes is replaced by the SHA-256 of all of it |
+| Order | Newest first by date when every item has one, else the feed's order; at most 50 kept |
 
 ## Items that give no post
 
@@ -161,7 +176,7 @@ would post an address the site never gave.
 `source pull` and each round of `schedule start` that read a source
 print a `sourceResult`: `source`, `status` (`seeded`, `read`,
 `not_modified`, `failed`; `would_seed` and `would_read` in a dry run),
-`new`, `posts` (each with `post`, `title`, `link`, `scheduled`,
+`new`, `more`, `posts` (each with `post`, `title`, `link`, `scheduled`,
 `not_sent`, and `text` in a dry run), `skipped`, `error`. A round adds
 `sources` to its data. `kongkow schema` lists the fields.
 

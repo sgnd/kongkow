@@ -424,6 +424,7 @@
     "ran[].url",
     "sources",
     "sources[].error",
+    "sources[].more",
     "sources[].new",
     "sources[].posts",
     "sources[].posts[].link",
@@ -485,6 +486,7 @@
   ],
   "source pull": [
     "error",
+    "more",
     "new",
     "posts",
     "posts[].link",
@@ -510,6 +512,7 @@
     "every_minutes",
     "last_check",
     "last_error",
+    "more",
     "name",
     "no_publish",
     "notes",

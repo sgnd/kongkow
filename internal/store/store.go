@@ -153,10 +153,12 @@ type Source struct {
 	LastCheck    time.Time `json:"last_check,omitzero"`
 	LastError    string    `json:"last_error,omitempty"`
 	Posted       int       `json:"posted"`
-	Notes        string    `json:"notes,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	Rec          Rec       `json:"-"`
+	// More: the last read found more items than one read takes.
+	More      bool      `json:"more,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Rec       Rec       `json:"-"`
 }
 
 // SourceSeenMax is how many item keys a source keeps: ten full reads.

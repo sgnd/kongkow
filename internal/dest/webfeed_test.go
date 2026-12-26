@@ -148,7 +148,7 @@ func TestParseCleansAndCapsFields(t *testing.T) {
 	if got := items[0].Title; strings.ContainsAny(got, "\u202e\u200f") || len([]rune(got)) != webFeedTitleChars || !strings.HasPrefix(got, "badtitle[31m") {
 		t.Fatalf("title %q", got)
 	}
-	if len(items[0].Key) != webFeedIDBytes {
+	if !strings.HasPrefix(items[0].Key, "sha256:") || len(items[0].Key) > webFeedIDBytes {
 		t.Fatalf("key of %d bytes", len(items[0].Key))
 	}
 	if items[1].Skip == "" || items[1].Link != "" {
@@ -270,5 +270,73 @@ func TestFetchWebFeedNon200(t *testing.T) {
 	_, err := FetchWebFeed(context.Background(), s.base+"/feed", "", "")
 	if err == nil || !strings.Contains(err.Error(), "answered 404") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// A feed title is the site's text: it may not mention an account or carry
+// a link of its own. In the post body (title, line break, item link) the
+// only facet is the item's link, and the link card is built for it.
+func TestFeedTitleMakesNoMentionOrLink(t *testing.T) {
+	doc := `<rss><channel><item><title>@alice.bsky.social and @bob@mastodon.social, see https://evil.example/x or http://evil.example/y</title><link>https://blog.example/a</link></item></channel></rss>`
+	items, _, err := ParseWebFeed(strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := items[0]
+	body := it.Title + "\n" + it.Link
+	fs := bskyFacets(body, func(string) (string, error) { return "did:plc:someone", nil })
+	if len(fs) != 1 || fs[0].Features[0]["uri"] != "https://blog.example/a" {
+		t.Fatalf("facets %+v for %q", fs, body)
+	}
+	if got := cardLink(body); got != "https://blog.example/a" {
+		t.Fatalf("card link %q", got)
+	}
+	if strings.Contains(it.Title, "@") || strings.Contains(it.Title, "://") {
+		t.Fatalf("title %q", it.Title)
+	}
+}
+
+// Items are kept newest first by their date, whatever the feed's order,
+// so a feed listed oldest first still gives its newest items.
+func TestParseSortsByDate(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<rss><channel>`)
+	for i := 1; i <= WebFeedItems+1; i++ { // oldest first
+		fmt.Fprintf(&b, `<item><title>t%d</title><link>https://a.example/%d</link><pubDate>Mon, 02 Jan 2006 15:%02d:00 +0000</pubDate></item>`, i, i, i)
+	}
+	b.WriteString(`</channel></rss>`)
+	items, more, err := ParseWebFeed(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !more || len(items) != WebFeedItems || items[0].Title != fmt.Sprintf("t%d", WebFeedItems+1) || items[WebFeedItems-1].Title != "t2" {
+		t.Fatalf("more %v, first %q, last %q", more, items[0].Title, items[len(items)-1].Title)
+	}
+	atom := `<feed xmlns="http://www.w3.org/2005/Atom">
+<entry><id>a</id><title>old</title><link href="https://a.example/a"/><updated>2020-01-01T00:00:00Z</updated></entry>
+<entry><id>b</id><title>new</title><link href="https://a.example/b"/><published>2021-01-01T00:00:00Z</published><updated>2021-01-02T00:00:00Z</updated></entry>
+</feed>`
+	items, _, err = ParseWebFeed(strings.NewReader(atom))
+	if err != nil || items[0].Title != "new" {
+		t.Fatalf("atom %+v %v", items, err)
+	}
+	// one item without a date: the feed's order stands
+	undated := `<rss><channel><item><title>x</title><link>https://a.example/x</link></item><item><title>y</title><link>https://a.example/y</link><pubDate>Mon, 02 Jan 2006 15:04:05 +0000</pubDate></item></channel></rss>`
+	items, _, _ = ParseWebFeed(strings.NewReader(undated))
+	if items[0].Title != "x" {
+		t.Fatalf("undated order %+v", items)
+	}
+}
+
+// Two keys longer than the cap that differ only past it are two items.
+func TestLongKeysAreHashedWhole(t *testing.T) {
+	long := strings.Repeat("g", 2000)
+	doc := `<rss><channel><item><title>a</title><link>https://a.example/1</link><guid>` + long + `1</guid></item><item><title>b</title><link>https://a.example/2</link><guid>` + long + `2</guid></item></channel></rss>`
+	items, _, err := ParseWebFeed(strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items[0].Key == items[1].Key || len(items[0].Key) > webFeedIDBytes {
+		t.Fatalf("keys %q %q", items[0].Key[:20], items[1].Key[:20])
 	}
 }

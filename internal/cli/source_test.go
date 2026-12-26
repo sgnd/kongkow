@@ -22,6 +22,7 @@ type fakeWebFeed struct {
 	mu    sync.Mutex
 	items []dest.WebFeedItem
 	etag  string
+	more  bool
 	err   error
 	sent  []string // the If-None-Match of each read
 }
@@ -52,7 +53,7 @@ func useFakeFeed(t *testing.T) *fakeWebFeed {
 		if f.etag != "" && etag == f.etag {
 			return &dest.WebFeed{NotModified: true, ETag: etag}, nil
 		}
-		return &dest.WebFeed{Items: append([]dest.WebFeedItem(nil), f.items...), ETag: f.etag}, nil
+		return &dest.WebFeed{Items: append([]dest.WebFeedItem(nil), f.items...), More: f.more, ETag: f.etag}, nil
 	}
 	t.Cleanup(func() { fetchWebFeed = old })
 	return f
@@ -460,5 +461,62 @@ func TestSourceCapsPostsPerRead(t *testing.T) {
 	rewind(t, "blog")
 	if d := sourceData(t, "source", "pull", "blog"); d["new"] != 0.0 {
 		t.Fatalf("the skipped items came back: %v", d)
+	}
+}
+
+// A source removed while the scheduler reads it is skipped: the round
+// still sends what is due and exits 0.
+func TestSourceRemovedDuringARound(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
+	old := fetchWebFeed
+	fetchWebFeed = func(context.Context, string, string, string) (*dest.WebFeed, error) {
+		if err := store.Update(func(s *store.State) error { delete(s.Sources, "blog"); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return &dest.WebFeed{}, nil
+	}
+	t.Cleanup(func() { fetchWebFeed = old })
+	addDue(t, "n1", "f1")
+	run(t, 0, "schedule", "start", "--once")
+	if got := filesIn(t, outDir); len(got) != 1 {
+		t.Fatalf("the due item was not sent: %q", got)
+	}
+}
+
+// A feed that lists 51 items oldest first: a new 52nd item is posted, and
+// the source says the feed holds more than one read takes.
+func TestSourceFeedOldestFirst(t *testing.T) {
+	setupJobs(t)
+	f := useFakeFeed(t)
+	run(t, 0, "source", "add", "blog", "--url", "https://blog.example/feed.xml", "--to", "f1")
+	page := func(n int) {
+		var b strings.Builder
+		b.WriteString(`<rss><channel>`)
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(&b, `<item><title>t%d</title><link>https://blog.example/%d</link><pubDate>Mon, 02 Jan 2006 15:%02d:00 +0000</pubDate></item>`, i, i, i)
+		}
+		b.WriteString(`</channel></rss>`)
+		items, more, err := dest.ParseWebFeed(strings.NewReader(b.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		f.items, f.more = items, more
+		f.mu.Unlock()
+	}
+	page(51)
+	if d := sourceData(t, "source", "pull", "blog"); d["more"] != true {
+		t.Fatalf("first read %v", d)
+	}
+	rewind(t, "blog")
+	page(52)
+	d := sourceData(t, "source", "pull", "blog")
+	posts := d["posts"].([]any)
+	if len(posts) != 1 || posts[0].(map[string]any)["link"] != "https://blog.example/52" {
+		t.Fatalf("read %v", d)
+	}
+	if v := sourceData(t, "source", "show", "blog"); v["more"] != true {
+		t.Fatalf("show %v", v)
 	}
 }
