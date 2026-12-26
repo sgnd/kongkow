@@ -65,6 +65,26 @@ func TestVariantRefused(t *testing.T) {
 	if v := variantsOf(t, "n1"); v != nil {
 		t.Fatalf("a refused edit stored %q", v)
 	}
+	env := runJSON(t, out.ExitUsage, "post", "edit", "n1", "--for", "f1", "--body", "a\x1bb")
+	if e, _ := env["error"].(map[string]any); !strings.Contains(e["message"].(string), "text for channel f1") {
+		t.Fatalf("error %v", e)
+	}
+}
+
+// A protected channel with its own text, scheduled with a person's yes and
+// then renamed, still gets that text from the scheduler: the rename moves
+// the text and keeps the yes.
+func TestRenamedProtectedChannelSendsItsText(t *testing.T) {
+	outDir := setupJobs(t)
+	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
+	run(t, 0, "post", "edit", "n1", "--for", "f1", "--body", "own text")
+	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", time.Now().Add(time.Hour).Format(time.RFC3339), "--yes")
+	run(t, 0, "channel", "file", "rename", "f1", "g1", "--yes")
+	makeDue(t)
+	run(t, 0, "schedule", "start", "--once")
+	if got := onlyFile(t, outDir); got != "own text\n" {
+		t.Fatalf("%q", got)
+	}
 }
 
 // --for a channel that is not there is refused; removing a channel drops

@@ -295,7 +295,7 @@ func editVariant(cmd *cobra.Command, name, ch, text string) error {
 			action = "cleared"
 		} else {
 			if err := checkBody(text, p.Variants[ch]); err != nil {
-				return err
+				return out.Usage("the text for channel %s holds a control character or one that reorders text; only line breaks and tabs are kept", store.ShowName(ch))
 			}
 			if strings.TrimSpace(text) == "" {
 				return out.Usage("the text for channel %s holds only spaces; give text, or an empty --body to clear it", store.ShowName(ch))
