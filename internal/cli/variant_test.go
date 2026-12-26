@@ -203,16 +203,16 @@ func TestVariantChangedAfterTheYesIsHeld(t *testing.T) {
 func TestApprovalCoversVariant(t *testing.T) {
 	c := &store.Channel{Name: "f1"}
 	p := &store.Post{Name: "n1", Body: "b"}
-	bare := approval(p, nil, false)
-	if approval(p, c, false) != bare {
+	bare := approval(p, nil, false, false)
+	if approval(p, c, false, false) != bare {
 		t.Fatal("no variant: digest differs from the body's")
 	}
 	p.Variants = map[string]string{"f2": "x"}
-	if approval(p, c, false) != bare {
+	if approval(p, c, false, false) != bare {
 		t.Fatal("another channel's variant changed the digest")
 	}
 	p.Variants["f1"] = "y"
-	if approval(p, c, false) == bare {
+	if approval(p, c, false, false) == bare {
 		t.Fatal("the channel's variant left the digest")
 	}
 }

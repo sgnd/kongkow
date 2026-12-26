@@ -555,6 +555,9 @@ type publishRow struct {
 	Path     string    `json:"path,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	// Warning says what a sent post left out, such as a link card that
+	// could not be built.
+	Warning string `json:"warning,omitempty"`
 	// Text is what a dry run would send to the channel, its signature
 	// included.
 	Text string `json:"text,omitempty"`
@@ -582,6 +585,9 @@ func (r publishResult) Text(w *out.Lines) {
 			line = out.Sayf("%s  %s", line, row.Detail)
 		}
 		w.Linef("%s", line)
+		if row.Warning != "" {
+			w.Linef("  warning: %s", row.Warning)
+		}
 		if row.Text != "" {
 			w.Content(row.Text)
 		}
@@ -590,7 +596,7 @@ func (r publishResult) Text(w *out.Lines) {
 
 func postPublishCmd() *cobra.Command {
 	var to, at string
-	var nextSlot, noSignature bool
+	var nextSlot, noSignature, noCard bool
 	c := &cobra.Command{
 		Use:   "publish NAME",
 		Short: "Send a post to channels now, at a time, or at each channel's next free slot",
@@ -605,7 +611,10 @@ the variables its tool sets; see SECURITY.md). A channel's --signature is
 added to the end of the post and counted in its length check;
 --no-signature sends the post without it. A channel with its own text
 (post edit NAME --for CHANNEL --body TEXT) gets that text instead of the
-body, checked against that channel's limit.`,
+body, checked against that channel's limit. A Bluesky post with an https
+link gets a link card with the page's title, description and image;
+--no-card sends it without one. A card that cannot be built never stops
+the post: it is sent without the card, and the result has a warning.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -626,7 +635,7 @@ body, checked against that channel's limit.`,
 				return err
 			}
 			if at == "" && !nextSlot {
-				return publishNow(cmd, args[0], names, noSignature)
+				return publishNow(cmd, args[0], names, noSignature, noCard)
 			}
 			var rows []publishRow
 			err = store.Update(func(s *store.State) error {
@@ -638,7 +647,7 @@ body, checked against that channel's limit.`,
 				if err != nil {
 					return err
 				}
-				rows, err = addItems(s, p, chs, noSignature, func(c *store.Channel) (time.Time, error) {
+				rows, err = addItems(s, p, chs, noSignature, noCard, func(c *store.Channel) (time.Time, error) {
 					if nextSlot {
 						return nextFreeSlot(s, c, time.Now())
 					}
@@ -660,11 +669,12 @@ body, checked against that channel's limit.`,
 	c.Flags().StringVar(&at, "at", "", "send at this time (RFC 3339 or 2006-01-02 15:04, local)")
 	c.Flags().BoolVar(&nextSlot, "next-slot", false, "send at the next free slot of each channel")
 	c.Flags().BoolVar(&noSignature, "no-signature", false, "send without the channels' signatures")
+	c.Flags().BoolVar(&noCard, "no-card", false, "send a Bluesky post without a link card")
 	return depends(c)
 }
 
 // publishNow sends post to the channels names gives, one after another.
-func publishNow(cmd *cobra.Command, post string, names []string, noSignature bool) error {
+func publishNow(cmd *cobra.Command, post string, names []string, noSignature, noCard bool) error {
 	st, err := store.Load()
 	if err != nil {
 		return err
@@ -680,8 +690,9 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature boo
 	res := publishResult{Post: p.Name, Results: []publishRow{}}
 	if g.dryRun {
 		for _, c := range chs {
+			content := sendContent(p, c, noSignature, noCard)
 			res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish",
-				Text: dest.PostText(c, contentFor(p, c, noSignature))})
+				Detail: cardPlan(c, content), Text: dest.PostText(c, content)})
 		}
 		out.P.Print("post publish", res, nil)
 		return nil
@@ -689,7 +700,7 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature boo
 	failed := 0
 	var lastErr error
 	for _, c := range chs {
-		row, err := sendNow(cmd.Context(), p, c, noSignature)
+		row, err := sendNow(cmd.Context(), p, c, noSignature, noCard)
 		if err != nil {
 			failed++
 			lastErr = err
@@ -712,7 +723,7 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature boo
 // sendNow publishes p to c and keeps the result as a scheduled item, so
 // `post show` and `schedule list` show where it went. The item is claimed
 // (running) before anything is sent: a run cut off mid-send shows as stuck.
-func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature bool) (publishRow, error) {
+func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, noCard bool) (publishRow, error) {
 	row := publishRow{Channel: c.Name, Provider: c.Provider}
 	id, err := newItemID()
 	if err != nil {
@@ -721,13 +732,13 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature b
 	now := time.Now().UTC()
 	if err := store.Update(func(s *store.State) error {
 		s.Items[id] = &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
-			HeldBy: store.HeldLocal, NoSignature: noSignature, CreatedAt: now, UpdatedAt: now}
+			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, CreatedAt: now, UpdatedAt: now}
 		return nil
 	}); err != nil {
 		return row, err
 	}
 	row.ID = id
-	res, pubErr := publish(ctx, c, contentFor(p, c, noSignature))
+	res, pubErr := publish(ctx, c, sendContent(p, c, noSignature, noCard))
 	_ = store.Update(func(s *store.State) error {
 		if it := s.Items[id]; it != nil {
 			applyResult(it, res, pubErr, time.Now().UTC())
@@ -739,7 +750,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature b
 		audit("post publish", false, map[string]any{"name": p.Name, "channel": c.Name, "error": row.Error})
 		return row, pubErr
 	}
-	row.Status, row.URL, row.Path, row.Detail = store.Done, res.URL, res.Path, res.Detail
+	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, res.Warning
 	audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "provider": c.Provider})
 	return row, nil
 }
@@ -890,6 +901,23 @@ func contentFor(p *store.Post, c *store.Channel, noSignature bool) dest.Content 
 		content.Body = strings.TrimRight(content.Body, "\n") + "\n\n" + c.Signature
 	}
 	return content
+}
+
+// sendContent is contentFor with the --no-card choice: what publish sends.
+func sendContent(p *store.Post, c *store.Channel, noSignature, noCard bool) dest.Content {
+	content := contentFor(p, c, noSignature)
+	content.NoCard = noCard
+	return content
+}
+
+// cardPlan is what a dry run says about the link card of content on c;
+// nothing is fetched.
+func cardPlan(c *store.Channel, content dest.Content) string {
+	link, note := dest.CardLink(c, content)
+	if link != "" {
+		return "a link card would be attached for " + link
+	}
+	return note
 }
 
 // checkAlt refuses more alt texts than images.
