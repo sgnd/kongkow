@@ -84,7 +84,10 @@ scopes threads_basic, threads_content_publish
 
 With a short-lived token, `test` fails with `CREDENTIAL_KIND` and the
 hint "this Threads token lasts one hour; run kongkow credential token
-edit NAME --exchange". A token missing `threads_content_publish` fails
+edit NAME --exchange". `CREDENTIAL_KIND` is chosen on purpose: the
+provider needs a long-lived token, so a one-hour token is the wrong kind
+of value for it, and the fix is the same (replace the credential). No new
+code is added for it. A token missing `threads_content_publish` fails
 with `REMOTE_REFUSED` and names the missing permission.
 
 `kongkow channel threads info news`:
@@ -121,7 +124,9 @@ container.
 Base `https://graph.threads.net/v1.0`. Meta documents `graph.threads.com`
 and `graph.threads.net` as equal hosts
 ([Overview](https://developers.facebook.com/docs/threads/overview/));
-Kongkow uses `.net` only, so the credential has one host to be tied to.
+Kongkow keeps `.net` only: the vault ties a credential to exactly one
+host, and `.net` is the host the plan and the earlier Kongkow notes name;
+the examples on Meta's pages use `.com`, and either answers the same.
 The version is fixed in the code and changes only in a Kongkow release.
 
 The token goes in an `Authorization: Bearer TOKEN` header, which Meta
@@ -190,7 +195,7 @@ Every check runs for every channel in `--to` before anything is sent, as
 
 | Limit | Value | Kongkow checks | Error |
 |---|---|---|---|
-| Text | 500 characters; "emojis are counted as the number of UTF-8 bytes" ([Posts](https://developers.facebook.com/docs/threads/posts/)) | The channel's own text (title, body or variant, signature) counted with a rule that cannot count lower than Meta: a rune below U+2000 counts 1; any rune from U+2000 up (symbols, emoji, joiners, variation selectors, and also CJK) counts its UTF-8 bytes | `POST_TOO_LONG`, names the channel and the signature as today |
+| Text | 500 characters; "emojis are counted as the number of UTF-8 bytes" ([Posts](https://developers.facebook.com/docs/threads/posts/)) | The channel's own text (title, body or variant, signature) counted with a rule that cannot count lower than Meta: an ASCII character counts 1; every other character counts its UTF-8 bytes (2 to 4). Emoji below U+2000 (such as © and ®, and the keycap sequences built on ASCII digits with U+FE0F and U+20E3) are covered, because their non-ASCII parts count as bytes; accented letters and CJK lose room as the price | `POST_TOO_LONG`, names the channel and the signature as today |
 | Links | At most 5 unique URLs, counting `link_attachment`; more fails with `THREADS_API__LINK_LIMIT_EXCEEDED` ([Posts, Links](https://developers.facebook.com/docs/threads/posts/)) | Unique URLs found by the link finder the Bluesky facets use, counted case-sensitively after the trailing-punctuation trim | `TOO_MANY_LINKS` (new) |
 | Images per post | Carousel 2 to 20 ([Overview](https://developers.facebook.com/docs/threads/overview/)) | Kongkow's post holds at most 4 images (`maxImages`), so `publish_images` is 4 | `MEDIA_NOT_ALLOWED` |
 | Image file | JPEG or PNG, at most 8 MB ([Overview](https://developers.facebook.com/docs/threads/overview/)) | Sniffed type of the local file is `image/jpeg` or `image/png`; size at most 8 MiB. GIF and WebP are refused for Threads | `MEDIA_NOT_ALLOWED` |
@@ -231,10 +236,13 @@ the file the post holds.
   file and the URL): no `--media-base` on the channel while the post has
   images; an answer that is not 2xx; a `Content-Type` that is not
   `image/jpeg` or `image/png`; different bytes; more than 8 MiB.
-- Why the bytes must match: a protected channel's approval digest covers
-  the image files. Comparing the bytes keeps that yes true for what Meta
-  shows, and catches a stale or missing upload before a post goes out
-  without its picture.
+- What the byte check proves: only that the URL served the post's file
+  to Kongkow at check time. It catches a stale or missing upload before a
+  post goes out without its picture. It does not prove what Meta gets:
+  the host can answer Meta's fetch differently, and the file can change
+  between the check and Meta's fetch. The person has to trust their image
+  host. A protected channel's approval covers the local files and the
+  check result, not what the host serves later.
 - A post with images sends no `link_attachment`; Meta makes links into a
   preview only on text posts.
 - `--no-card` is a Bluesky flag. On Threads the first link of a text post
@@ -342,6 +350,9 @@ container for 24 hours.
   used by `CheckLength` for this provider only.
 - `remote_ref` on the scheduled item is additive and empty for other
   providers. `ExpiresAt` on the vault entry likewise.
+- New output fields (`remote_ref` on the scheduled item; `posts_today`,
+  `token_expires_at` and `scopes` from `info` and `test`) are added to
+  `internal/cli/data-fields.json`, which the contract test reads.
 - Docs in the same pull request: section 5.2 provider table, 5.5 kinds
   table, section 8 codes, the `channel threads add --help` setup steps,
   README channel list, the agent skill's channel list.
@@ -363,7 +374,8 @@ above; `threadsBase` points at them from `_test.go`. No test calls Meta.
 4. A stand-in that redirects `/me` to another host: no request reaches
    the other host, the call fails.
 5. Length: a table of strings at 499, 500 and 501 by the Threads rule,
-   with emoji, ZWJ sequences, flags and CJK; 501 gives `POST_TOO_LONG`
+   with emoji, ZWJ sequences, flags, CJK, ©, ® and a keycap emoji
+   (1 U+FE0F U+20E3); 501 gives `POST_TOO_LONG`
    and no request is sent.
 6. Six unique links give `TOO_MANY_LINKS` before any request; five pass;
    a repeated link counts once.
