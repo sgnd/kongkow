@@ -297,11 +297,14 @@ format by one.
 
 | Item as stored | After the step |
 |---|---|
-| No `parts`, no `remote_ref` | One part: status from the item (`done` to `sent`, `failed` to `failed`, `pending` to `not_sent`), `remote_id` and `url` from the item; `first_tried_at` and `handle_at` empty |
+| No `parts`, no `remote_ref` | One part: status from the item (`done` to `sent`, `failed` to `failed`, `pending` and `cancelled` to `not_sent`, `running` to `unknown`; an older item that failed on a timeout stays `failed` and gets no check), `remote_id` and `url` from the item; `first_tried_at` and `handle_at` empty |
 | No `parts`, with `remote_ref` (a Threads or Instagram container) | One part with `ref` = `remote_ref`, `handle_at` = `remote_ref_at`, `sent_digest` = `remote_digest`, `first_tried_at` = `remote_ref_at` |
 | `parts` already (a chain) | Parts kept as they are; `first_tried_at` = `tried_at` where empty; `key` left empty, so the old key form holds (Mastodon above); `handle_at` = `tried_at` for a part with `rkey` or `ref` |
 | Both `parts` and `remote_ref` | Not written by any version today; the step keeps the parts, puts `remote_ref` on part 1 only where part 1 has no `ref`, and otherwise keeps the item unchanged and names it in the step's report for a person |
 
+- An empty `handle_at` after the step counts as past the handle's
+  window: Kongkow looks the post up and never repeats a key it cannot
+  date, so a key the server may no longer keep is not sent again.
 - Downgrade: the raised format makes the older kongkow stop with
   `STORE_NEWER`, as every step does; the kept copy is the way back.
 - A dry run on an older store stops with `MIGRATION_PENDING`, as today.
