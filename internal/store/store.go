@@ -50,14 +50,15 @@ type Post struct {
 // provider's own field; a Facebook channel has none, and keeps its Page.
 type Channel struct {
 	Name       string    `json:"name"`
-	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | facebook | file
+	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | facebook | instagram | file
 	Chat       string    `json:"chat,omitempty"`       // telegram: the chat ID
 	Server     string    `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
 	Dir        string    `json:"dir,omitempty"`        // file: the folder
-	MediaBase  string    `json:"media_base,omitempty"` // threads: the public https folder its images are fetched from
+	MediaBase  string    `json:"media_base,omitempty"` // threads, instagram: the public https folder its images are fetched from
 	Visibility string    `json:"visibility,omitempty"` // linkedin: public or connections; empty is public
 	Member     string    `json:"member,omitempty"`     // linkedin: the member ID (userinfo sub) of its token
 	Page       *Page     `json:"page,omitempty"`       // facebook: the Page its token posts as
+	Account    *Account  `json:"account,omitempty"`    // instagram: the account its token posts as
 	Credential string    `json:"credential,omitempty"` // credential:NAME
 	Protected  bool      `json:"protected"`
 	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
@@ -70,23 +71,31 @@ type Channel struct {
 }
 
 const (
-	Telegram = "telegram"
-	Mastodon = "mastodon"
-	Bluesky  = "bluesky"
-	Threads  = "threads"
-	LinkedIn = "linkedin"
-	Facebook = "facebook"
-	File     = "file"
+	Telegram  = "telegram"
+	Mastodon  = "mastodon"
+	Bluesky   = "bluesky"
+	Threads   = "threads"
+	LinkedIn  = "linkedin"
+	Facebook  = "facebook"
+	Instagram = "instagram"
+	File      = "file"
 )
 
 // Providers are the providers of a channel, in the order help lists them.
-var Providers = []string{Telegram, Mastodon, Bluesky, Threads, LinkedIn, Facebook, File}
+var Providers = []string{Telegram, Mastodon, Bluesky, Threads, LinkedIn, Facebook, Instagram, File}
 
 // Page is the Facebook Page a channel posts as: its ID and its name, as
 // Meta's /me answered for the channel's token.
 type Page struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// Account is the Instagram professional account a channel posts as: its
+// IG ID and user name, as Meta's /me answered for the channel's token.
+type Account struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
 }
 
 // Group holds posts and channels by name.
@@ -134,7 +143,7 @@ type Item struct {
 	// protected channel; empty for any other item.
 	Approved string `json:"approved,omitempty"`
 	// RemoteRef is the network's own handle of a post that was prepared
-	// but maybe not published: a Threads container ID. A person's resend
+	// but maybe not published: a Threads or Instagram container ID. A person's resend
 	// of the same post to the same channel within 24 hours of RemoteRefAt,
 	// while RemoteDigest still matches, publishes that container instead
 	// of making a new one. Empty for other providers.

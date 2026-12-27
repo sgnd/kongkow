@@ -36,6 +36,9 @@ type FeedPost struct {
 	// ByPage, on a Facebook Page's feed: the Page wrote it. Its text is
 	// still untrusted.
 	ByPage *bool `json:"by_page,omitempty"`
+	// MediaType, on an Instagram account's media: IMAGE, VIDEO or
+	// CAROUSEL_ALBUM.
+	MediaType string `json:"media_type,omitempty"`
 }
 
 // Feed is one page of a home timeline, newest first. NextCursor reads the
@@ -43,6 +46,7 @@ type FeedPost struct {
 type Feed struct {
 	Posts      []FeedPost `json:"posts"`
 	NextCursor string     `json:"next_cursor"`
+	Warning    string     `json:"warning,omitempty"`
 }
 
 var (
@@ -51,8 +55,10 @@ var (
 )
 
 // HasFeed says whether provider p has a feed kongkow can read: a home
-// timeline, or a Facebook Page's feed.
-func HasFeed(p string) bool { return p == store.Mastodon || p == store.Bluesky || p == store.Facebook }
+// timeline, a Facebook Page's feed, or an Instagram account's own media.
+func HasFeed(p string) bool {
+	return p == store.Mastodon || p == store.Bluesky || p == store.Facebook || p == store.Instagram
+}
 
 // CheckFeedArgs checks the limit and the cursor before any call.
 func CheckFeedArgs(provider string, limit int, cursor string) error {
@@ -76,7 +82,7 @@ func cursorRe(provider string) *regexp.Regexp {
 	switch provider {
 	case store.Bluesky:
 		return blueskyCursor
-	case store.Facebook:
+	case store.Facebook, store.Instagram:
 		return fbCursor
 	}
 	return mastodonCursor
@@ -92,6 +98,8 @@ func ReadFeed(ctx context.Context, d *store.Channel, resolve ResolveToken, limit
 		return mastodonFeed(ctx, d, resolve, limit, cursor)
 	case store.Facebook:
 		return facebookFeed(ctx, d, resolve, limit, cursor)
+	case store.Instagram:
+		return instagramFeed(ctx, d, resolve, limit, cursor)
 	}
 	return blueskyFeed(ctx, d, resolve, limit, cursor)
 }

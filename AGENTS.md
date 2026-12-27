@@ -82,6 +82,17 @@ flag on the command line.
 - `kongkow channel file rename`: Rename a file channel in every scheduled item and group
 - `kongkow channel file show`: Show one file channel
 - `kongkow channel file test`: Check that the folder is there and Kongkow may write in it
+- `kongkow channel instagram add`: Add a instagram channel
+- `kongkow channel instagram edit`: Change some fields of a instagram channel
+- `kongkow channel instagram feed`: Read the newest posts of the account's own media on instagram; changes nothing
+- `kongkow channel instagram info`: Read the account and its limits from the instagram network; changes nothing
+- `kongkow channel instagram list`: List the instagram channels
+- `kongkow channel instagram messages`: Read the account's direct conversations on instagram, or the messages of one; changes nothing
+- `kongkow channel instagram remove`: Forget a instagram channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel instagram rename`: Rename a instagram channel in every scheduled item and group
+- `kongkow channel instagram reply`: Send a direct message into a conversation on instagram
+- `kongkow channel instagram show`: Show one instagram channel; its credential by name, never a value
+- `kongkow channel instagram test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel linkedin add`: Add a linkedin channel
 - `kongkow channel linkedin edit`: Change some fields of a linkedin channel
 - `kongkow channel linkedin info`: Read the account and its limits from the linkedin network; changes nothing

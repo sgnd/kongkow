@@ -109,6 +109,8 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 			why = linkedinExpiry(res.TokenExpiresAt, time.Now())
 		case store.Facebook:
 			why = facebookExpiry(res.DataAccessExpiresAt, time.Now())
+		case store.Instagram:
+			why = instagramExpiry(res.TokenExpiresAt, time.Now())
 		}
 		if why != "" {
 			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: why, warn: true})
@@ -145,6 +147,35 @@ func facebookExpiry(grant, now time.Time) out.Said {
 			out.Time(grant, "2006-01-02"))
 	}
 	return ""
+}
+
+// instagramFix is what a person does about an Instagram token that ends:
+// past its expiry Kongkow cannot refresh it.
+const instagramFix out.Said = "a person generates a new token in Meta's App Dashboard and runs `kongkow credential token edit NAME`"
+
+// instagramExpiry says why an Instagram token needs a person soon: it
+// ends within 7 days; "" when not.
+func instagramExpiry(token, now time.Time) out.Said {
+	if !token.IsZero() && token.Sub(now) < threadsWarnBefore {
+		return out.Sayf("the Instagram token expires %s; %s", out.Time(token, "2006-01-02"), instagramFix)
+	}
+	return ""
+}
+
+// instagramTokensCheck warns about Instagram tokens in the vault that
+// expire within 7 days, without the network.
+func instagramTokensCheck(list []vault.Info, now time.Time) (doctorCheck, bool) {
+	var soon []string
+	for _, i := range list {
+		if i.Provider == store.Instagram && instagramExpiry(i.ExpiresAt, now) != "" {
+			soon = append(soon, i.Name)
+		}
+	}
+	if len(soon) == 0 {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{Name: "instagram tokens", OK: false, warn: true,
+		Detail: out.Sayf("%s expire within 7 days (%s); %s", countOf(len(soon), "token"), out.List(soon), instagramFix)}, true
 }
 
 // linkedinFix is what a person does about a LinkedIn token that ends.
@@ -297,7 +328,7 @@ func doctorCmd() *cobra.Command {
 			cc := credentialsCheck()
 			add(cc.Name, cc.OK, cc.Detail)
 			if list, err := vault.List(); err == nil {
-				for _, check := range []func([]vault.Info, time.Time) (doctorCheck, bool){threadsTokensCheck, linkedinTokensCheck} {
+				for _, check := range []func([]vault.Info, time.Time) (doctorCheck, bool){threadsTokensCheck, linkedinTokensCheck, instagramTokensCheck} {
 					if tc, ok := check(list, time.Now()); ok {
 						r.optional[string(tc.Name)] = true
 						add(tc.Name, tc.OK, tc.Detail)

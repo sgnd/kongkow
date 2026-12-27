@@ -79,7 +79,7 @@ var bskyChatProxy = http.Header{"Atproto-Proxy": {"did:web:api.bsky.chat#bsky_ch
 // HasMessages says whether provider p has direct messages kongkow can read
 // and answer. Telegram has none: docs/design/direct-messages.md.
 func HasMessages(p string) bool {
-	return p == store.Mastodon || p == store.Bluesky || p == store.Facebook
+	return p == store.Mastodon || p == store.Bluesky || p == store.Facebook || p == store.Instagram
 }
 
 // CheckMessagesArgs checks the arguments of a read before any call.
@@ -96,7 +96,7 @@ func CheckMessagesArgs(provider, conversation string, limit int, cursor string) 
 	if cursor == "" {
 		return nil
 	}
-	if (provider == store.Mastodon || provider == store.Facebook) && conversation != "" {
+	if (provider == store.Mastodon || provider == store.Facebook || provider == store.Instagram) && conversation != "" {
 		return out.Errorf("%s reads a conversation whole; --cursor pages the list of conversations", provider)
 	}
 	if !cursorRe(provider).MatchString(cursor) {
@@ -118,6 +118,8 @@ func checkConversation(provider, id string, need bool) error {
 		re = blueskyConvoID
 	case store.Facebook:
 		re = fbConvID
+	case store.Instagram:
+		re = igConvID
 	}
 	if !re.MatchString(id) {
 		return out.Errorf("--conversation must be the id of a conversation from `messages`")
@@ -159,6 +161,10 @@ func replyFits(provider, text string) error {
 		if n > blueskyChatLimit || len(text) > blueskyChatBytes {
 			return out.Errorf("a bluesky message allows %d characters; this reply has %d", blueskyChatLimit, n)
 		}
+	case store.Instagram:
+		if len(text) > instagramReplyBytes {
+			return out.Errorf("an instagram message allows %d bytes of UTF-8; this reply has %d", instagramReplyBytes, len(text))
+		}
 	}
 	return nil
 }
@@ -173,6 +179,8 @@ func ReadConversations(ctx context.Context, d *store.Channel, resolve ResolveTok
 		return mastodonConversations(ctx, d, resolve, limit, cursor)
 	case store.Facebook:
 		return facebookConversations(ctx, d, resolve, limit, cursor)
+	case store.Instagram:
+		return instagramConversations(ctx, d, resolve, limit, cursor)
 	}
 	return blueskyConversations(ctx, d, resolve, limit, cursor)
 }
@@ -190,6 +198,8 @@ func ReadMessages(ctx context.Context, d *store.Channel, resolve ResolveToken, c
 		return mastodonMessages(ctx, d, resolve, conversation, limit)
 	case store.Facebook:
 		return facebookMessages(ctx, d, resolve, conversation, limit)
+	case store.Instagram:
+		return instagramMessages(ctx, d, resolve, conversation, limit)
 	}
 	return blueskyMessages(ctx, d, resolve, conversation, limit, cursor)
 }
@@ -206,6 +216,8 @@ func SendReply(ctx context.Context, d *store.Channel, resolve ResolveToken, conv
 		return mastodonReply(ctx, d, resolve, conversation, text)
 	case store.Facebook:
 		return facebookReply(ctx, d, resolve, conversation, text)
+	case store.Instagram:
+		return instagramReply(ctx, d, resolve, conversation, text)
 	}
 	return blueskyReply(ctx, d, resolve, conversation, text)
 }

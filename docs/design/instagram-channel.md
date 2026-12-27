@@ -1,7 +1,7 @@
 # Instagram channel (design)
 
-Status: spec, not built. Read against Meta's Instagram Platform docs on
-2026-12-27.
+Status: built (on main, not yet in a release). Read against Meta's
+Instagram Platform docs on 2026-12-27.
 Issue: #102.
 
 ## Problem and goal
@@ -92,8 +92,10 @@ What Standard Access covers, and the step that is the account holder's:
 
 So publishing and `feed` work on Standard Access. Whether `messages` and
 `reply` reach people with no role on the app on Standard Access is not
-clear in the pages read (see "Not verified"); `test` says which
-permissions the token has, and a refusal names the Advanced Access step.
+clear in the pages read (see "Not verified"); No documented
+call on `graph.instagram.com` lists a token's permissions, so `test`
+does not show them; a refusal names the permissions and the Advanced
+Access step.
 The pages read name no fee for either access level. Kongkow does not do
 or automate the review request.
 
@@ -151,7 +153,6 @@ kongkow post publish NAME --to CHANNEL [--at TIME | --next-slot] [--dry-run]
 ok      shop  instagram  @example_shop
 account 17841400000000000 (Business)
 token   long-lived, expires 2027-02-24, refreshed 2026-12-26
-scopes  instagram_business_basic, instagram_business_content_publish, ...
 posts   3 of 100 in the last 24 hours (from Meta)
 ```
 
@@ -206,7 +207,10 @@ examples pass `access_token`; whether they accept the header is in "Not
 verified". The refresh call is documented with the token in the query.
 Kongkow sends it with the header first, as for the Threads refresh
 ([threads-channel.md](threads-channel.md), "Not verified"), and falls
-back to the query only if Meta refuses the header; that one request's
+back to the query only when Meta answers 400 or 401 saying no token was
+passed (Graph code 104, "An access token is required", or 2500, "An
+active access token must be used"). Code 190 is never that: it is the
+expired-token row of "Errors", and nothing is sent again. That one request's
 URL is then never printed and its transport errors are rewritten to the
 host and the error kind, as for the Threads exchange. Parameters go as a
 form body.
@@ -226,7 +230,7 @@ form body.
 | Messages of one | `GET /{conversation-id}?fields=messages` | message IDs with `created_time`, newest first | same |
 | One message | `GET /{message-id}?fields=id,created_time,from,to,message` | `from.id` (IGSID), `from.username`, `message` | same |
 | Reply | `POST /{ig-id}/messages` JSON `{"recipient":{"id":IGSID},"message":{"text":TEXT}}` | `recipient_id`, `message_id` | [Messaging API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api) |
-| Refresh | `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token`, bearer the token; the query `access_token=TOKEN` only when the header is refused | `access_token`, `token_type`, `expires_in` | [Refresh access token](https://developers.facebook.com/docs/instagram-platform/reference/refresh_access_token) |
+| Refresh | `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token`, bearer the token; the query `access_token=TOKEN` only after a 400 or 401 with code 104 or 2500 (no token passed) | `access_token`, `token_type`, `expires_in` | [Refresh access token](https://developers.facebook.com/docs/instagram-platform/reference/refresh_access_token) |
 
 All calls go through the shared Graph call in `internal/dest/graph.go`
 (`graphDo`, `graphError`), with `network: "instagram"`. Every answer is
@@ -479,8 +483,8 @@ due. A failed item stays `failed` and is not retried silently; a
 ## Tests the builder writes
 
 Stand-in servers are `httptest` servers that answer with the shapes
-cited above; each stand-in body in `testdata` names the Meta page it
-copies in a comment beside it. `instagramBase` points at them from
+cited above; each stand-in handler names the Meta page it copies in a
+comment beside it, as the Threads and Facebook tests do. `instagramBase` points at them from
 `_test.go`. No test calls Meta.
 
 1. One image: calls in order (`/me`, quota, container, status, publish,

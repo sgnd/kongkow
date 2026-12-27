@@ -1,5 +1,6 @@
 // Package dest publishes posts to the channels of Telegram, Mastodon,
-// Bluesky, Threads, LinkedIn, Facebook Pages and folders on disk.
+// Bluesky, Threads, LinkedIn, Facebook Pages, Instagram professional
+// accounts and folders on disk.
 package dest
 
 import (
@@ -25,10 +26,10 @@ type Content struct {
 	// NoCard sends a Bluesky post without a link card, and a Facebook
 	// post without its link (post publish --no-card).
 	NoCard bool
-	// Resume is a Threads container made by an earlier send of the same
+	// Resume is a Threads or Instagram container made by an earlier send of the same
 	// post, younger than 24 hours: it is published instead of a new one.
 	Resume string
-	// Prepared is told the Threads container ID before it is published,
+	// Prepared is told the Threads or Instagram container ID before it is published,
 	// so the caller can keep it for a resend; "" when it expired.
 	Prepared func(ref string)
 	// Chain is set on a part of a thread chain; nil sends one post.
@@ -79,8 +80,11 @@ type Result struct {
 	// caller to keep), and the day's calls as Kongkow counts them.
 	Member     string
 	CallsToday *Quota
-	// Facebook: the share of the Page's call budget Meta reports used.
+	// Facebook and Instagram: the share of the call budget Meta reports
+	// used.
 	Usage *Usage
+	// Instagram: the posts of the rolling 24 hours, from Meta.
+	PostsToday *Quota
 	// RemoteID is the network's ID of the post, checked to be this
 	// account's: a Bluesky at:// URI, a Mastodon status ID, a Threads
 	// media ID; "" when the answer held none Kongkow trusts. CID is the
@@ -122,6 +126,8 @@ func Publish(ctx context.Context, d *store.Channel, c Content, resolve ResolveTo
 		return publishLinkedIn(ctx, d, c, resolve)
 	case store.Facebook:
 		return publishFacebook(ctx, d, c, resolve)
+	case store.Instagram:
+		return publishInstagram(ctx, d, c, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}
@@ -170,6 +176,8 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		return testLinkedIn(ctx, d, resolve)
 	case store.Facebook:
 		return testFacebook(ctx, d, resolve)
+	case store.Instagram:
+		return testInstagram(ctx, d, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}

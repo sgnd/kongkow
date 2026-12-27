@@ -23,8 +23,8 @@ type Info struct {
 	PublishTextLimit  int `json:"publish_text_limit,omitempty"`
 	PublishImages     int `json:"publish_images,omitempty"`
 	PublishImageBytes int `json:"publish_image_bytes,omitempty"`
-	// Threads: the posts of the rolling window, and the token as Meta
-	// describes it.
+	// Threads and Instagram: the posts of the rolling window, and the
+	// token as Meta describes it or as Kongkow keeps it.
 	PostsToday     *Quota     `json:"posts_today,omitempty"`
 	TokenExpiresAt *time.Time `json:"token_expires_at,omitempty"`
 	Scopes         []string   `json:"scopes,omitempty"`
@@ -38,6 +38,12 @@ type Info struct {
 	// a warning when it is high.
 	Usage   *Usage `json:"usage,omitempty"`
 	Warning string `json:"warning,omitempty"`
+	// Instagram: the hashtags and mentions a caption may hold, the image
+	// types and the aspect ratios it takes.
+	Hashtags    int      `json:"hashtags,omitempty"`
+	Mentions    int      `json:"mentions,omitempty"`
+	ImageTypes  []string `json:"image_types,omitempty"`
+	AspectRatio string   `json:"aspect_ratio,omitempty"`
 }
 
 // AccountInfo asks the network of d for its account and limits. It reads
@@ -71,6 +77,8 @@ func accountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*
 		return linkedinInfo(ctx, d, resolve)
 	case store.Facebook:
 		return facebookInfo(ctx, d, resolve)
+	case store.Instagram:
+		return instagramInfo(ctx, d, resolve)
 	case store.Bluesky:
 		s, err := bskyLogin(ctx, d, resolve)
 		if err != nil {

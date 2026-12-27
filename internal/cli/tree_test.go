@@ -25,7 +25,7 @@ func specTree() []string {
 		"agent skill install", "agent skill uninstall", "agent mcp start", "agent mcp stop",
 		"audit list", "audit check", "audit export",
 	}
-	for _, p := range []string{"telegram", "mastodon", "bluesky", "threads", "linkedin", "facebook", "file"} {
+	for _, p := range []string{"telegram", "mastodon", "bluesky", "threads", "linkedin", "facebook", "instagram", "file"} {
 		for _, v := range []string{"add", "list", "show", "test", "edit", "rename", "remove", "info"} {
 			if p == "file" && v == "info" {
 				continue // a folder has no account to describe
@@ -35,10 +35,11 @@ func specTree() []string {
 	}
 	// docs/design/read-feed.md: a provider with a home timeline
 	// and docs/design/facebook-page-channel.md: a Page's feed
-	tree = append(tree, "channel mastodon feed", "channel bluesky feed", "channel facebook feed")
+	// and docs/design/instagram-channel.md: an account's own media
+	tree = append(tree, "channel mastodon feed", "channel bluesky feed", "channel facebook feed", "channel instagram feed")
 	// docs/design/direct-messages.md: a provider with direct messages
 	tree = append(tree, "channel mastodon messages", "channel bluesky messages", "channel mastodon reply", "channel bluesky reply",
-		"channel facebook messages", "channel facebook reply")
+		"channel facebook messages", "channel facebook reply", "channel instagram messages", "channel instagram reply")
 	for noun, verbs := range map[string][]string{
 		"post":                {"create", "edit", "list", "show", "rename", "remove", "publish"},
 		"schedule":            {"list", "show", "edit", "remove", "start", "stop"},
@@ -243,7 +244,7 @@ var personTable = []struct{ pattern, rule string }{
 	{`^post publish$`, agentDepends},           // a protected channel: refused
 	{`^schedule (edit|remove)$`, agentDepends}, // a protected channel: refused
 	{`^schedule (list|show|start|stop)$`, agentAllowed},
-	{`^channel (telegram|mastodon|bluesky|threads|linkedin|facebook) add$`, agentRefused},
+	{`^channel (telegram|mastodon|bluesky|threads|linkedin|facebook|instagram) add$`, agentRefused},
 	{`^channel file add$`, agentAllowed},
 	{`^channel \w+ edit$`, agentDepends}, // where it sends, the credential, --protected: refused
 	{`^channel \w+ (rename|remove)$`, agentRefused},

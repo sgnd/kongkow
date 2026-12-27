@@ -355,6 +355,8 @@ func setCred(t *testing.T, name, value, provider string, server ...string) {
 		run(t, 0, "credential", "token", "add", name, "--provider", "threads")
 	case store.LinkedIn:
 		run(t, 0, "credential", "token", "add", name, "--provider", "linkedin")
+	case store.Instagram:
+		run(t, 0, "credential", "token", "add", name, "--provider", "instagram")
 	case store.Facebook:
 		oldR, oldX := readFacebookExchange, facebookExchange
 		readFacebookExchange = func() (string, string, string, error) { return "SHORT-USER-TOKEN", "1234", "APP-SECRET-VALUE", nil }
