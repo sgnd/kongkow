@@ -55,7 +55,7 @@ kongkow post show NAME                                    # the parts, with link
   a part and is not sent. Without `--break`, Kongkow splits by itself;
   there is no built-in marker, so no line in a post is ever read as a
   break unless the person names it. TEXT is one line, 1 to 32
-  characters, not blank, with no control characters; anything else is
+  runes, not blank, with no control characters; anything else is
   `USAGE`. `--break` needs `--thread`. A part that is still too long
   after the person's breaks is an error, not split further: the person
   chose the breaks. A scheduled item keeps `break` with `thread`.
@@ -124,8 +124,9 @@ Per network:
   post is today; part N's container has `reply_to_id` = the media ID
   that `threads_publish` returned for part N-1. Each part's container ID
   is kept as `remote_ref` is today, so a person's resume publishes the
-  same container (Meta returns the existing post for a repeated
-  `creation_id`).
+  same container. Meta states that `threads_publish` sent again with the
+  same `creation_id` "doesn't publish it again" and "returns the ID of
+  the existing post" ([Troubleshooting](https://developers.facebook.com/docs/threads/troubleshooting/)).
 
 ### The chain sequence
 
@@ -148,11 +149,11 @@ end of each part.
 
 | Check | Rule | Error |
 |---|---|---|
-| Each part's length | `CheckLength` of that part's text, counter and signature included, by the channel's own rule | `POST_TOO_LONG`, names the channel and the part number |
+| Each part's length | `CheckPartLength(d, part, n, total)`, a helper beside `CheckLength` and `postText`: the part's text plus its counter, plus the signature on the last part only (no other part carries it), counted by the channel's own rule | `POST_TOO_LONG`, names the channel and the part number |
 | Parts per chain | At most 25, a cap of Kongkow's own (none of the three networks states one), to bound the calls of one command. A text that needs more is refused | `POST_TOO_LONG` with "a chain holds at most 25 parts" |
 | Empty part | A part with only blanks (two breaks in a row) is refused | `USAGE` |
 | Threads links | At most 5 unique links in each part | `TOO_MANY_LINKS`, with the part number |
-| Threads quota | `threads_publishing_limit` with `fields=quota_usage,config,reply_quota_usage,reply_config`: part 1 needs 1 post left, the other parts need n-1 replies left of 1,000 in a rolling 24 hours ([Overview, Rate limiting](https://developers.facebook.com/docs/threads/overview/)). `--at` and `--next-slot` count pending chains in that window | `QUOTA_REACHED` |
+| Threads quota | Part 1 is a post: `quota_usage` must be below `config.quota_total` (250). Parts 2 to n are replies: `reply_config.quota_total` (1,000) minus `reply_quota_usage` must be at least n-1, in a rolling 24 hours ([Overview, Rate limiting](https://developers.facebook.com/docs/threads/overview/)). The quota read in `threads.go` asks only `quota_usage,config` today; for a chain it asks `quota_usage,config,reply_quota_usage,reply_config`, and Meta needs `threads_manage_replies` for that read. `--at` and `--next-slot` count pending chains in that window | `QUOTA_REACHED` |
 | Images | As today, for part 1 | `MEDIA_NOT_ALLOWED` |
 
 ### How Kongkow splits
@@ -162,17 +163,24 @@ counter) []string`, with the channel's length rule passed in.
 
 1. With `--break`: cut at every line equal to TEXT; no further split.
 2. Without: fill each part greedily. Cut at the last paragraph end that
-   fits; else the last sentence end (`.`, `!`, `?`, `…`, or a CJK full
-   stop, followed by a space or the end); else the last space; else, for
+   fits; else the last sentence end (`.`, `!`, `?` or `…` followed by a
+   space or the end; `。`, `！` or `？` with nothing needed after them); else the last space; else, for
    a word longer than the part, at the last rune that fits.
 3. A link, a mention (`@handle`) or a hashtag is never cut; a link longer
    than a part is refused with `POST_TOO_LONG`.
 4. With the counter on, each part is filled to its limit minus the
-   counter's own length, worked out for the final n (split once, and
-   again with the room for a counter of the n that came out, until n
-   stays the same).
-5. Leading and trailing blanks of each part are trimmed; the text in
-   between is not changed.
+   counter's own length, worked out for the final n: split once with
+   room for "1/1", then again with room for a counter of the n that came
+   out, until n stays the same. The loop ends because more room for the
+   counter never gives fewer parts, so n only grows, and it stops with
+   `POST_TOO_LONG` once n passes 25.
+5. A cut falls on whitespace (a paragraph end, a space after a sentence
+   end, a space between words) or, for CJK punctuation and an over-long
+   word, between two runes. The whitespace run at a cut is dropped and
+   recorded; nothing else is changed. So the text comes back exactly by
+   removing each counter and joining the parts with the recorded runs
+   (an empty run where the cut fell between runes). With `--break`, the
+   joiner is "\n" + TEXT + "\n".
 
 The same post can give a different split per channel, because the
 limits differ. `--dry-run` shows each channel's parts.
@@ -195,7 +203,12 @@ limits differ. `--dry-run` shows each channel's parts.
   repeat harmless: Bluesky with the same `rkey` (an existing record is
   then read back with `getRecord` for its `cid`); Mastodon with the same
   `Idempotency-Key` within 1 hour of the first try; Threads with the same
-  container within 24 hours. Past those windows `--resume` refuses with
+  container within 24 hours, by Meta's statement cited under "API
+  calls". The hand check that
+  [threads-channel.md](threads-channel.md) names before the first
+  release (a repeated `creation_id` returns the existing post) covers
+  this too; until it has passed, an `unknown` Threads part needs the
+  person's `--yes` (`CONFIRM_REQUIRED` without it). Past those windows `--resume` refuses with
   `CONFIRM_REQUIRED` and the hint to look at the chain first; a person's
   `--yes` then sends it as a new reply to the last `sent` part.
 - The scheduler never resumes. A failed chain waits for the person.
@@ -267,13 +280,14 @@ Stand-in servers as today; no test calls a network.
 
 1. Split: a table of texts at limit minus one, limit, limit plus one, by
    each channel's rule, with paragraphs, sentence ends, a long word, a
-   long link, emoji, CJK; every part fits, no link or mention is cut,
-   joining the parts (counter removed) gives the text back.
+   long link, emoji, CJK (with `。` and no space after it); every part
+   fits, no link or mention is cut, and joining the parts (counter
+   removed) with the recorded runs gives the text back byte for byte.
 2. The counter: n changes from 9 to 10 parts and every part still fits;
    `--no-counter` gives no counter.
 3. `--break`: a line equal to TEXT splits and is not sent; TEXT inside
    a longer line does not split; `---` without `--break` is plain text;
-   a blank, multi-line or 33-character TEXT is `USAGE`; a part too long
+   a blank, multi-line or 33-rune TEXT is `USAGE`; a part too long
    after breaks gives `POST_TOO_LONG` with its number and no request.
 4. 26 parts give `POST_TOO_LONG` with no request.
 5. Bluesky: part 1 has no `reply`; part 3 has `root` = part 1 and
