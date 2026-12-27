@@ -604,13 +604,13 @@ func (s *igSession) publish(ctx context.Context, uid, cid string, deadline time.
 		switch {
 		case err == nil:
 			return igGetID(threadsID, "media ID", res.ID)
+		case status/100 == 5:
+			return "", out.Errf(out.ExitTimeout, "TIMEOUT", igHintLost, "instagram: an unclear answer to the post: %s", out.Plain(err))
 		case errors.Is(err, errNotReady) && try == 0:
 			if err := s.wait(ctx, cid, deadline); err != nil {
 				return "", err
 			}
 			continue
-		case status/100 == 5:
-			return "", out.Errf(out.ExitTimeout, "TIMEOUT", igHintLost, "instagram: an unclear answer to the post: %s", out.Plain(err))
 		}
 		return "", err
 	}
@@ -754,6 +754,9 @@ func instagramFeed(ctx context.Context, d *store.Channel, resolve ResolveToken, 
 	}
 	q := url.Values{"fields": {"id,caption,media_type,permalink,timestamp,username"}, "limit": {strconv.Itoa(limit)}}
 	if until, ok := strings.CutPrefix(cursor, instagramUntil); ok {
+		if _, err := strconv.ParseUint(until, 10, 63); err != nil {
+			return nil, out.Errorf("--cursor must be the next_cursor of the page before")
+		}
 		q.Set("until", until)
 	} else if cursor != "" {
 		q.Set("after", cursor)

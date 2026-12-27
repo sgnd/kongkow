@@ -151,6 +151,10 @@ func (m *igMeta) serve(w http.ResponseWriter, r *http.Request) {
 			// Error codes: 9007 / 2207027, the media is not ready
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"error":{"message":"Media ID is not available","type":"OAuthException","code":9007,"error_subcode":2207027,"fbtrace_id":"Atr"}}`))
+		case "500notready":
+			// a 5xx with the not-ready subcode is still an unclear answer
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"Media ID is not available","type":"OAuthException","code":9007,"error_subcode":2207027}}`))
 		default:
 			_, _ = w.Write([]byte(`{"id":"18000000000000001"}`))
 		}
@@ -618,7 +622,7 @@ func TestInstagramStatusPollAndNotReady(t *testing.T) {
 func TestInstagramPublishIsNeverResent(t *testing.T) {
 	m := newIG(t)
 	d, paths, _ := igPost(t, 1)
-	for _, how := range []string{"hang", "close", "500"} {
+	for _, how := range []string{"hang", "close", "500", "500notready"} {
 		m.mu.Lock()
 		m.reqs, m.publish = nil, []string{how, "ok"}
 		m.mu.Unlock()
@@ -797,6 +801,16 @@ func TestInstagramFeed(t *testing.T) {
 	m.reqs = nil
 	if _, err := ReadFeed(t.Context(), igChannel(""), igFresh(), 2, "a/b"); err == nil || len(m.calls()) != 0 {
 		t.Fatalf("bad cursor: %v", err)
+	}
+	// an until cursor holds digits only
+	m.reqs = nil
+	if _, err := ReadFeed(t.Context(), igChannel(""), igFresh(), 2, "until-abc"); err == nil {
+		t.Fatal("until-abc was taken")
+	}
+	for _, c := range m.calls() {
+		if strings.Contains(c.Query, "until") {
+			t.Fatalf("until-abc reached Meta: %v", c.Query)
+		}
 	}
 }
 
