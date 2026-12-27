@@ -70,7 +70,11 @@ import (
 //   - 3: channels, credentials, groups and scheduled items in place of
 //     destinations, secrets, collections and jobs (kongkow v0.4.0). The
 //     move of the vault raises a format 2 store in the same step.
-const Format = 3
+//   - 4: every scheduled item keeps its sends as parts, a single post as
+//     one part, with the handle each send carries; the container fields of
+//     the item moved to its part (docs/design/idempotent-publish.md). The
+//     step of the vault raises a format 3 store.
+const Format = 4
 
 // BusyTimeout is how long a writer waits for another writer.
 const BusyTimeout = 10 * time.Second

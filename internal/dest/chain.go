@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,9 +30,10 @@ var chainNow = time.Now
 // reply to the one before. state holds a part per text, as saved; a part
 // already sent is skipped, so a resume goes on from the first that is
 // not. again marks the parts a resume sends once more although they may
-// be live. key is the item the chain belongs to: with the part number it
-// makes the Mastodon Idempotency-Key.
-func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []string, state []store.Part, again map[int]bool, key string, save SaveParts, resolve ResolveToken) (*Result, error) {
+// be live. item is the item the chain belongs to: with the part number it
+// makes the key of a Mastodon part saved before keys were kept. Each part
+// goes through SendOnce.
+func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []string, state []store.Part, again map[int]bool, item string, save SaveParts, resolve ResolveToken) (*Result, error) {
 	if !CanChain(d.Provider) {
 		return nil, NoChain(d)
 	}
@@ -47,18 +47,13 @@ func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []stri
 	}
 	n := len(parts)
 	first := true
-	var err error
+	keep := func() error { return save(slices.Clone(state)) }
 	for i := range parts {
 		p := &state[i]
 		if p.Status == store.PartSent {
 			continue
 		}
-		if d.Provider == store.Bluesky && p.RKey == "" {
-			if p.RKey, err = newTID(); err != nil {
-				return nil, err
-			}
-		}
-		link, err := chainLink(d, state, i, key, again[i+1])
+		link, err := chainLink(d, state, i, again[i+1])
 		if err != nil {
 			return nil, err
 		}
@@ -69,41 +64,20 @@ func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []stri
 			}
 		}
 		first = false
-		part := Content{Name: c.Name, Body: parts[i], NoCard: c.NoCard || i > 0, Chain: link}
+		part := Content{Name: c.Name, Body: parts[i], NoCard: c.NoCard || i > 0, Link: link}
 		if i == 0 {
 			part.Media, part.Alt = c.Media, c.Alt
 		}
-		if d.Provider == store.Threads {
-			if p.Ref != "" && chainNow().Sub(p.TriedAt) < threadsReuseFor {
-				part.Resume = p.Ref
-			}
-			part.Prepared = func(ref string) {
-				p.Ref = ref
-				_ = save(slices.Clone(state)) // the container is kept for a resume
-			}
-		}
-		p.Status, p.Error, p.TriedAt = store.PartSending, "", chainNow().UTC()
-		if err := save(slices.Clone(state)); err != nil {
-			return nil, err
-		}
-		res, sendErr := send(part)
+		res, sendErr := SendOnce(d, part, p, item, keep, send)
 		if sendErr == nil && res.RemoteID == "" {
 			sendErr = &refused{out.Errf(out.ExitRemote, "REMOTE_REFUSED",
 				"look at the account: the part may be live; then a person runs `kongkow post publish NAME --to CHANNEL --resume`",
 				"%s: the answer to part %d of %d holds no ID of this account; the chain stops", d.Provider, i+1, n)}
-			p.Status, p.URL = store.PartUnknown, res.URL
+			p.Status, p.Error = store.PartUnknown, Redact(out.Plain(sendErr))
+			_ = keep()
 		}
 		if sendErr != nil {
-			if p.Status != store.PartUnknown {
-				p.Status = partFailure(sendErr)
-			}
-			p.Error = Redact(out.Plain(sendErr))
-			_ = save(slices.Clone(state)) // the error is what the caller reports
 			return nil, partError(d, sendErr, i+1, n)
-		}
-		p.Status, p.RemoteID, p.CID, p.URL = store.PartSent, res.RemoteID, res.CID, res.URL
-		if err := save(slices.Clone(state)); err != nil {
-			return nil, err
 		}
 	}
 	r := &Result{Channel: d.Name, Provider: d.Provider, URL: state[0].URL, RemoteID: state[0].RemoteID,
@@ -165,13 +139,10 @@ func chainSender(ctx context.Context, d *store.Channel, resolve ResolveToken) (f
 	return nil, NoChain(d)
 }
 
-// chainLink is what part i carries: its handles, and the refs of part 1
-// and of the part before, which must be sent.
-func chainLink(d *store.Channel, state []store.Part, i int, key string, again bool) (*ChainLink, error) {
-	l := &ChainLink{Again: again, RKey: state[i].RKey}
-	if d.Provider == store.Mastodon && key != "" {
-		l.Key = key + "-" + strconv.Itoa(i+1)
-	}
+// chainLink is what part i carries besides its handles (SendOnce adds
+// them): the refs of part 1 and of the part before, which must be sent.
+func chainLink(d *store.Channel, state []store.Part, i int, again bool) (*Link, error) {
+	l := &Link{Again: again}
 	if i == 0 {
 		return l, nil
 	}

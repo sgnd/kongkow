@@ -504,7 +504,7 @@ func feedPost(s *store.State, src *store.Source, it dest.WebFeedItem, digest str
 			sp.NotSent = append(sp.NotSent, notSent{Channel: n, Reason: "no ID for the scheduled item: " + out.Plain(err)})
 			continue
 		}
-		s.Items[id] = &store.Item{ID: id, Post: name, Channel: n, At: now, Status: store.Pending, HeldBy: store.HeldLocal, CreatedAt: now, UpdatedAt: now}
+		s.Items[id] = &store.Item{ID: id, Post: name, Channel: n, At: now, Status: store.Pending, HeldBy: store.HeldLocal, Parts: freshParts(1), CreatedAt: now, UpdatedAt: now}
 		sp.Scheduled = append(sp.Scheduled, n)
 	}
 	return sp

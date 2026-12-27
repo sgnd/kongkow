@@ -202,7 +202,7 @@ func mastodonSend(ctx context.Context, d *store.Channel, c Content, base, tok st
 		payload["media_ids"] = ids
 	}
 	var hdr http.Header
-	if l := c.Chain; l != nil {
+	if l := c.Link; l != nil {
 		if l.ParentID != "" {
 			payload["in_reply_to_id"] = l.ParentID
 		}
@@ -302,7 +302,7 @@ func bskySend(ctx context.Context, d *store.Channel, c Content, s *bskySession, 
 	if fs := bskyFacets(text, func(h string) (string, error) { return bskyResolveHandle(ctx, h) }); len(fs) > 0 {
 		record["facets"] = fs
 	}
-	l := c.Chain
+	l := c.Link
 	if l != nil && l.ParentURI != "" {
 		record["reply"] = map[string]any{
 			"root":   map[string]any{"uri": l.RootURI, "cid": l.RootCID},

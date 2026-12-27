@@ -145,7 +145,7 @@ func TestNewStoreHasThisFormat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.db")
 	openTest(t, path).Close()
 	m, err := Peek(context.Background(), path)
-	if err != nil || m["format"] != "3" {
+	if err != nil || m["format"] != "4" {
 		t.Fatalf("format %q %v", m["format"], err)
 	}
 }

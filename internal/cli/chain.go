@@ -200,18 +200,10 @@ func chainPlan(p *store.Post, c *store.Channel, noSignature bool, k chainChoice)
 	return row, nil
 }
 
-// unknownWindow is how long after a try a network makes sending an
-// unknown part again harmless: Mastodon keeps an Idempotency-Key for up
-// to an hour; Bluesky's record key never expires.
-func unknownWindow(provider string) time.Duration {
-	if provider == store.Mastodon {
-		return time.Hour
-	}
-	return 0
-}
-
 // resumeChain goes on with the stopped chain of post on the one channel
-// names gives, from its first part not sent. A person only.
+// names gives, from its first part not sent; a single post whose send
+// may be live is checked and sent again only when that is safe
+// (resumeOne). A person only.
 func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if isAgent() {
 		return needsPerson(cmd, "--resume")
@@ -238,15 +230,13 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if err := protectChannel(cmd, c, "publishing to it"); err != nil {
 		return err
 	}
-	var it *store.Item
-	for _, cur := range st.Items {
-		if cur.Post == p.Name && cur.Channel == c.Name && cur.Thread && cur.Status == store.Failed && len(cur.Parts) > 0 &&
-			(it == nil || cur.UpdatedAt.After(it.UpdatedAt)) {
-			it = cur
-		}
-	}
+	it := newestFailed(st, p.Name, c.Name, func(i *store.Item) bool { return i.Thread && len(i.Parts) > 1 })
 	if it == nil {
-		return out.Usage("post %s has no stopped chain on channel %s; --resume goes on with one", store.ShowName(p.Name), store.ShowName(c.Name))
+		one := newestFailed(st, p.Name, c.Name, func(i *store.Item) bool { return len(i.Parts) == 1 && isUnknown(i) })
+		if one == nil {
+			return out.Usage("post %s has no stopped chain and no send whose answer was lost on channel %s; --resume goes on with one", store.ShowName(p.Name), store.ShowName(c.Name))
+		}
+		return resumeOne(cmd, p, c, one)
 	}
 	k := choiceOf(it)
 	if partsDigest(p, c, it.NoSignature, it.NoCard, k) != it.PartsDigest {
@@ -261,23 +251,20 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if len(ch.Parts) != len(it.Parts) {
 		return out.Errorf("the chain holds %d parts and the post splits into %d", len(it.Parts), len(ch.Parts))
 	}
-	again, clearRef, err := resumeAgain(it, c, time.Now())
-	if err != nil {
-		return err
-	}
 	if g.dryRun {
 		row := publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish", ID: it.ID,
-			Detail: out.Plain(out.Errorf("would go on at part %d of %d", firstNotSent(it.Parts), len(it.Parts)))}
+			Detail: out.Plain(out.Errorf("would check a part whose answer was lost, then go on at part %d of %d", firstNotSent(it.Parts), len(it.Parts)))}
 		out.P.Print("post publish", publishResult{Post: p.Name, Results: []publishRow{row}}, nil)
 		return nil
+	}
+	again, err := resumeAgain(cmd.Context(), it, p, c)
+	if err != nil {
+		return err
 	}
 	if err := store.Update(func(s *store.State) error {
 		cur := s.Items[it.ID]
 		if cur == nil || cur.Status != store.Failed {
 			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the resume started", it.ID)
-		}
-		for n := range clearRef {
-			cur.Parts[n-1].Ref = ""
 		}
 		cur.Status, cur.UpdatedAt = store.Running, time.Now().UTC()
 		return nil
@@ -292,36 +279,38 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	return nil
 }
 
-// resumeAgain decides each unknown part of it: sent once more where the
-// network makes the repeat harmless, else only with a person's --yes. A
-// Threads container past its 24 hours is made anew (clearRef).
-func resumeAgain(it *store.Item, c *store.Channel, now time.Time) (again map[int]bool, clearRef map[int]bool, err error) {
-	again, clearRef = map[int]bool{}, map[int]bool{}
+// resumeAgain checks each unknown part of it first: a part found live is
+// kept as sent and the chain goes on after it; any other is sent once
+// more only as mayResend lets it.
+func resumeAgain(ctx context.Context, it *store.Item, p *store.Post, c *store.Channel) (map[int]bool, error) {
+	again := map[int]bool{}
 	for _, part := range it.Parts {
 		if part.Status != store.PartUnknown {
 			continue
 		}
+		content, ok := partContent(p, c, it, part.N)
+		if !ok {
+			return nil, out.Errorf("the chain holds %d parts and the post no longer splits into as many", len(it.Parts))
+		}
+		chk, err := checkSend(ctx, c, content, part)
+		if err != nil {
+			return nil, err
+		}
+		if chk.Outcome == dest.Found && chk.RemoteID == "" {
+			chk = &dest.Checked{Outcome: dest.Unclear, Why: out.Sayf("found part %d, but with no ID a reply can point at", part.N)}
+		}
+		if err := noteCheck(it.ID, part.N, chk); err != nil {
+			return nil, err
+		}
+		if chk.Outcome == dest.Found {
+			continue
+		}
+		if err := mayResend(p.Name, c, chk); err != nil {
+			return nil, err
+		}
 		again[part.N] = true
-		safe := false
-		switch c.Provider {
-		case store.Bluesky:
-			safe = true // the same record key cannot make a second post
-		case store.Mastodon:
-			safe = now.Sub(part.TriedAt) < unknownWindow(c.Provider)
-		case store.Threads:
-			// Meta's word that a repeated creation_id makes no second
-			// post is not checked by hand yet: a person decides
-			if now.Sub(part.TriedAt) >= 24*time.Hour {
-				clearRef[part.N] = true
-			}
-		}
-		if !safe && !g.yes {
-			return nil, nil, out.Errf(out.ExitPolicy, "CONFIRM_REQUIRED",
-				out.Sayf("look at the chain first: the link of part %d shows whether part %d is live; then add --yes to send it as a reply to part %d", part.N-1, part.N, part.N-1),
-				"part %d of the chain on channel %s may be live, and sending it again could post it twice", part.N, store.ShowName(c.Name))
-		}
 	}
-	return again, clearRef, nil
+	return again, nil
 }
 
 // firstNotSent is the number of the first part not sent.
@@ -350,8 +339,18 @@ var partWords = map[string]out.Said{
 	store.PartFailed: "failed", store.PartUnknown: "unknown",
 }
 
-// chainLines writes v as `post show` shows it.
+// chainLines writes v as `post show` shows it: a chain with its parts, or
+// a single send whose answer was lost with what the check found.
 func chainLines(w *out.Lines, post string, v chainView) {
+	if len(v.Parts) == 1 {
+		p := v.Parts[0]
+		w.Linef("send to %s (%s)  %s  %s", store.ShowName(v.Channel), v.Provider, partWords[p.Status], out.Time(p.TriedAt, "2006-01-02 15:04"))
+		checkLine(w, p)
+		if p.Status == store.PartUnknown {
+			w.Linef("  hint    the network may have it; `kongkow post publish %s --to %s --resume` checks first and sends only if it is not live", store.ShowName(post), store.ShowName(v.Channel))
+		}
+		return
+	}
 	w.Linef("chain to %s (%s)  %s  %s", store.ShowName(v.Channel), v.Provider, v.Status, out.Time(v.At, "2006-01-02 15:04"))
 	for _, p := range v.Parts {
 		status := partWords[p.Status]
@@ -363,6 +362,7 @@ func chainLines(w *out.Lines, post string, v chainView) {
 		default:
 			w.Linef("  part %d  %s", p.N, status)
 		}
+		checkLine(w, p)
 		if p.Status == store.PartUnknown {
 			w.Linef("  hint    the network may have it; look at the link of part %d before --resume", p.N-1)
 		}
@@ -370,6 +370,23 @@ func chainLines(w *out.Lines, post string, v chainView) {
 	if v.Status == store.Failed {
 		w.Linef("  hint    fix the cause, then: kongkow post publish %s --to %s --resume", store.ShowName(post), store.ShowName(v.Channel))
 	}
+}
+
+// checkLine says what the check of a lost answer found, and when.
+func checkLine(w *out.Lines, p store.Part) {
+	if p.Check == "" {
+		return
+	}
+	w.Linef("  check   %s at %s", checkWords[p.Check], out.Time(p.CheckedAt, "2006-01-02 15:04"))
+	if p.URL != "" && p.Status == store.PartSent {
+		w.Linef("          %s", p.URL)
+	}
+}
+
+// checkWords are the outcomes of a check as `post show` writes them.
+var checkWords = map[string]out.Said{
+	string(dest.Found): "found the post, nothing sent again", string(dest.AbsentByHandle): "absent: the handle proves it",
+	string(dest.AbsentByLookup): "absent from the account's own posts", string(dest.Unclear): "could not tell",
 }
 
 // chainSize is how many parts p sends to c with the choice k: 1 for one

@@ -142,23 +142,16 @@ type Item struct {
 	// Approved is the digest of the post a person said yes to sending to a
 	// protected channel; empty for any other item.
 	Approved string `json:"approved,omitempty"`
-	// RemoteRef is the network's own handle of a post that was prepared
-	// but maybe not published: a Threads or Instagram container ID. A person's resend
-	// of the same post to the same channel within 24 hours of RemoteRefAt,
-	// while RemoteDigest still matches, publishes that container instead
-	// of making a new one. Empty for other providers.
-	RemoteRef    string    `json:"remote_ref,omitempty"`
-	RemoteRefAt  time.Time `json:"remote_ref_at,omitzero"`
-	RemoteDigest string    `json:"remote_digest,omitempty"`
 	// Thread sends the post as a reply chain when it is longer than one
 	// part (post publish --thread), NoCounter leaves out the " 1/4", and
 	// Break is the line that ends a part ("" splits by the limit).
 	Thread    bool   `json:"thread,omitempty"`
 	NoCounter bool   `json:"no_counter,omitempty"`
 	Break     string `json:"break,omitempty"`
-	// Parts are the parts of a chain once it started, in order, and
-	// PartsDigest the digest of their texts and the images: a resume
-	// refuses a post that changed since.
+	// Parts are the sends of the item, in order: one part for a single
+	// post, and the parts of a chain once it started. PartsDigest is the
+	// digest of a chain's texts and images: a resume refuses a post that
+	// changed since.
 	Parts       []Part    `json:"parts,omitempty"`
 	PartsDigest string    `json:"parts_digest,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -166,7 +159,10 @@ type Item struct {
 	Rec         Rec       `json:"-"`
 }
 
-// Part is one part of a thread chain (docs/design/thread-chains.md).
+// Part is one send of an item: a single post, or one part of a thread
+// chain (docs/design/thread-chains.md). Its handle (RKey, Key, Path or
+// Ref) is saved before it is sent, so a send whose answer was lost can be
+// checked later (docs/design/idempotent-publish.md).
 type Part struct {
 	N      int    `json:"n"`
 	Status string `json:"status"` // not_sent | sending | sent | failed | unknown
@@ -174,14 +170,29 @@ type Part struct {
 	// Mastodon status ID, a Threads media ID. CID is the Bluesky record's.
 	RemoteID string `json:"remote_id,omitempty"`
 	CID      string `json:"cid,omitempty"`
-	// RKey is the Bluesky record key Kongkow set, saved before the part
-	// is sent; Ref the Threads container of the part.
-	RKey  string `json:"rkey,omitempty"`
-	Ref   string `json:"ref,omitempty"`
-	URL   string `json:"url,omitempty"`
-	Error string `json:"error,omitempty"`
-	// TriedAt is when the part was last sent.
-	TriedAt time.Time `json:"tried_at,omitzero"`
+	// RKey is the Bluesky record key Kongkow set, Key the Mastodon
+	// Idempotency-Key, Path the file a folder channel writes, and Ref the
+	// Threads or Instagram container of the part.
+	RKey string `json:"rkey,omitempty"`
+	Key  string `json:"key,omitempty"`
+	Path string `json:"path,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+	URL  string `json:"url,omitempty"`
+	// SentDigest is the digest of the text and images sent: a check after
+	// a lost answer runs only while the post still has it.
+	SentDigest string `json:"sent_digest,omitempty"`
+	Error      string `json:"error,omitempty"`
+	// TriedAt is when the part was last sent, FirstTriedAt when it was
+	// first sent, and HandleAt when its handle was first used: the first
+	// send with a key or record key, or the moment a container was made.
+	TriedAt      time.Time `json:"tried_at,omitzero"`
+	FirstTriedAt time.Time `json:"first_tried_at,omitzero"`
+	HandleAt     time.Time `json:"handle_at,omitzero"`
+	// CheckedAt is when Kongkow last checked a send whose answer was
+	// lost, and Check what it found: found, absent_by_handle,
+	// absent_by_lookup or unclear.
+	CheckedAt time.Time `json:"checked_at,omitzero"`
+	Check     string    `json:"check,omitempty"`
 }
 
 // The states of a part.

@@ -402,6 +402,9 @@ type postView struct {
 	Scheduled []string    `json:"scheduled"`
 	// Chains are the items sent as a thread chain, with their parts.
 	Chains []chainView `json:"chains,omitempty"`
+	// Lost are the single sends whose answer was lost, or that Kongkow
+	// checked after one, with what the check found.
+	Lost []chainView `json:"lost_sends,omitempty"`
 }
 
 type published struct {
@@ -428,6 +431,9 @@ func (v postView) Text(w *out.Lines) {
 		w.Linef("scheduled: %s", out.List(v.Scheduled))
 	}
 	for _, ch := range v.Chains {
+		chainLines(w, v.Name, ch)
+	}
+	for _, ch := range v.Lost {
 		chainLines(w, v.Name, ch)
 	}
 	if v.Body != "" {
@@ -459,12 +465,16 @@ func postShowCmd() *cobra.Command {
 				if it.Post != p.Name {
 					continue
 				}
-				if len(it.Parts) > 0 {
-					provider := ""
-					if c := st.Channels[it.Channel]; c != nil {
-						provider = c.Provider
-					}
-					v.Chains = append(v.Chains, chainView{ID: it.ID, Channel: it.Channel, Provider: provider, Status: it.Status, At: it.UpdatedAt, Parts: it.Parts})
+				provider := ""
+				if c := st.Channels[it.Channel]; c != nil {
+					provider = c.Provider
+				}
+				view := chainView{ID: it.ID, Channel: it.Channel, Provider: provider, Status: it.Status, At: it.UpdatedAt, Parts: it.Parts}
+				switch {
+				case it.Thread && len(it.Parts) > 1:
+					v.Chains = append(v.Chains, view)
+				case len(it.Parts) == 1 && (it.Parts[0].Status == store.PartUnknown || it.Parts[0].Check != ""):
+					v.Lost = append(v.Lost, view)
 				}
 				switch it.Status {
 				case store.Done:
@@ -575,6 +585,9 @@ type publishRow struct {
 	Text string `json:"text,omitempty"`
 	// Parts are what a dry run of --thread would send, part by part.
 	Parts []string `json:"parts,omitempty"`
+	// Check is what Kongkow found of a send before whose answer was lost:
+	// found, absent_by_handle, absent_by_lookup or unclear.
+	Check string `json:"check,omitempty"`
 }
 
 type publishResult struct {
@@ -655,7 +668,18 @@ post that fits in one part goes as one post. Every part is checked
 before anything is sent; a part that fails stops the chain, and
 ` + "`post show`" + ` names the parts that went out. --resume, a person only, goes on
 with a stopped chain from its first part not sent. Threads needs the
-permission threads_manage_replies for a chain.`,
+permission threads_manage_replies for a chain.
+
+A send whose answer was lost is never posted twice by Kongkow. Every send
+keeps its handle first (a file path, a Bluesky record key, a Mastodon
+Idempotency-Key, a Threads or Instagram container). A later publish of the
+same post to the same channel, within 24 hours, first checks whether the
+post is live: by its handle, or by reading the account's own recent posts
+(Mastodon, Threads, Instagram, Facebook). A post found live is not sent
+again; a handle that proves it absent sends it again. Anything else stops
+with CONFIRM_REQUIRED: a person looks, then runs --resume, which checks
+again and sends after a lookup that found nothing, or --resume --yes to
+send although Kongkow cannot tell (LinkedIn and Telegram give no read).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -750,7 +774,7 @@ permission threads_manage_replies for a chain.`,
 	c.Flags().BoolVar(&k.Thread, "thread", false, "send a post longer than one part as a reply chain (Bluesky, Mastodon, Threads)")
 	c.Flags().BoolVar(&k.NoCounter, "no-counter", false, "leave the counter (1/4) out of the parts of a chain")
 	c.Flags().StringVar(&k.Break, "break", "", "cut the chain only at the lines that equal TEXT (1 to 32 characters)")
-	c.Flags().BoolVar(&resume, "resume", false, "go on with a stopped chain from its first part not sent (a person only)")
+	c.Flags().BoolVar(&resume, "resume", false, "go on with a stopped chain, or a send whose answer was lost, after a check (a person only)")
 	return depends(c)
 }
 
@@ -840,6 +864,9 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 // sendNow publishes p to c and keeps the result as a scheduled item, so
 // `post show` and `schedule list` show where it went. The item is claimed
 // (running) before anything is sent: a run cut off mid-send shows as stuck.
+// A send of the same post to c whose answer was lost is checked first
+// (checkEarlier); a found post is not sent again, and the new item takes
+// over the handle of a send it repeats, or a container it may publish.
 func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, noCard bool) (publishRow, error) {
 	row := publishRow{Channel: c.Name, Provider: c.Provider}
 	id, err := newItemID()
@@ -847,28 +874,45 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return row, err
 	}
 	now := time.Now().UTC()
-	digest := ""
-	if keepsContainer(c.Provider) {
-		digest = approval(p, c, noSignature, noCard)
+	digest := approval(p, c, noSignature, noCard)
+	content := sendContent(p, c, noSignature, noCard)
+	st, err := store.Load()
+	if err != nil {
+		return row, err
 	}
-	resume := ""
+	var chk *dest.Checked
+	old := earlier(st, p.Name, c.Name, now)
+	if old != nil && old.Parts[0].Status == store.PartUnknown {
+		if g.yes && !isAgent() && old.Parts[0].SentDigest != digest {
+			old = nil // a person said the changed post goes as a new one
+		} else if chk, err = checkEarlier(ctx, p, c, old, digest, content); err != nil {
+			row.Status, row.Error, row.ID = store.Failed, dest.Redact(out.Plain(err)), old.ID
+			return row, err
+		}
+	}
+	if chk != nil && chk.Outcome == dest.Found {
+		audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "check": string(chk.Outcome)})
+		return foundRow(row, old.ID, chk), nil
+	}
 	if err := store.Update(func(s *store.State) error {
 		it := &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
-			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, CreatedAt: now, UpdatedAt: now}
-		if old := reusable(s, p.Name, c.Name, digest, now); old != nil {
-			resume = old.RemoteRef
-			it.RemoteRef, it.RemoteRefAt, it.RemoteDigest = old.RemoteRef, old.RemoteRefAt, old.RemoteDigest
-			old.RemoteRef, old.RemoteRefAt, old.RemoteDigest = "", time.Time{}, "" // one item holds it
+			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, Parts: freshParts(1), CreatedAt: now, UpdatedAt: now}
+		if old != nil {
+			if cur := s.Items[old.ID]; cur != nil && len(cur.Parts) == 1 && (cur.Parts[0].Status == store.PartUnknown || cur.Parts[0].SentDigest == digest) {
+				takeOver(cur, it)
+			}
 		}
+		it.Parts[0].SentDigest = digest
 		s.Items[id] = it
 		return nil
 	}); err != nil {
 		return row, err
 	}
 	row.ID = id
-	content := sendContent(p, c, noSignature, noCard)
-	content.Resume, content.Prepared = resume, keepRef(id, digest)
-	res, pubErr := publish(ctx, c, content)
+	if chk != nil {
+		row.Check = string(chk.Outcome)
+	}
+	res, pubErr := sendItem(ctx, id, c, content)
 	keepMember(c.Name, c.Credential, res)
 	_ = store.Update(func(s *store.State) error {
 		if it := s.Items[id]; it != nil {
@@ -884,48 +928,6 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, res.Warning
 	audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "provider": c.Provider})
 	return row, nil
-}
-
-// reusable is the failed item of post to channel whose container
-// may be published instead of a new one: made less than 24 hours before
-// now, for the same digest (text, signature, images and their bytes).
-func reusable(s *store.State, post, channel, digest string, now time.Time) *store.Item {
-	if digest == "" {
-		return nil
-	}
-	var best *store.Item
-	for _, it := range s.Items {
-		if it.Post != post || it.Channel != channel || it.Status != store.Failed || it.RemoteRef == "" ||
-			it.RemoteDigest != digest || now.Sub(it.RemoteRefAt) >= 24*time.Hour {
-			continue
-		}
-		if best == nil || it.RemoteRefAt.After(best.RemoteRefAt) {
-			best = it
-		}
-	}
-	return best
-}
-
-// keepRef saves the container of a send on item id before it is
-// published, so a resend can reuse it; "" clears it.
-func keepRef(id, digest string) func(string) {
-	return func(ref string) {
-		_ = store.Update(func(s *store.State) error {
-			it := s.Items[id]
-			if it == nil {
-				return nil
-			}
-			if ref == "" {
-				it.RemoteRef, it.RemoteRefAt, it.RemoteDigest = "", time.Time{}, ""
-				return nil
-			}
-			if it.RemoteRef != ref {
-				it.RemoteRef, it.RemoteRefAt = ref, time.Now().UTC()
-			}
-			it.RemoteDigest = digest
-			return nil
-		})
-	}
 }
 
 // scheduleQuotas reads the publishing quota of every Threads and

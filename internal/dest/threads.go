@@ -816,9 +816,9 @@ func publishThreads(ctx context.Context, d *store.Channel, c Content, resolve Re
 // threadsSend checks the quota, then makes, waits for and publishes the
 // container of c as account me. A part of a chain after the first is a
 // reply: its container carries reply_to_id, and it checks the reply quota
-// only when c.Chain.Replies asks.
+// only when c.Link.Replies asks.
 func threadsSend(ctx context.Context, d *store.Channel, c Content, tok string, me *threadsMe, imgs []image, warning string) (*Result, error) {
-	l := c.Chain
+	l := c.Link
 	if l == nil || l.ParentID == "" || l.Replies > 0 {
 		if err := threadsCheckQuota(ctx, d, tok, me.ID, l); err != nil {
 			return nil, err
@@ -869,10 +869,10 @@ func threadsSend(ctx context.Context, d *store.Channel, c Content, tok string, m
 
 // threadsCheckQuota refuses a post past the posts quota and, for a chain,
 // replies past the reply quota (Overview, Rate limiting: 250 posts and
-// 1,000 replies in a rolling 24 hours). One post checks only posts, as
-// before chains.
-func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l *ChainLink) error {
-	if l == nil {
+// 1,000 replies in a rolling 24 hours). One post (no parent, no replies
+// to come) checks only posts, as before chains.
+func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l *Link) error {
+	if l == nil || l.ParentID == "" && l.Replies == 0 {
 		q, err := threadsQuota(ctx, tok, uid)
 		if err != nil {
 			return err

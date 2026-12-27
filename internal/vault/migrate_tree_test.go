@@ -97,7 +97,7 @@ func TestTheMoveOfAV030Store(t *testing.T) {
 			t.Fatal("the notice holds a value")
 		}
 	}
-	if f := formatOf(t, path); f != "3" {
+	if f := formatOf(t, path); f != "4" {
 		t.Fatalf("after the move the format is %s", f)
 	}
 
@@ -423,7 +423,7 @@ func TestAV020StoreGetsBothSteps(t *testing.T) {
 	if !strings.Contains(notice, "moved this store to v0.4.0") || !strings.Contains(notice, "kongkow credential token edit NAME") {
 		t.Errorf("notice %q", notice)
 	}
-	if f := formatOf(t, filepath.Join(home, store.StoreFile)); f != "3" {
+	if f := formatOf(t, filepath.Join(home, store.StoreFile)); f != "4" {
 		t.Fatalf("format %s", f)
 	}
 	for _, kept := range []string{keptHosts, filepath.Join(backupDir, keptTree)} {
