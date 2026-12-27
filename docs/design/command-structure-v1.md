@@ -462,7 +462,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CREDENTIAL_NOT_FOUND` | 3 | no credential has the name | `SECRET_NOT_FOUND` |
 | `CREDENTIAL_KIND` | 2 | the credential is not the kind the provider needs (also a one-hour Threads token) | new |
 | `TOO_MANY_LINKS` | 2 | a post has more unique links than the channel allows | new, with `threads` |
-| `QUOTA_REACHED` | 5 | the network's own publishing quota is used up for now | new, with `threads`, and `linkedin` |
+| `QUOTA_REACHED` | 5 | the network's own quota or call budget is used up for now: a publishing quota, a read or write throttled by the network, or Kongkow's refusal near the network's reported limit | new, with `threads`, `linkedin` and `facebook` |
 | `CREDENTIAL_IN_USE` | 8 | removing a credential a channel uses | new |
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
