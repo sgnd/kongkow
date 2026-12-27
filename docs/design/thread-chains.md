@@ -15,7 +15,7 @@ a normal post, part 2 replies to part 1, part 3 to part 2, and so on.
 
 Version one: `post publish --thread` sends one post as a chain on
 Bluesky, Mastodon and Threads, now or scheduled. Kongkow splits the text
-by the channel's limit, or the person marks the breaks. Every part is
+by the channel's limit, or at a break line the person names. Every part is
 checked before anything is sent. A part that fails stops the chain, and
 `post show` names the parts that went out, with their links. Other
 providers refuse `--thread`. Left out, with reasons, at the end.
@@ -37,23 +37,28 @@ providers refuse `--thread`. Left out, with reasons, at the end.
 ### The commands
 
 ```
-kongkow post publish NAME --to CHANNEL --thread [--no-counter] [--at TIME | --next-slot] [--dry-run]
+kongkow post publish NAME --to CHANNEL --thread [--break TEXT] [--no-counter] [--at TIME | --next-slot] [--dry-run]
 kongkow post publish NAME --to CHANNEL --resume            # a person goes on with a stopped chain
 kongkow post show NAME                                    # the parts, with links
 ```
 
 - `--thread` sends the channel's text (title, body or variant, signature)
   as a chain when it is longer than the channel's limit, and as one plain
-  post when it fits. A post that holds part breaks (below) is always a
-  chain with `--thread`.
+  post when it fits, with no counter.
 - Without `--thread`, nothing changes: a long post is `POST_TOO_LONG`,
   and its hint now names `--thread` where the channel can take a chain.
 - `--no-counter` leaves out the counter ("1/4"). The counter is on by
-  default, because readers of a reply see where they are.
-- Part breaks: a line that holds only `---`, with an empty line before
-  and after it, ends a part. Without `--thread` such a line is sent as
-  text, as today. A part that is still too long after the person's
-  breaks is an error, not split further: the person chose the breaks.
+  default, because readers of a reply see where they are. A post that
+  fits in one part never gets a counter.
+- `--break TEXT` names the line that splits parts: every line of the
+  text that equals TEXT exactly (after trimming blanks at its ends) ends
+  a part and is not sent. Without `--break`, Kongkow splits by itself;
+  there is no built-in marker, so no line in a post is ever read as a
+  break unless the person names it. TEXT is one line, 1 to 32
+  characters, not blank, with no control characters; anything else is
+  `USAGE`. `--break` needs `--thread`. A part that is still too long
+  after the person's breaks is an error, not split further: the person
+  chose the breaks. A scheduled item keeps `break` with `thread`.
 - A scheduled item keeps `thread` and `no_counter`, as it keeps
   `no_card`.
 - `--resume` is person only. It works on a failed chain item only and is
@@ -144,7 +149,7 @@ end of each part.
 | Check | Rule | Error |
 |---|---|---|
 | Each part's length | `CheckLength` of that part's text, counter and signature included, by the channel's own rule | `POST_TOO_LONG`, names the channel and the part number |
-| Parts per chain | At most 25. A text that needs more is refused | `POST_TOO_LONG` with "a chain holds at most 25 parts" |
+| Parts per chain | At most 25, a cap of Kongkow's own (none of the three networks states one), to bound the calls of one command. A text that needs more is refused | `POST_TOO_LONG` with "a chain holds at most 25 parts" |
 | Empty part | A part with only blanks (two breaks in a row) is refused | `USAGE` |
 | Threads links | At most 5 unique links in each part | `TOO_MANY_LINKS`, with the part number |
 | Threads quota | `threads_publishing_limit` with `fields=quota_usage,config,reply_quota_usage,reply_config`: part 1 needs 1 post left, the other parts need n-1 replies left of 1,000 in a rolling 24 hours ([Overview, Rate limiting](https://developers.facebook.com/docs/threads/overview/)). `--at` and `--next-slot` count pending chains in that window | `QUOTA_REACHED` |
@@ -155,7 +160,7 @@ end of each part.
 The split is one pure function, `splitParts(text, limit, length,
 counter) []string`, with the channel's length rule passed in.
 
-1. With breaks: cut at every break line; no further split.
+1. With `--break`: cut at every line equal to TEXT; no further split.
 2. Without: fill each part greedily. Cut at the last paragraph end that
    fits; else the last sentence end (`.`, `!`, `?`, `…`, or a CJK full
    stop, followed by a space or the end); else the last space; else, for
@@ -220,7 +225,7 @@ new row. Error text follows [message-style.md](message-style.md):
 | Boundary | Rule |
 |---|---|
 | Credentials | Unchanged: read through `needLogin` right before the first part, sent only to the channel's own host, never in output. One login per chain |
-| Answers | Remote IDs are checked before they go into the next request: Bluesky `uri` must be `at://` + the session's own DID + `/app.bsky.feed.post/` + an rkey; `cid` only base32 letters and digits; Mastodon and Threads IDs only digits. A reply never points at a record of another account |
+| Answers | Each answer decoded into a typed struct with the 64 KiB cap the channels use today. Remote IDs are checked before they go into the next request: Bluesky `uri` must be `at://` + the session's own DID + `/app.bsky.feed.post/` + an rkey; `cid` only base32 letters and digits; Mastodon and Threads IDs only digits. A reply never points at a record of another account |
 | Links shown | As today: Bluesky's link built from the handle, Mastodon's `url` only when https on the server's host, Threads' `permalink` only on its two hosts |
 | Agent guard | `--thread` follows `post publish`: allowed to an agent where publishing is; a protected channel needs a person's `--yes`. `--resume` is person only, because it decides whether a part that may be live goes out again |
 | Approval digest | The digest a person said yes to covers the parts as split (text, counter, signature, image bytes), so a changed split after the yes holds the item, as a changed post does today |
@@ -243,7 +248,7 @@ stops stays `failed`; the scheduler does not resume it.
   (Bluesky root and parent refs; Mastodon and Threads the parent ID) and
   return the remote ID (and Bluesky `cid`) in `Result`. One-post publish
   keeps its behaviour: `Reply` empty means no reply field.
-- `store.Item` gets, additively: `thread`, `no_counter`, `parts` (a list
+- `store.Item` gets, additively: `thread`, `no_counter`, `break`, `parts` (a list
   of `{n, status, remote_id, cid, rkey, url, error}`, status one of
   `not_sent`, `sending`, `sent`, `failed`, `unknown`) and `parts_digest`.
   New fields go into `internal/cli/data-fields.json`.
@@ -266,9 +271,10 @@ Stand-in servers as today; no test calls a network.
    joining the parts (counter removed) gives the text back.
 2. The counter: n changes from 9 to 10 parts and every part still fits;
    `--no-counter` gives no counter.
-3. Breaks: `---` between empty lines splits; `---` inside a line does
-   not; a part too long after breaks gives `POST_TOO_LONG` with its
-   number and no request.
+3. `--break`: a line equal to TEXT splits and is not sent; TEXT inside
+   a longer line does not split; `---` without `--break` is plain text;
+   a blank, multi-line or 33-character TEXT is `USAGE`; a part too long
+   after breaks gives `POST_TOO_LONG` with its number and no request.
 4. 26 parts give `POST_TOO_LONG` with no request.
 5. Bluesky: part 1 has no `reply`; part 3 has `root` = part 1 and
    `parent` = part 2, both with `uri` and `cid` from the stand-in's
@@ -291,6 +297,8 @@ Stand-in servers as today; no test calls a network.
     letters, stops the chain before the next request.
 13. `--thread` on a Telegram channel is `USAGE` with no request.
 14. A text that fits sends one post with no reply field and no counter.
+15. The `PublishChain` loop stops before part N+1 when saving part N
+    fails, so no part is sent that the store does not know of.
 
 ## Left out, and why
 
@@ -325,16 +333,6 @@ Stand-in servers as today; no test calls a network.
   chain of n parts may take several seconds per part.
 - Threads: the create-replies page shows `graph.threads.com`; Kongkow
   keeps `graph.threads.net` as the channel design says.
-
-## Open questions
-
-- The break marker: `---` between empty lines is plain and easy to type,
-  but a Markdown author may mean a rule. An alternative is a flag
-  `--break TEXT`.
-- Should a chain with `--thread` that fits in one post still get "1/1"?
-  The design says no counter for one part.
-- The limit of 25 parts is Kongkow's own guard; none of the three
-  networks states one.
 
 ## Depends on
 
