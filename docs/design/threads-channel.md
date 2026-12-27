@@ -1,8 +1,8 @@
 # Threads channel (design)
 
-Status: design, not built. Read against Meta's Threads API docs on
-2026-12-27.
-Issue: not opened yet.
+Status: built (on main, not yet in a release). Read against Meta's
+Threads API docs on 2026-12-27.
+Issue: #103.
 
 ## Problem and goal
 
@@ -139,7 +139,7 @@ and logs cannot carry it. Parameters go as a form body
 | Step | Request | Answer used | Source |
 |---|---|---|---|
 | Who am I | `GET /me?fields=id,username` | `id` (a string), `username` | [Threads profiles](https://developers.facebook.com/docs/threads/threads-profiles/) |
-| Token facts | `GET /debug_token?input_token=TOKEN`, bearer the same token (a tester may inspect a token of the same app) | `data.is_valid`, `data.expires_at`, `data.scopes`, `data.user_id` | [Debug access token](https://developers.facebook.com/docs/threads/troubleshooting/debug-access-token/) |
+| Token facts | `GET /debug_token?input_token=TOKEN`, bearer the same token (a tester may inspect a token of the same app). The token is in this URL by Meta's definition, so the URL is treated as the exchange's is: never printed, transport errors rewritten to the host and path | `data.is_valid`, `data.issued_at`, `data.expires_at`, `data.data_access_expires_at`, `data.scopes` | [Debug access token](https://developers.facebook.com/docs/threads/troubleshooting/debug-access-token/) |
 | Quota | `GET /{id}/threads_publishing_limit?fields=quota_usage,config` | `data[0].quota_usage`, `data[0].config.quota_total`, `config.quota_duration` | [Overview, Rate limiting](https://developers.facebook.com/docs/threads/overview/) |
 | Text container | `POST /{id}/threads` with `media_type=TEXT`, `text` | `id` | [Posts](https://developers.facebook.com/docs/threads/posts/) |
 | One image | `POST /{id}/threads` with `media_type=IMAGE`, `image_url`, `text`, `alt_text` | `id` | [Posts](https://developers.facebook.com/docs/threads/posts/), [Publishing reference](https://developers.facebook.com/docs/threads/reference/publishing/) |
@@ -163,8 +163,11 @@ number with `json.Number`.
 1. `/me` for the ID, then the quota (see "Limits").
 2. Create the containers: one for a text post or a single image; one per
    image, then the carousel, for 2 to 4 images.
-3. Save the final container ID on the scheduled item (field
-   `remote_ref`), or in memory for a publish now, before step 4.
+3. Save the final container ID on the scheduled item before step 4: in
+   `remote_ref`, with `remote_ref_at` (when it was made) and
+   `remote_digest` (the digest of the text, signature and image bytes, as
+   `approved` is built). A publish now is kept as an item too, so it
+   saves the same fields.
 4. Poll its status: after 2 seconds, then every 10 seconds, at most 3
    minutes. `FINISHED` goes on; `ERROR` and `EXPIRED` fail the send with
    `error_message`. Meta suggests about 30 seconds before publishing a
@@ -180,9 +183,11 @@ Meta states that `threads_publish` sent again with the same
 `creation_id` does not post twice: it returns the existing post's ID
 ([Troubleshooting](https://developers.facebook.com/docs/threads/troubleshooting/)).
 So when step 5 times out or gets a 5xx, Kongkow sends it once more with
-the same ID, and when a scheduled item with a `remote_ref` younger than
-24 hours is sent again by a person, it starts at step 4 with that
-container instead of making a new one. A container is never older than
+the same ID, and when a failed item with a `remote_ref` younger than
+24 hours is sent again by a person (`post publish NAME --to CHANNEL`),
+it starts at step 4 with that container instead of making a new one,
+but only while `remote_digest` still matches: a container holds the text
+and images it was made with, so a post edited since then gets a new one. A container is never older than
 24 hours when reused: after that Meta marks it `EXPIRED`.
 
 `auto_publish_text` would publish a text post in one call, but leaves no
@@ -222,9 +227,10 @@ serves the post's file (what that check can and cannot prove is below).
   person's (a static site, a bucket with public read).
 - Refused when the base is set (`USAGE`): a scheme other than https, a
   user name or password in it, a query or a fragment (signed, expiring
-  links leak and stop working), an IP literal or a host that resolves to
-  an address the link card refuses (private, loopback, link-local and the
-  rest of the list in [bluesky-link-card.md](bluesky-link-card.md)).
+  links leak and stop working), an IP literal, a host that does not
+  resolve, or one that resolves to an address the link card refuses
+  (private, loopback, link-local and the rest of the list in
+  [bluesky-link-card.md](bluesky-link-card.md)).
 - Before any container is made, and in a dry run, Kongkow fetches each
   image URL with the link card's fetch rules (address check at connect
   time, no proxy, at most 3 redirects, each checked, no cookies, no
@@ -288,15 +294,18 @@ The token exchange answers in another shape: `{"error_type", "code",
 "error_message"}` ([Get access tokens](https://developers.facebook.com/docs/threads/get-started/get-access-tokens-and-permissions/)).
 Kongkow decodes both, keeps `code`, `error_subcode` and a cleaned
 `message` (control characters out, the token and app secret replaced by
-`hide`), and maps:
+`hide`), and maps, in this order (the codes come before the type, because
+Meta sends a throttle or a missing permission as an `OAuthException`
+too):
 
 | Meta answer | Kongkow code | Hint |
 |---|---|---|
 | No answer, refused connection, DNS failure | `CONNECT_FAILED` | |
 | No answer in time (30 seconds per call; the poll has its own 3 minutes) | `TIMEOUT` | after `threads_publish`, one resend with the same container first |
-| `code` 190, or `type` `OAuthException` without a subcode, or subcode 463 or 467 | `REMOTE_REFUSED` | "the Threads token expired or was revoked; run kongkow credential token edit NAME --exchange" |
-| `code` 10 or 200 to 299 | `REMOTE_REFUSED` | names the missing permission when `debug_token` shows it |
+| `code` 190, or subcode 463 or 467 | `REMOTE_REFUSED` | "the Threads token expired or was revoked; run kongkow credential token edit NAME --exchange" |
 | `code` 4, 17, 341 | `REMOTE_REFUSED` | "Meta throttles this app now; try again later" |
+| `code` 10 or 200 to 299 | `REMOTE_REFUSED` | names the permissions the app and token need (`test` names the missing one from `debug_token`) |
+| `type` `OAuthException` without a subcode, and none of the codes above | `REMOTE_REFUSED` | as for code 190 |
 | A message holding `THREADS_API__LINK_LIMIT_EXCEEDED` | `TOO_MANY_LINKS` | the local check should have caught it; the test suite pins that it does |
 | Container status `ERROR` with `error_message` | `REMOTE_REFUSED` | the message, cleaned |
 | Container status `EXPIRED` | `REMOTE_REFUSED` | "the Threads container expired; publish again" and `remote_ref` is cleared |
@@ -350,9 +359,12 @@ container for 24 hours.
   used by `CheckLength` for this provider only.
 - `remote_ref` on the scheduled item is additive and empty for other
   providers. `ExpiresAt` on the vault entry likewise.
-- New output fields (`remote_ref` on the scheduled item; `posts_today`,
-  `token_expires_at` and `scopes` from `info` and `test`) are added to
-  `internal/cli/data-fields.json`, which the contract test reads.
+- New output fields (`remote_ref`, `remote_ref_at` and `remote_digest`
+  on the scheduled item; `media_base` on the channel; `expires_at` on the
+  credential; `posts_today` and `token_expires_at` and `scopes` from
+  `info`; `token_expires_at`, `token_refreshed_at`, `scopes` and
+  `warning` from `test`) are added to `internal/cli/data-fields.json`,
+  which the contract test reads.
 - Docs in the same pull request: section 5.2 provider table, 5.5 kinds
   table, section 8 codes, the `channel threads add --help` setup steps,
   README channel list, the agent skill's channel list.

@@ -21,16 +21,45 @@ import (
 type provider struct {
 	name  string
 	short string
-	field string // chat | server | dir: the flag and the field of where posts go
+	field string // chat | server | dir | media-base: the flag and the field of where posts go
 	usage string // what --field holds
+	// optional: a channel works without --field (Threads needs its media
+	// base only for posts with images)
+	optional bool
+	long     string // more help for `add`
 }
 
 var providers = []provider{
-	{store.Telegram, "Telegram chats and channels, sent by a bot", "chat", "the chat ID the bot posts to"},
-	{store.Mastodon, "Mastodon accounts", "server", "the instance, like https://mastodon.social (https only)"},
-	{store.Bluesky, "Bluesky accounts on bsky.social", "", ""},
-	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to; a relative one is kept as a full path"},
+	{store.Telegram, "Telegram chats and channels, sent by a bot", "chat", "the chat ID the bot posts to", false, ""},
+	{store.Mastodon, "Mastodon accounts", "server", "the instance, like https://mastodon.social (https only)", false, ""},
+	{store.Bluesky, "Bluesky accounts on bsky.social", "", "", false, ""},
+	{store.Threads, "Threads profiles, through your own Meta app", "media-base",
+		"the public https folder your images are already in, like https://media.example.com/k/; Threads fetches each image from there", true, threadsSetup},
+	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to; a relative one is kept as a full path", false, ""},
 }
+
+// threadsSetup is what `channel threads add --help` says a person does in
+// Meta first; Kongkow cannot do these steps.
+const threadsSetup = `Before you add a Threads channel, do these steps in Meta once:
+
+  1. Create a Meta app with the Threads use case, and add the permissions
+     threads_basic and threads_content_publish:
+     https://developers.facebook.com/docs/threads/get-started/create-an-app/
+  2. Under App roles, add your own Threads profile as a Threads Tester, and
+     accept the invitation in Threads, Account settings, Website permissions:
+     https://developers.facebook.com/docs/threads/get-started/
+  3. Make a Threads user access token for yourself, for example in the Graph
+     API Explorer. It lasts one hour, so exchange it for a long-lived one
+     (60 days) when you add it:
+       kongkow credential token add NAME --provider threads --exchange
+     The command asks for the token, then for the app secret, which is used
+     for that one request and never stored.
+
+Kongkow refreshes the token before it runs out, when it is at least a day
+old. Threads fetches images from a public address: put them in a folder on
+your own web host and name it with --media-base. Before a post goes out,
+Kongkow fetches each image and checks it is the same file. From 2027-03-22
+Meta lets only public profiles of people aged 18 and over use the API.`
 
 func channelCmd() *cobra.Command {
 	c := &cobra.Command{
@@ -98,6 +127,8 @@ func setWhere(c *store.Channel, where string) error {
 		c.Chat = where
 	case store.Mastodon:
 		c.Server = where
+	case store.Threads:
+		c.MediaBase = where
 	case store.File:
 		if strings.TrimSpace(where) != "" {
 			full, err := filepath.Abs(where)
@@ -118,6 +149,8 @@ func whereOf(c *store.Channel) string {
 		return c.Chat
 	case store.Mastodon:
 		return c.Server
+	case store.Threads:
+		return c.MediaBase
 	case store.File:
 		return c.Dir
 	}
@@ -128,7 +161,7 @@ func whereOf(c *store.Channel) string {
 // a post goes to it: where it sends, and that its credential is in the
 // vault, of the kind its provider needs and added for its host.
 func checkChannel(c *store.Channel) error {
-	if p := providerOf(c.Provider); p.field != "" && strings.TrimSpace(whereOf(c)) == "" {
+	if p := providerOf(c.Provider); p.field != "" && !p.optional && strings.TrimSpace(whereOf(c)) == "" {
 		return out.Usage("a %s channel needs --%s", c.Provider, p.field)
 	}
 	if c.Provider == store.File {
@@ -196,10 +229,17 @@ func channelAddCmd(p provider) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "add NAME",
 		Short: "Add a " + p.name + " channel",
-		Long:  "Saves the channel after checking its flags. It does not call the network: `test` does.",
+		Long:  strings.TrimSpace("Saves the channel after checking its flags. It does not call the network: `test` does.\n\n" + p.long),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
+			if p.name == store.Threads && f.where != "" {
+				base, err := checkMediaBase(cmd.Context(), f.where)
+				if err != nil {
+					return err
+				}
+				f.where = base
+			}
 			if err := store.CheckName("channel", name); err != nil {
 				return err
 			}
@@ -365,7 +405,9 @@ func channelTestCmd(p provider) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.P.Print("channel "+p.name+" test", testRow{Channel: c.Name, Provider: c.Provider, OK: true, To: res.To, Detail: res.Detail}, nil)
+			row := testRow{Channel: c.Name, Provider: c.Provider}
+			row.fromResult(res)
+			out.P.Print("channel "+p.name+" test", row, nil)
 			return nil
 		},
 	}
@@ -380,6 +422,24 @@ type testRow struct {
 	Detail   string `json:"detail,omitempty"`
 	Error    string `json:"error,omitempty"`
 	Code     string `json:"code,omitempty"`
+	Warning  string `json:"warning,omitempty"`
+	// Threads: the token as Meta describes it.
+	TokenExpiresAt   *time.Time `json:"token_expires_at,omitempty"`
+	TokenRefreshedAt *time.Time `json:"token_refreshed_at,omitempty"`
+	Scopes           []string   `json:"scopes,omitempty"`
+}
+
+// fromResult copies what a test found into r.
+func (r *testRow) fromResult(res *dest.Result) {
+	r.OK, r.Detail, r.To, r.Warning, r.Scopes = true, res.Detail, res.To, res.Warning, res.Scopes
+	if !res.TokenExpiresAt.IsZero() {
+		t := res.TokenExpiresAt
+		r.TokenExpiresAt = &t
+	}
+	if !res.TokenRefreshedAt.IsZero() {
+		t := res.TokenRefreshedAt
+		r.TokenRefreshedAt = &t
+	}
 }
 
 func (r testRow) Text(w *out.Lines) {
@@ -390,6 +450,19 @@ func (r testRow) Text(w *out.Lines) {
 		w.Linef("%s  ok  %s", store.ShowName(r.Channel), r.Detail)
 		if r.To != "" {
 			w.Linef("  to %s", r.To)
+		}
+		if r.TokenExpiresAt != nil {
+			line := out.Sayf("  token  long-lived, expires %s", out.Time(*r.TokenExpiresAt, "2006-01-02"))
+			if r.TokenRefreshedAt != nil {
+				line = out.Sayf("%s, refreshed %s", line, out.Time(*r.TokenRefreshedAt, "2006-01-02"))
+			}
+			w.Linef("%s", line)
+		}
+		if len(r.Scopes) > 0 {
+			w.Linef("  scopes %s", out.List(r.Scopes))
+		}
+		if r.Warning != "" {
+			w.Linef("  warning: %s", r.Warning)
 		}
 	default:
 		w.Linef("%s  failed  %s", store.ShowName(r.Channel), r.Error)
@@ -412,7 +485,7 @@ func testOne(ctx context.Context, c *store.Channel) testRow {
 		r.Error, r.Code = dest.Redact(out.Plain(err)), toErr(err).Code
 		return r
 	}
-	r.OK, r.Detail, r.To = true, res.Detail, res.To
+	r.fromResult(res)
 	return r
 }
 
@@ -420,6 +493,10 @@ func testOne(ctx context.Context, c *store.Channel) testRow {
 var testChannel = func(ctx context.Context, c *store.Channel) (*dest.Result, error) {
 	return dest.Test(ctx, c, vault.ResolveFor)
 }
+
+// checkMediaBase checks a Threads --media-base. Tests replace it: it
+// resolves the host.
+var checkMediaBase = dest.CheckMediaBase
 
 func channelEditCmd(p provider) *cobra.Command {
 	var f channelFlags
@@ -455,6 +532,13 @@ func channelEditCmd(p provider) *cobra.Command {
 				if p.field != "" && changed(p.field) {
 					if err := checkText(p.field, f.where, whereOf(ch)); err != nil {
 						return err
+					}
+					if p.name == store.Threads && f.where != "" {
+						base, err := checkMediaBase(cmd.Context(), f.where)
+						if err != nil {
+							return err
+						}
+						f.where = base
 					}
 					if err := setWhere(ch, f.where); err != nil {
 						return err
@@ -670,6 +754,15 @@ func (r infoResult) Text(w *out.Lines) {
 		w.Linef("publish checks: at most %d characters", r.PublishTextLimit)
 	default:
 		w.Linef("publish checks: at most %d characters, %d images of %d bytes each", r.PublishTextLimit, r.PublishImages, r.PublishImageBytes)
+	}
+	if q := r.PostsToday; q != nil {
+		w.Linef("posts today: %d of %d (%s)", q.Used, q.Total, q.Window)
+	}
+	if r.TokenExpiresAt != nil {
+		w.Linef("token: expires %s", out.Time(*r.TokenExpiresAt, "2006-01-02"))
+	}
+	if len(r.Scopes) > 0 {
+		w.Linef("scopes: %s", out.List(r.Scopes))
 	}
 }
 

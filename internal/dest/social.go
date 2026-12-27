@@ -32,7 +32,7 @@ func postText(d *store.Channel, c Content) string {
 	if c.Title != "" {
 		text = c.Title + "\n\n" + c.Body
 	}
-	if len(c.Media) > 0 && !uploadsMedia(d) {
+	if len(c.Media) > 0 && !takesImages(d) {
 		text += "\n\nMedia:\n" + strings.Join(c.Media, "\n")
 	}
 	if strings.TrimSpace(text) == "" {
@@ -50,6 +50,8 @@ func publishLimits(p string) (text, images, imageBytes int) {
 		return mastodonLimit, maxImages, mastodonImageSize
 	case store.Bluesky:
 		return blueskyLimit, maxImages, blueskyImageSize
+	case store.Threads:
+		return threadsLimit, maxImages, threadsImageSize
 	}
 	return 0, 0, 0
 }
@@ -58,14 +60,21 @@ func publishLimits(p string) (text, images, imageBytes int) {
 // d cannot take the images, their paths.
 func PostText(d *store.Channel, c Content) string { return postText(d, c) }
 
-// CheckLength says whether c fits the text limit of d's network.
+// CheckLength says whether c fits the text limit of d's network. Threads
+// counts an ASCII character 1 and every other character its UTF-8 bytes.
 func CheckLength(d *store.Channel, c Content) error {
 	limit, _, _ := publishLimits(d.Provider)
-	if n := utf8.RuneCountInString(postText(d, c)); limit > 0 && n > limit {
-		return out.Errorf("%s allows %d characters; this post has %d", d.Provider, limit, n)
+	n := textLength(d, postText(d, c))
+	switch {
+	case limit == 0 || n <= limit:
+		return nil
+	case d.Provider == store.Threads:
+		return out.Errorf("threads allows %d, counting an ASCII character 1 and every other character its UTF-8 bytes; this post counts %d", limit, n)
 	}
-	return nil
+	return out.Errorf("%s allows %d characters; this post has %d", d.Provider, limit, n)
 }
+
+func runeCount(s string) int { return utf8.RuneCountInString(s) }
 
 // needLogin resolves d's credential for the host d sends it to. The
 // resolver refuses a credential that was added for another provider or
@@ -92,7 +101,8 @@ func needLogin(d *store.Channel, resolve ResolveToken, what string) (Login, erro
 }
 
 // CredentialHost is the host that d sends its credential to: the Bot API
-// for Telegram, the instance for Mastodon, the Bluesky service for Bluesky.
+// for Telegram, the instance for Mastodon, the Bluesky service for Bluesky,
+// graph.threads.net for Threads.
 func CredentialHost(d *store.Channel) (string, error) {
 	base := ""
 	switch d.Provider {
@@ -100,6 +110,8 @@ func CredentialHost(d *store.Channel) (string, error) {
 		base = telegramBase
 	case store.Bluesky:
 		base = bskyService
+	case store.Threads:
+		base = threadsBase
 	case store.Mastodon:
 		var err error
 		if base, err = MastodonBase(d.Server); err != nil {

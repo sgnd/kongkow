@@ -31,10 +31,11 @@ type sealedEntry struct {
 	User      string    `json:"user,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	Host      string    `json:"host,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 func (e *entry) sealed(name string) sealedEntry {
-	return sealedEntry{Name: name, Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host}
+	return sealedEntry{Name: name, Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, ExpiresAt: e.ExpiresAt}
 }
 
 func loadSealedTx(tx *sealdb.Tx) (*file, error) {
@@ -51,7 +52,7 @@ func loadSealedTx(tx *sealdb.Tx) (*file, error) {
 		if e.Name == "" || f.Entries[e.Name] != nil {
 			return nil, sealdb.ErrTampered
 		}
-		f.Entries[e.Name] = &entry{Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, id: r.ID}
+		f.Entries[e.Name] = &entry{Nonce: e.Nonce, Data: e.Data, UpdatedAt: e.UpdatedAt, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, ExpiresAt: e.ExpiresAt, id: r.ID}
 	}
 	return f, nil
 }
@@ -128,7 +129,7 @@ func changeSealed(fn func(f *file) error) error {
 
 func sameEntry(a, b *entry) bool {
 	return bytes.Equal(a.Nonce, b.Nonce) && bytes.Equal(a.Data, b.Data) && a.UpdatedAt.Equal(b.UpdatedAt) &&
-		a.Kind == b.Kind && a.User == b.User && a.Provider == b.Provider && a.Host == b.Host
+		a.Kind == b.Kind && a.User == b.User && a.Provider == b.Provider && a.Host == b.Host && a.ExpiresAt.Equal(b.ExpiresAt)
 }
 
 func sealedAEAD() (cipher.AEAD, error) {

@@ -1,5 +1,5 @@
 // Package dest publishes posts to the channels of Telegram, Mastodon,
-// Bluesky and folders on disk.
+// Bluesky, Threads and folders on disk.
 package dest
 
 import (
@@ -25,6 +25,12 @@ type Content struct {
 	// NoCard sends a Bluesky post without a link card (post publish
 	// --no-card).
 	NoCard bool
+	// Resume is a Threads container made by an earlier send of the same
+	// post, younger than 24 hours: it is published instead of a new one.
+	Resume string
+	// Prepared is told the Threads container ID before it is published,
+	// so the caller can keep it for a resend; "" when it expired.
+	Prepared func(ref string)
 }
 
 // Result is one publish outcome.
@@ -39,6 +45,12 @@ type Result struct {
 	// as a link card that could not be built.
 	Warning string
 	Missing bool // Test: the folder of a file channel does not exist yet
+	// Test of a Threads channel: what Meta says about the token, and when
+	// Kongkow last wrote it.
+	TokenExpiresAt      time.Time
+	TokenRefreshedAt    time.Time
+	Scopes              []string
+	DataAccessExpiresAt time.Time
 }
 
 // Login is what a channel logs in with: a value, and the user name of a
@@ -46,6 +58,10 @@ type Result struct {
 type Login struct {
 	User  string
 	Value string
+	// UpdatedAt is when the value was last written; ExpiresAt when the
+	// network says it stops working, zero when unknown.
+	UpdatedAt time.Time
+	ExpiresAt time.Time
 }
 
 // ResolveToken turns a credential reference into the login of a channel
@@ -64,6 +80,8 @@ func Publish(ctx context.Context, d *store.Channel, c Content, resolve ResolveTo
 		return publishMastodon(ctx, d, c, resolve)
 	case store.Bluesky:
 		return publishBluesky(ctx, d, c, resolve)
+	case store.Threads:
+		return publishThreads(ctx, d, c, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}
@@ -106,6 +124,8 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		return testMastodon(ctx, d, resolve)
 	case store.Bluesky:
 		return testBluesky(ctx, d, resolve)
+	case store.Threads:
+		return testThreads(ctx, d, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}

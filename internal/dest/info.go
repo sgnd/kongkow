@@ -3,6 +3,7 @@ package dest
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
@@ -22,6 +23,11 @@ type Info struct {
 	PublishTextLimit  int `json:"publish_text_limit,omitempty"`
 	PublishImages     int `json:"publish_images,omitempty"`
 	PublishImageBytes int `json:"publish_image_bytes,omitempty"`
+	// Threads: the posts of the rolling window, and the token as Meta
+	// describes it.
+	PostsToday     *Quota     `json:"posts_today,omitempty"`
+	TokenExpiresAt *time.Time `json:"token_expires_at,omitempty"`
+	Scopes         []string   `json:"scopes,omitempty"`
 }
 
 // AccountInfo asks the network of d for its account and limits. It reads
@@ -49,6 +55,8 @@ func accountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*
 		return &Info{Account: "@" + me, TextLimit: telegramLimit}, nil
 	case store.Mastodon:
 		return mastodonInfo(ctx, d, resolve)
+	case store.Threads:
+		return threadsInfo(ctx, d, resolve)
 	case store.Bluesky:
 		s, err := bskyLogin(ctx, d, resolve)
 		if err != nil {

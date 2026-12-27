@@ -37,7 +37,7 @@ var Kinds = []string{Token, Password}
 // for a provider that needs none.
 func KindFor(provider string) string {
 	switch provider {
-	case store.Telegram, store.Mastodon:
+	case store.Telegram, store.Mastodon, store.Threads:
 		return Token
 	case store.Bluesky:
 		return Password
@@ -55,10 +55,11 @@ type entry struct {
 	Nonce     []byte
 	Data      []byte
 	UpdatedAt time.Time
-	Kind      string // token | password
-	User      string // password: the user name
-	Provider  string // the provider it is for; "" when tied to no host
-	Host      string // the host it is sent to, as dest.CredentialHost names it
+	Kind      string    // token | password
+	User      string    // password: the user name
+	Provider  string    // the provider it is for; "" when tied to no host
+	Host      string    // the host it is sent to, as dest.CredentialHost names it
+	ExpiresAt time.Time // when the network says the value stops working; zero when unknown
 	id        string
 }
 
@@ -70,6 +71,7 @@ type Info struct {
 	Provider  string    `json:"provider,omitempty"`
 	Host      string    `json:"host,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 // Credential is what a channel logs in with.
@@ -126,6 +128,12 @@ func Check() (Strength, error) { return sealedStrength() }
 // password), for channels of provider that send it to host. Setting a name
 // again replaces its value, its user and its host.
 func Set(name, value, kind, user, provider, host string) error {
+	return SetExpiring(name, value, kind, user, provider, host, time.Time{})
+}
+
+// SetExpiring is Set for a value the network says stops working at
+// expires (zero: unknown).
+func SetExpiring(name, value, kind, user, provider, host string, expires time.Time) error {
 	if provider == "" || host == "" {
 		return errors.New("vault: a credential needs the provider and host it is for")
 	}
@@ -148,7 +156,39 @@ func Set(name, value, kind, user, provider, host string) error {
 			return err
 		}
 		f.Entries[name] = &entry{Nonce: nonce, Data: a.Seal(nil, nonce, []byte(value), []byte(name)), UpdatedAt: time.Now().UTC(),
-			Kind: kind, User: user, Provider: provider, Host: host}
+			Kind: kind, User: user, Provider: provider, Host: host, ExpiresAt: expires.UTC()}
+		return nil
+	})
+}
+
+// Refresh replaces the value of the credential name with one the network
+// gave in exchange for it, in one write, and keeps nothing of the old
+// value. The credential must still be the one that was read: the same
+// provider and host. Its kind and user stay.
+func Refresh(name, provider, host, value string, expires time.Time) error {
+	if value == "" {
+		return errors.New("vault: a refreshed value is empty")
+	}
+	return change(func(f *file) error {
+		e, ok := f.Entries[name]
+		if !ok {
+			return ErrNotFound
+		}
+		if e.Provider != provider || e.Host != host {
+			return notForHost(name, provider, host, e)
+		}
+		a, err := f.aead()
+		if err != nil {
+			return err
+		}
+		nonce := make([]byte, a.NonceSize())
+		if _, err := rand.Read(nonce); err != nil {
+			return err
+		}
+		n := *e
+		n.Nonce, n.Data = nonce, a.Seal(nil, nonce, []byte(value), []byte(name))
+		n.UpdatedAt, n.ExpiresAt = time.Now().UTC(), expires.UTC()
+		f.Entries[name] = &n
 		return nil
 	})
 }
@@ -237,7 +277,7 @@ func List() ([]Info, error) {
 	}
 	infos := []Info{}
 	for n, e := range f.Entries {
-		infos = append(infos, Info{Name: n, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, UpdatedAt: e.UpdatedAt})
+		infos = append(infos, Info{Name: n, Kind: e.Kind, User: e.User, Provider: e.Provider, Host: e.Host, UpdatedAt: e.UpdatedAt, ExpiresAt: e.ExpiresAt})
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
 	return infos, nil
@@ -288,7 +328,7 @@ func ResolveFor(ref, provider, host string) (Credential, error) {
 		return Credential{}, err
 	}
 	v, err := f.open(name, e)
-	return Credential{User: e.User, Value: v}, err
+	return Credential{User: e.User, Value: v, UpdatedAt: e.UpdatedAt, ExpiresAt: e.ExpiresAt}, err
 }
 
 func lookupFor(ref, provider, host string) (*file, string, *entry, error) {
@@ -329,6 +369,8 @@ func addCommand(provider string) out.Said {
 		return "`kongkow credential token add NAME --provider telegram`"
 	case store.Mastodon:
 		return "`kongkow credential token add NAME --provider mastodon --server https://YOUR-INSTANCE`"
+	case store.Threads:
+		return "`kongkow credential token add NAME --provider threads --exchange`"
 	case store.Bluesky:
 		return "`kongkow credential password add NAME --user HANDLE`"
 	}
@@ -343,6 +385,8 @@ func editCommand(provider string) out.Said {
 		return "`kongkow credential token edit NAME --provider telegram`"
 	case store.Mastodon:
 		return "`kongkow credential token edit NAME --provider mastodon --server https://INSTANCE`"
+	case store.Threads:
+		return "`kongkow credential token edit NAME --provider threads --exchange`"
 	case store.Bluesky:
 		return "`kongkow credential password edit NAME --user HANDLE`"
 	}

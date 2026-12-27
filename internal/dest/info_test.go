@@ -1,6 +1,7 @@
 package dest
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestAccountInfo(t *testing.T) {
 		{&store.Channel{Name: "b", Provider: store.Bluesky, Credential: "credential:b"}, Info{Account: "@me.bsky.social", TextLimit: 300, Images: 4, ImageBytes: blueskyImageSize, PublishTextLimit: 300, PublishImages: 4, PublishImageBytes: blueskyImageSize}},
 	} {
 		got, err := AccountInfo(t.Context(), c.ch, resolve)
-		if err != nil || *got != c.want {
+		if err != nil || !reflect.DeepEqual(*got, c.want) {
 			t.Errorf("%s: %+v %v, want %+v", c.ch.Provider, got, err, c.want)
 		}
 	}

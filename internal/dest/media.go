@@ -24,6 +24,9 @@ const (
 
 var imageTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true}
 
+// threadsTypes are the image types Threads takes.
+var threadsTypes = map[string]bool{"image/jpeg": true, "image/png": true}
+
 type image struct {
 	Path string
 	Alt  string
@@ -31,10 +34,16 @@ type image struct {
 	Data []byte
 }
 
-// uploadsMedia reports whether d's network gets real image uploads; the
-// others list the media paths in the text.
+// uploadsMedia reports whether d's network gets real image uploads.
 func uploadsMedia(d *store.Channel) bool {
 	return d.Provider == store.Mastodon || d.Provider == store.Bluesky
+}
+
+// takesImages reports whether d's network shows a post's images: uploaded,
+// or fetched from their public address (Threads). The others list the
+// media paths in the text.
+func takesImages(d *store.Channel) bool {
+	return uploadsMedia(d) || d.Provider == store.Threads
 }
 
 // CheckMedia says whether every media file of c can go to d's network,
@@ -45,7 +54,7 @@ func CheckMedia(d *store.Channel, c Content) error {
 }
 
 func loadImages(d *store.Channel, c Content) ([]image, error) {
-	if !uploadsMedia(d) || len(c.Media) == 0 {
+	if !takesImages(d) || len(c.Media) == 0 {
 		return nil, nil
 	}
 	_, most, limit := publishLimits(d.Provider)
@@ -58,8 +67,12 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 		if i < len(c.Alt) {
 			alt = c.Alt[i]
 		}
-		if n := utf8.RuneCountInString(alt); n > maxAlt {
-			return nil, out.Errorf("alt text for %s has %d characters; at most %d", p, n, maxAlt)
+		most := maxAlt
+		if d.Provider == store.Threads {
+			most = threadsAlt
+		}
+		if n := utf8.RuneCountInString(alt); n > most {
+			return nil, out.Errorf("alt text for %s has %d characters; %s takes at most %d", p, n, d.Provider, most)
 		}
 		fi, err := os.Stat(p)
 		if err != nil {
@@ -76,6 +89,9 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 			return nil, out.Errorf("media %s: %w", p, err)
 		}
 		typ := http.DetectContentType(data)
+		if d.Provider == store.Threads && !threadsTypes[typ] {
+			return nil, out.Errorf("media %s is %s; threads takes only JPEG and PNG images", p, typ)
+		}
 		if !imageTypes[typ] {
 			return nil, out.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)
 		}

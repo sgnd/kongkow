@@ -637,6 +637,10 @@ the post: it is sent without the card, and the result has a warning.`,
 			if at == "" && !nextSlot {
 				return publishNow(cmd, args[0], names, noSignature, noCard)
 			}
+			quotas, err := scheduleQuotas(cmd.Context(), names)
+			if err != nil {
+				return err
+			}
 			var rows []publishRow
 			err = store.Update(func(s *store.State) error {
 				p := s.Posts[args[0]]
@@ -648,10 +652,14 @@ the post: it is sent without the card, and the result has a warning.`,
 					return err
 				}
 				rows, err = addItems(s, p, chs, noSignature, noCard, func(c *store.Channel) (time.Time, error) {
+					t := when
 					if nextSlot {
-						return nextFreeSlot(s, c, time.Now())
+						var err error
+						if t, err = nextFreeSlot(s, c, time.Now()); err != nil {
+							return t, err
+						}
 					}
-					return when, nil
+					return t, checkQuota(s, c, t, quotas[c.Name], time.Now())
 				})
 				return err
 			})
@@ -691,8 +699,14 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	if g.dryRun {
 		for _, c := range chs {
 			content := sendContent(p, c, noSignature, noCard)
+			detail := cardPlan(c, content)
+			if c.Provider == store.Threads {
+				if detail, err = threadsPlan(cmd.Context(), c, content); err != nil {
+					return err
+				}
+			}
 			res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish",
-				Detail: cardPlan(c, content), Text: dest.PostText(c, content)})
+				Detail: detail, Text: dest.PostText(c, content)})
 		}
 		out.P.Print("post publish", res, nil)
 		return nil
@@ -730,15 +744,28 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return row, err
 	}
 	now := time.Now().UTC()
+	digest := ""
+	if c.Provider == store.Threads {
+		digest = approval(p, c, noSignature, noCard)
+	}
+	resume := ""
 	if err := store.Update(func(s *store.State) error {
-		s.Items[id] = &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
+		it := &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
 			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, CreatedAt: now, UpdatedAt: now}
+		if old := reusable(s, p.Name, c.Name, digest, now); old != nil {
+			resume = old.RemoteRef
+			it.RemoteRef, it.RemoteRefAt, it.RemoteDigest = old.RemoteRef, old.RemoteRefAt, old.RemoteDigest
+			old.RemoteRef, old.RemoteRefAt, old.RemoteDigest = "", time.Time{}, "" // one item holds it
+		}
+		s.Items[id] = it
 		return nil
 	}); err != nil {
 		return row, err
 	}
 	row.ID = id
-	res, pubErr := publish(ctx, c, sendContent(p, c, noSignature, noCard))
+	content := sendContent(p, c, noSignature, noCard)
+	content.Resume, content.Prepared = resume, keepRef(id, digest)
+	res, pubErr := publish(ctx, c, content)
 	_ = store.Update(func(s *store.State) error {
 		if it := s.Items[id]; it != nil {
 			applyResult(it, res, pubErr, time.Now().UTC())
@@ -753,6 +780,112 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, res.Warning
 	audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "provider": c.Provider})
 	return row, nil
+}
+
+// reusable is the failed item of post to channel whose Threads container
+// may be published instead of a new one: made less than 24 hours before
+// now, for the same digest (text, signature, images and their bytes).
+func reusable(s *store.State, post, channel, digest string, now time.Time) *store.Item {
+	if digest == "" {
+		return nil
+	}
+	var best *store.Item
+	for _, it := range s.Items {
+		if it.Post != post || it.Channel != channel || it.Status != store.Failed || it.RemoteRef == "" ||
+			it.RemoteDigest != digest || now.Sub(it.RemoteRefAt) >= 24*time.Hour {
+			continue
+		}
+		if best == nil || it.RemoteRefAt.After(best.RemoteRefAt) {
+			best = it
+		}
+	}
+	return best
+}
+
+// keepRef saves the Threads container of a send on item id before it is
+// published, so a resend can reuse it; "" clears it.
+func keepRef(id, digest string) func(string) {
+	return func(ref string) {
+		_ = store.Update(func(s *store.State) error {
+			it := s.Items[id]
+			if it == nil {
+				return nil
+			}
+			if ref == "" {
+				it.RemoteRef, it.RemoteRefAt, it.RemoteDigest = "", time.Time{}, ""
+				return nil
+			}
+			if it.RemoteRef != ref {
+				it.RemoteRef, it.RemoteRefAt = ref, time.Now().UTC()
+			}
+			it.RemoteDigest = digest
+			return nil
+		})
+	}
+}
+
+// scheduleQuotas reads the publishing quota of every Threads channel in
+// names, before a post is scheduled to it. Nothing else has one.
+func scheduleQuotas(ctx context.Context, names []string) (map[string]*dest.Quota, error) {
+	st, err := store.Load()
+	if err != nil {
+		return nil, err
+	}
+	chs, err := channelsOf(st, names)
+	if err != nil {
+		return nil, err
+	}
+	qs := map[string]*dest.Quota{}
+	for _, c := range chs {
+		if c.Provider != store.Threads {
+			continue
+		}
+		if err := checkChannel(c); err != nil {
+			return nil, err
+		}
+		if qs[c.Name], err = readQuota(ctx, c); err != nil {
+			return nil, err
+		}
+	}
+	return qs, nil
+}
+
+// checkQuota refuses an item of c at time at that would pass its quota:
+// the posts used now (when at falls within the window from now) and the
+// pending items of c within 24 hours of at, plus this one.
+func checkQuota(s *store.State, c *store.Channel, at time.Time, q *dest.Quota, now time.Time) error {
+	if q == nil {
+		return nil
+	}
+	const window = 24 * time.Hour
+	used := 0
+	if at.Sub(now) < window {
+		used = q.Used
+	}
+	pending := 0
+	for _, it := range s.Items {
+		if it.Channel != c.Name || it.Status != store.Pending {
+			continue
+		}
+		if d := it.At.Sub(at); d < window && d > -window {
+			pending++
+		}
+	}
+	if used+pending+1 > q.Total {
+		return dest.QuotaReached(c.Name, &dest.Quota{Used: used, Total: q.Total, Window: q.Window}, pending)
+	}
+	return nil
+}
+
+// readQuota reads a Threads channel's publishing quota. Tests replace it.
+var readQuota = func(ctx context.Context, c *store.Channel) (*dest.Quota, error) {
+	return dest.ThreadsQuota(ctx, c, vault.ResolveFor)
+}
+
+// threadsPlan is what a dry run says of a Threads post: it reads the quota
+// and checks the image URLs. Tests replace it.
+var threadsPlan = func(ctx context.Context, c *store.Channel, content dest.Content) (string, error) {
+	return dest.ThreadsPlan(ctx, c, content, vault.ResolveFor)
 }
 
 // publish sends content to c. Tests replace it.
@@ -829,6 +962,9 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.P
 		}
 		c := contentFor(p, ch, noSignature)
 		if err := checkLength(ch, c, noSignature); err != nil {
+			return nil, err
+		}
+		if err := dest.CheckLinks(ch, c); err != nil {
 			return nil, err
 		}
 		if err := checkMedia(ch, c); err != nil {

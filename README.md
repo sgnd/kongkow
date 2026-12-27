@@ -116,8 +116,25 @@ kongkow channel bluesky add bsky --credential bsky
 kongkow post publish hello --to masto,bsky --dry-run
 ```
 
-A credential is added for one provider and its host: Telegram's and
-Bluesky's own service, or your Mastodon instance (https only). Kongkow
+Threads (through your own Meta app, with yourself as a Threads Tester;
+`kongkow channel threads add --help` lists the steps in Meta):
+
+```bash
+kongkow credential token add th --provider threads --exchange   # the short-lived token, then the app secret
+kongkow channel threads add th --credential th --media-base https://media.example.com/k/
+kongkow channel threads test th
+```
+
+Kongkow exchanges the one-hour token for a long-lived one (60 days), stores
+only that, and refreshes it before it runs out. Threads fetches images from
+a public address, so name the folder your images are already in with
+`--media-base`; before a post goes out, Kongkow fetches each image and
+checks it is the same file. Threads posts are scheduled on this computer,
+like the others. From 2027-03-22 Meta lets only public profiles of people
+aged 18 and over use its API.
+
+A credential is added for one provider and its host: Telegram's, Bluesky's
+and Threads' own service, or your Mastodon instance (https only). Kongkow
 sends it to that host and nowhere else. To use a value with another host,
 add it again under a name of its own.
 
@@ -135,12 +152,13 @@ new commands.
 | `channel telegram add / list / show / test / edit / rename / remove / info` | Telegram chats and channels, sent by a bot |
 | `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages (`feed`, `messages` and `reply` are on main, not yet in a release) |
 | `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages` and `reply` as for Mastodon (on main, not yet in a release) |
+| `channel threads add / list / show / test / edit / rename / remove / info` | Threads profiles through your own Meta app: text, links and up to 4 images fetched from `--media-base`; `info` shows the posts left in Meta's daily quota (on main, not yet in a release) |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text (on main, not yet in a release) |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out) |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
-| `credential token add / edit / list / show / rename / remove` | Tokens for Telegram and Mastodon, sealed in the vault |
+| `credential token add / edit / list / show / rename / remove` | Tokens for Telegram, Mastodon and Threads, sealed in the vault; `--exchange` swaps a short-lived Threads token for a long-lived one |
 | `credential password add / edit / list / show / rename / remove` | Bluesky app passwords with their handle, sealed in the vault |
 | `credential list` | Every credential: kind, host, when it changed, the channels that use it; never a value |
 | `group create / edit / list / show / rename / remove` | Group posts and channels; `--to @GROUP` publishes to a group's channels |
@@ -164,7 +182,7 @@ machine: [docs/self-host.md](docs/self-host.md). `kongkow schedule stop`
 stops it; `kongkow status` says whether it runs.
 
 `post publish` prints the proof of each post: the live link (Mastodon,
-Bluesky, a public Telegram channel), the file path, or the message number
+Bluesky, Threads, a public Telegram channel), the file path, or the message number
 for a private Telegram chat. A scheduled post keeps its proof, and
 `schedule list` and `post show` show it. An item that fails writes a
 `NOTICE` line to stderr, and `kongkow doctor` lists failures of the last 7

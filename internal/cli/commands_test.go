@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sgnd/kongkow/internal/dest"
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 	"github.com/sgnd/kongkow/internal/vault"
@@ -345,6 +346,13 @@ func setCred(t *testing.T, name, value, provider string, server ...string) {
 		run(t, 0, "credential", "token", "add", name, "--provider", "mastodon", "--server", server[0])
 	case store.Bluesky:
 		run(t, 0, "credential", "password", "add", name, "--user", "me.bsky.social")
+	case store.Threads:
+		oldF := threadsFacts
+		threadsFacts = func(context.Context, string) (dest.TokenFacts, error) {
+			return dest.TokenFacts{ExpiresAt: time.Now().Add(50 * 24 * time.Hour)}, nil
+		}
+		defer func() { threadsFacts = oldF }()
+		run(t, 0, "credential", "token", "add", name, "--provider", "threads")
 	default:
 		t.Fatalf("no credential for %s", provider)
 	}

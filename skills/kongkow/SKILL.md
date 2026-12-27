@@ -23,7 +23,7 @@ Install:
 ## The grammar
 
 - `kongkow channel PROVIDER VERB NAME` for what you connect: providers
-  `telegram`, `mastodon`, `bluesky`, `file`.
+  `telegram`, `mastodon`, `bluesky`, `threads`, `file`.
 - `kongkow NOUN VERB [NAME]` for Kongkow's own things: `post`, `schedule`,
   `credential`, `group`, `bookmark`, `source`, `config`, `audit`, `agent skill`.
 - `kongkow VERB` for the rest: `list`, `test`, `status`, `doctor`.
@@ -64,6 +64,11 @@ not already recognise your agent.
 9. Run `kongkow agent skill install` only when the human asks: it writes
    this skill into their home folder (`--project`: the current folder).
    `--dry-run` shows where.
+10. Threads counts text strictly: an ASCII character counts 1, every other
+   character its UTF-8 bytes, 500 in all (`POST_TOO_LONG`); at most 5 unique
+   links (`TOO_MANY_LINKS`, exit 2); JPEG or PNG images of at most 8 MiB,
+   served at the channel's `--media-base`. `QUOTA_REACHED` (exit 5): Meta's
+   250 posts in 24 hours are used up; schedule later, do not retry now.
 
 ## Commands
 
@@ -115,6 +120,14 @@ not already recognise your agent.
 - `kongkow channel telegram rename`: Rename a telegram channel in every scheduled item and group
 - `kongkow channel telegram show`: Show one telegram channel; its credential by name, never a value
 - `kongkow channel telegram test`: Check that the network answers and lets Kongkow in; publishes nothing
+- `kongkow channel threads add`: Add a threads channel
+- `kongkow channel threads edit`: Change some fields of a threads channel
+- `kongkow channel threads info`: Read the account and its limits from the threads network; changes nothing
+- `kongkow channel threads list`: List the threads channels
+- `kongkow channel threads remove`: Forget a threads channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel threads rename`: Rename a threads channel in every scheduled item and group
+- `kongkow channel threads show`: Show one threads channel; its credential by name, never a value
+- `kongkow channel threads test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow config get`: Print one setting
 - `kongkow config set`: Change one setting; a safety setting needs a person and --yes
 - `kongkow config show`: Every setting, its default, and where Kongkow keeps its files
@@ -173,6 +186,8 @@ kongkow credential list   # names, kinds and hosts, never values
 kongkow channel telegram add tg --chat CHAT_ID --credential tg_bot      # a person's
 kongkow channel mastodon add masto --server https://mastodon.social --credential masto
 kongkow channel bluesky add bsky --credential bsky
+kongkow channel threads add th --credential th --media-base https://media.example.com/k/   # a person's
+kongkow channel threads info th   # posts left in Meta's rolling 24-hour quota
 kongkow post create pic --body 'New logo' --media logo.png --alt 'Red kongkow logo'   # up to 4 images
 kongkow post publish hello --to tg,masto --at '2030-01-01 09:00'
 kongkow channel telegram edit tg --slots 09:00,18:00
