@@ -25,7 +25,7 @@ func specTree() []string {
 		"agent skill install", "agent skill uninstall", "agent mcp start", "agent mcp stop",
 		"audit list", "audit check", "audit export",
 	}
-	for _, p := range []string{"telegram", "mastodon", "bluesky", "threads", "file"} {
+	for _, p := range []string{"telegram", "mastodon", "bluesky", "threads", "linkedin", "file"} {
 		for _, v := range []string{"add", "list", "show", "test", "edit", "rename", "remove", "info"} {
 			if p == "file" && v == "info" {
 				continue // a folder has no account to describe
@@ -241,7 +241,7 @@ var personTable = []struct{ pattern, rule string }{
 	{`^post publish$`, agentDepends},           // a protected channel: refused
 	{`^schedule (edit|remove)$`, agentDepends}, // a protected channel: refused
 	{`^schedule (list|show|start|stop)$`, agentAllowed},
-	{`^channel (telegram|mastodon|bluesky|threads) add$`, agentRefused},
+	{`^channel (telegram|mastodon|bluesky|threads|linkedin) add$`, agentRefused},
 	{`^channel file add$`, agentAllowed},
 	{`^channel \w+ edit$`, agentDepends}, // where it sends, the credential, --protected: refused
 	{`^channel \w+ (rename|remove)$`, agentRefused},

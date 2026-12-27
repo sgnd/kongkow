@@ -103,7 +103,11 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s", res.Detail), warn: true})
 			continue
 		}
-		if why := threadsExpiry(res.TokenExpiresAt, res.DataAccessExpiresAt, time.Now()); why != "" {
+		why := threadsExpiry(res.TokenExpiresAt, res.DataAccessExpiresAt, time.Now())
+		if c.Provider == store.LinkedIn {
+			why = linkedinExpiry(res.TokenExpiresAt, time.Now())
+		}
+		if why != "" {
 			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: why, warn: true})
 			continue
 		}
@@ -128,6 +132,34 @@ func threadsExpiry(token, grant, now time.Time) out.Said {
 		return out.Sayf("Meta's permission grant for the Threads token ends %s; %s", out.Time(grant, "2006-01-02"), fix)
 	}
 	return ""
+}
+
+// linkedinFix is what a person does about a LinkedIn token that ends.
+const linkedinFix = "a person makes a new token in LinkedIn's Token Generator and runs `kongkow credential token edit NAME`"
+
+// linkedinExpiry says why a LinkedIn token needs a person soon: it ends
+// within 7 days by the bound Kongkow keeps; "" when not.
+func linkedinExpiry(token, now time.Time) out.Said {
+	if !token.IsZero() && token.Sub(now) < threadsWarnBefore {
+		return out.Sayf("the LinkedIn token expires by %s; %s", out.Time(token, "2006-01-02"), linkedinFix)
+	}
+	return ""
+}
+
+// linkedinTokensCheck warns about LinkedIn tokens in the vault that expire
+// within 7 days, without the network.
+func linkedinTokensCheck(list []vault.Info, now time.Time) (doctorCheck, bool) {
+	var soon []string
+	for _, i := range list {
+		if i.Provider == store.LinkedIn && linkedinExpiry(i.ExpiresAt, now) != "" {
+			soon = append(soon, i.Name)
+		}
+	}
+	if len(soon) == 0 {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{Name: "linkedin tokens", OK: false, warn: true,
+		Detail: out.Sayf("%s expire within 7 days (%s); %s", countOf(len(soon), "token"), out.List(soon), linkedinFix)}, true
 }
 
 // threadsTokensCheck warns about Threads tokens in the vault that expire
@@ -252,9 +284,11 @@ func doctorCmd() *cobra.Command {
 			cc := credentialsCheck()
 			add(cc.Name, cc.OK, cc.Detail)
 			if list, err := vault.List(); err == nil {
-				if tc, ok := threadsTokensCheck(list, time.Now()); ok {
-					r.optional[string(tc.Name)] = true
-					add(tc.Name, tc.OK, tc.Detail)
+				for _, check := range []func([]vault.Info, time.Time) (doctorCheck, bool){threadsTokensCheck, linkedinTokensCheck} {
+					if tc, ok := check(list, time.Now()); ok {
+						r.optional[string(tc.Name)] = true
+						add(tc.Name, tc.OK, tc.Detail)
+					}
 				}
 			}
 			add("posts", true, emptyOrCount(len(st.Posts), "post"))

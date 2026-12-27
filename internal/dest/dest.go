@@ -1,5 +1,5 @@
 // Package dest publishes posts to the channels of Telegram, Mastodon,
-// Bluesky, Threads and folders on disk.
+// Bluesky, Threads, LinkedIn and folders on disk.
 package dest
 
 import (
@@ -51,6 +51,11 @@ type Result struct {
 	TokenRefreshedAt    time.Time
 	Scopes              []string
 	DataAccessExpiresAt time.Time
+	// LinkedIn: the member (urn:li:person:ID on a test; the bare ID that
+	// userinfo gave on a publish of a channel that had none, for the
+	// caller to keep), and the day's calls as Kongkow counts them.
+	Member     string
+	CallsToday *Quota
 }
 
 // Login is what a channel logs in with: a value, and the user name of a
@@ -82,6 +87,8 @@ func Publish(ctx context.Context, d *store.Channel, c Content, resolve ResolveTo
 		return publishBluesky(ctx, d, c, resolve)
 	case store.Threads:
 		return publishThreads(ctx, d, c, resolve)
+	case store.LinkedIn:
+		return publishLinkedIn(ctx, d, c, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}
@@ -126,6 +133,8 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		return testBluesky(ctx, d, resolve)
 	case store.Threads:
 		return testThreads(ctx, d, resolve)
+	case store.LinkedIn:
+		return testLinkedIn(ctx, d, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}

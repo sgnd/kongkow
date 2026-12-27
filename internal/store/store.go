@@ -24,6 +24,7 @@ const (
 	KindBookmark = "bookmark"
 	KindSchedule = "schedule"
 	KindSource   = "source"
+	KindCalls    = "calls"
 )
 
 // Post is local content waiting to be published. The groups it belongs to
@@ -45,15 +46,17 @@ type Post struct {
 }
 
 // Channel is one place posts go: an account on a network, or a folder.
-// Exactly one of Chat, Server, Dir and MediaBase is the provider's own
-// field.
+// Exactly one of Chat, Server, Dir, MediaBase and Visibility is the
+// provider's own field.
 type Channel struct {
 	Name       string    `json:"name"`
-	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | file
+	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | file
 	Chat       string    `json:"chat,omitempty"`       // telegram: the chat ID
 	Server     string    `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
 	Dir        string    `json:"dir,omitempty"`        // file: the folder
 	MediaBase  string    `json:"media_base,omitempty"` // threads: the public https folder its images are fetched from
+	Visibility string    `json:"visibility,omitempty"` // linkedin: public or connections; empty is public
+	Member     string    `json:"member,omitempty"`     // linkedin: the member ID (userinfo sub) of its token
 	Credential string    `json:"credential,omitempty"` // credential:NAME
 	Protected  bool      `json:"protected"`
 	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
@@ -70,11 +73,12 @@ const (
 	Mastodon = "mastodon"
 	Bluesky  = "bluesky"
 	Threads  = "threads"
+	LinkedIn = "linkedin"
 	File     = "file"
 )
 
 // Providers are the providers of a channel, in the order help lists them.
-var Providers = []string{Telegram, Mastodon, Bluesky, Threads, File}
+var Providers = []string{Telegram, Mastodon, Bluesky, Threads, LinkedIn, File}
 
 // Group holds posts and channels by name.
 type Group struct {
@@ -172,6 +176,17 @@ type Source struct {
 	Rec       Rec       `json:"-"`
 }
 
+// Calls is the count of the calls Kongkow made with one credential in one
+// UTC day, for a network with a daily call limit per member (LinkedIn,
+// docs/design/linkedin-member-channel.md, "Limits"). Day is YYYY-MM-DD in
+// UTC; a record of an earlier day counts as zero.
+type Calls struct {
+	Credential string `json:"credential"` // credential:NAME
+	Day        string `json:"day"`
+	Calls      int    `json:"calls"`
+	Rec        Rec    `json:"-"`
+}
+
 // SourceSeenMax is how many item keys a source keeps: ten full reads.
 const SourceSeenMax = 500
 
@@ -193,6 +208,7 @@ type State struct {
 	Bookmarks map[string]*Bookmark
 	Items     map[string]*Item
 	Sources   map[string]*Source
+	Calls     map[string]*Calls // by credential
 	Settings  Settings
 
 	settingsRec Rec
@@ -269,6 +285,9 @@ func (s *State) init() {
 	}
 	if s.Sources == nil {
 		s.Sources = map[string]*Source{}
+	}
+	if s.Calls == nil {
+		s.Calls = map[string]*Calls{}
 	}
 }
 

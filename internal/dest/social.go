@@ -52,6 +52,8 @@ func publishLimits(p string) (text, images, imageBytes int) {
 		return blueskyLimit, maxImages, blueskyImageSize
 	case store.Threads:
 		return threadsLimit, maxImages, threadsImageSize
+	case store.LinkedIn:
+		return linkedinLimit, maxImages, linkedinImageSize
 	}
 	return 0, 0, 0
 }
@@ -61,13 +63,16 @@ func publishLimits(p string) (text, images, imageBytes int) {
 func PostText(d *store.Channel, c Content) string { return postText(d, c) }
 
 // CheckLength says whether c fits the text limit of d's network. Threads
-// counts an ASCII character 1 and every other character its UTF-8 bytes.
+// counts an ASCII character 1 and every other character its UTF-8 bytes;
+// LinkedIn counts UTF-16 units.
 func CheckLength(d *store.Channel, c Content) error {
 	limit, _, _ := publishLimits(d.Provider)
 	n := textLength(d, postText(d, c))
 	switch {
 	case limit == 0 || n <= limit:
 		return nil
+	case d.Provider == store.LinkedIn:
+		return out.Errorf("linkedin allows %d, counted in UTF-16 units before escaping; this post counts %d", limit, n)
 	case d.Provider == store.Threads:
 		return out.Errorf("threads allows %d, counting an ASCII character 1 and every other character its UTF-8 bytes; this post counts %d", limit, n)
 	}
@@ -102,7 +107,7 @@ func needLogin(d *store.Channel, resolve ResolveToken, what string) (Login, erro
 
 // CredentialHost is the host that d sends its credential to: the Bot API
 // for Telegram, the instance for Mastodon, the Bluesky service for Bluesky,
-// graph.threads.net for Threads.
+// graph.threads.net for Threads, api.linkedin.com for LinkedIn.
 func CredentialHost(d *store.Channel) (string, error) {
 	base := ""
 	switch d.Provider {
@@ -112,6 +117,8 @@ func CredentialHost(d *store.Channel) (string, error) {
 		base = bskyService
 	case store.Threads:
 		base = threadsBase
+	case store.LinkedIn:
+		base = linkedinBase
 	case store.Mastodon:
 		var err error
 		if base, err = MastodonBase(d.Server); err != nil {

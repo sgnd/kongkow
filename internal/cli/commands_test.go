@@ -353,6 +353,8 @@ func setCred(t *testing.T, name, value, provider string, server ...string) {
 		}
 		defer func() { threadsFacts = oldF }()
 		run(t, 0, "credential", "token", "add", name, "--provider", "threads")
+	case store.LinkedIn:
+		run(t, 0, "credential", "token", "add", name, "--provider", "linkedin")
 	default:
 		t.Fatalf("no credential for %s", provider)
 	}

@@ -614,6 +614,7 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		content.Prepared = keepRef(id, approval(p, c, it.NoSignature, it.NoCard))
 	}
 	res, pubErr := publish(ctx, c, content)
+	keepMember(c.Name, c.Credential, res)
 	err = store.Update(func(s *store.State) error {
 		if cur := s.Items[id]; cur != nil {
 			applyResult(cur, res, pubErr, time.Now().UTC())

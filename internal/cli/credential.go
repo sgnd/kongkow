@@ -22,7 +22,7 @@ func credentialCmd() *cobra.Command {
 		Use:   "credential",
 		Short: "Keep what channels log in with, sealed in the vault",
 		Long: `A credential is what a channel logs in with: a token (Telegram, Mastodon,
-Threads) or a password with a user name (Bluesky). Its value is sealed in the vault,
+Threads, LinkedIn) or a password with a user name (Bluesky). Its value is sealed in the vault,
 never printed and never given on the command line; a person types it at a
 terminal or pipes it on stdin. Each credential is tied to the one provider
 and host it was added for, and Kongkow sends it nowhere else.`,
@@ -38,7 +38,7 @@ and host it was added for, and Kongkow sends it nowhere else.`,
 }
 
 var kindShort = map[string]string{
-	vault.Token:    "Tokens: one value, for Telegram, Mastodon and Threads",
+	vault.Token:    "Tokens: one value, for Telegram, Mastodon, Threads and LinkedIn",
 	vault.Password: "Passwords: a user name and a value, for Bluesky",
 }
 
@@ -50,7 +50,7 @@ type credentialFlags struct {
 
 func (f *credentialFlags) bind(c *cobra.Command, kind string) {
 	if kind == vault.Token {
-		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon or threads")
+		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon, threads or linkedin")
 		c.Flags().StringVar(&f.server, "server", "", "mastodon: the instance it is for, like https://mastodon.social")
 		c.Flags().BoolVar(&f.exchange, "exchange", false, "threads: the value is a short-lived token; Kongkow also asks for the app secret, "+
 			"exchanges the token for a long-lived one and stores only that (the secret is never stored)")
@@ -67,7 +67,7 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 	if kind == vault.Token {
 		provider = f.provider
 		switch provider {
-		case store.Telegram, store.Threads:
+		case store.Telegram, store.Threads, store.LinkedIn:
 			if f.server != "" {
 				return "", "", out.Usage("--server is for mastodon only: a %s token goes to %s's own service", provider, provider)
 			}
@@ -79,9 +79,9 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 				return "", "", err
 			}
 		case "":
-			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, or --provider mastodon --server https://INSTANCE")
+			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, --provider linkedin, or --provider mastodon --server https://INSTANCE")
 		default:
-			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon or threads", out.Quote(provider))
+			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon, threads or linkedin", out.Quote(provider))
 		}
 	}
 	if f.exchange && provider != store.Threads {
@@ -185,8 +185,17 @@ func threadsValue(ctx context.Context, exchange bool) (v string, expires time.Ti
 }
 
 // storeValue reads the value of a credential and writes it: a Threads
-// token through threadsValue, any other as typed.
+// token through threadsValue, a LinkedIn token with its expiry as an upper
+// bound (LinkedIn's tokens last 60 days from when they are made), any
+// other as typed.
 func storeValue(ctx context.Context, name, kind, user, provider, host string, exchange bool) (warning string, err error) {
+	if provider == store.LinkedIn {
+		v, err := value()
+		if err != nil {
+			return "", err
+		}
+		return "", vault.SetExpiring(name, v, kind, user, provider, host, time.Now().Add(dest.LinkedInTokenLife))
+	}
 	if provider != store.Threads {
 		v, err := value()
 		if err != nil {
