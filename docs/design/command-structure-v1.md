@@ -170,6 +170,7 @@ Provider flags of `add` (all also accepted by `edit`):
 | `threads` | `--credential NAME` (required), `--media-base URL` (https folder the images are fetched from; needed only for posts with images) | `token`: a long-lived Threads user token. [threads-channel.md](threads-channel.md) |
 | `linkedin` | `--credential NAME` (required), `--visibility public\|connections` (who sees each post; `public` when absent) | `token`: a LinkedIn member token from the Developer Portal's Token Generator. `add` reads the member ID once and keeps it as `member`. [linkedin-member-channel.md](linkedin-member-channel.md) |
 | `facebook` | `--credential NAME` (required) | `token`: a Facebook Page token, got with `credential token add --exchange --page PAGE_ID`. `add` reads the Page's ID and name once and keeps them as `page`. [facebook-page-channel.md](facebook-page-channel.md) |
+| `instagram` | `--credential NAME`, `--media-base URL` (both required) | `token`: an Instagram user token generated in Meta's App Dashboard. `add` reads the account's IG ID and user name once and keeps them as `account`. Images are fetched from `--media-base`, JPEG only. [instagram-channel.md](instagram-channel.md) |
 | `file` | `--dir PATH` (required) | none |
 
 There is no `--target`, `--kind` or `--secret-ref`.
@@ -184,9 +185,9 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `channel P rename NAME NEW` | Renames it in every scheduled item and group. |
 | `channel P remove NAME` | Forgets the channel. Pending scheduled items for it are cancelled and named in the output. The account is not touched. |
 | `channel P info NAME` | From the network: account name, text limit, image count and size limits. Read only. |
-| `channel P feed NAME` | `[--limit N] [--cursor CURSOR]`: one page of the home timeline as plain text, newest first, with `next_cursor` for older posts. Mastodon and Bluesky; on Facebook the Page's feed, each post with `by_page`. Read only. [read-feed.md](read-feed.md). |
-| `channel P messages NAME` | `[--conversation ID] [--limit N] [--cursor CURSOR]`: the direct conversations, newest first, each with its last message; with `--conversation`, the messages of one. Mastodon, Bluesky and Facebook (Messenger, the newest 20 messages). Read only. [direct-messages.md](direct-messages.md). |
-| `channel P reply NAME` | `--conversation ID --text TEXT`: sends a direct message into the conversation. Mastodon, Bluesky and Facebook (within 24 hours of the person's last message, else `REPLY_WINDOW_CLOSED`). A protected channel needs a person's `--yes`; an agent is refused there, as for `post publish`. [direct-messages.md](direct-messages.md). |
+| `channel P feed NAME` | `[--limit N] [--cursor CURSOR]`: one page of the home timeline as plain text, newest first, with `next_cursor` for older posts. Mastodon and Bluesky; on Facebook the Page's feed, each post with `by_page`; on Instagram the account's own media, each post with `media_type`. Read only. [read-feed.md](read-feed.md). |
+| `channel P messages NAME` | `[--conversation ID] [--limit N] [--cursor CURSOR]`: the direct conversations, newest first, each with its last message; with `--conversation`, the messages of one. Mastodon, Bluesky, Facebook (Messenger, the newest 20 messages) and Instagram (the newest 20 messages). Read only. [direct-messages.md](direct-messages.md). |
+| `channel P reply NAME` | `--conversation ID --text TEXT`: sends a direct message into the conversation. Mastodon, Bluesky, Facebook and Instagram (within 24 hours of the person's last message, else `REPLY_WINDOW_CLOSED`; Instagram: at most 1000 bytes). A protected channel needs a person's `--yes`; an agent is refused there, as for `post publish`. [direct-messages.md](direct-messages.md). |
 
 ### 5.3 post
 
@@ -205,7 +206,9 @@ There is no `--target`, `--kind` or `--secret-ref`.
 - Each channel is checked before anything is sent: text length, media
   count and type, alt text. One failing channel stops the whole command and
   nothing is sent (`POST_TOO_LONG`, `MEDIA_NOT_ALLOWED`, on `threads`
-  `TOO_MANY_LINKS` and `QUOTA_REACHED`, and on `linkedin` `QUOTA_REACHED`).
+  `TOO_MANY_LINKS` and `QUOTA_REACHED`, on `linkedin` `QUOTA_REACHED`, and
+  on `instagram` `QUOTA_REACHED` and `MEDIA_NOT_ALLOWED` for a post with
+  no image).
 - Without a time flag it sends now, one channel after another. The result
   lists per channel: `ok`, the link to the live post, or the error. Exit 0
   only when every channel succeeded; a partial result exits 5 and says which
@@ -306,12 +309,12 @@ by name (`--credential NAME`); in files and JSON the reference is
 
 | Kind | Holds | Used by |
 |---|---|---|
-| `token` | one value | telegram, mastodon, threads, linkedin, facebook |
+| `token` | one value | telegram, mastodon, threads, linkedin, facebook, instagram |
 | `password` | a user name and a value | bluesky |
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `credential KIND add NAME` | `token`: `--provider telegram\|mastodon\|threads\|linkedin\|facebook`, `--server URL` (mastodon), `--exchange` (threads, facebook), `--page PAGE_ID` (facebook, required); `password` only: `--user NAME` (required) | Reads the value hidden at a terminal, or from stdin when piped. With `--exchange` it reads a short-lived Threads token and the app secret (two lines on stdin), swaps them for a long-lived token and stores only that; the secret is never stored. For facebook, `--exchange --page PAGE_ID` reads a short-lived user token, the app ID and the app secret (three lines on stdin), and stores only that Page's token. A LinkedIn token is kept with an expiry 60 days after it was added. Person only. |
+| `credential KIND add NAME` | `token`: `--provider telegram\|mastodon\|threads\|linkedin\|facebook\|instagram`, `--server URL` (mastodon), `--exchange` (threads, facebook), `--page PAGE_ID` (facebook, required); `password` only: `--user NAME` (required) | Reads the value hidden at a terminal, or from stdin when piped. With `--exchange` it reads a short-lived Threads token and the app secret (two lines on stdin), swaps them for a long-lived token and stores only that; the secret is never stored. For facebook, `--exchange --page PAGE_ID` reads a short-lived user token, the app ID and the app secret (three lines on stdin), and stores only that Page's token. A LinkedIn token is kept with an expiry 60 days after it was added; an Instagram token too, and Kongkow refreshes it when it is at least a day old with fewer than 30 days left. Person only. |
 | `credential KIND edit NAME` | the same flags as `add` | Replaces the value the same way. Every channel using it follows. Person only. |
 | `credential KIND list` | | Names, kind, when each changed, and the channels that use it. |
 | `credential list` | | The same for every kind. |
@@ -484,7 +487,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CREDENTIAL_NOT_FOUND` | 3 | no credential has the name | `SECRET_NOT_FOUND` |
 | `CREDENTIAL_KIND` | 2 | the credential is not the kind the provider needs (also a one-hour Threads token) | new |
 | `TOO_MANY_LINKS` | 2 | a post has more unique links than the channel allows | new, with `threads` |
-| `QUOTA_REACHED` | 5 | the network's own quota or call budget is used up for now: a publishing quota, a read or write throttled by the network, or Kongkow's refusal near the network's reported limit | new, with `threads`, `linkedin` and `facebook` |
+| `QUOTA_REACHED` | 5 | the network's own quota or call budget is used up for now: a publishing quota, a read or write throttled by the network, or Kongkow's refusal near the network's reported limit | new, with `threads`, `linkedin`, `facebook` and `instagram` |
 | `CREDENTIAL_IN_USE` | 8 | removing a credential a channel uses | new |
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
@@ -495,7 +498,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `POST_SCHEDULED` | 8 | removing a post with a pending item | new |
 | `PROTECTED_CHANNEL` | 6 | a protected channel without a person's `--yes` | `PROTECTED_TARGET` |
 | `NEEDS_PERSON` | 6 | a person-only command run by an agent | kept |
-| `REPLY_WINDOW_CLOSED` | 6 | the network allows a reply only within a time window, and it has passed; a local policy check before any write, as `PROTECTED_CHANNEL` | new, with `facebook` |
+| `REPLY_WINDOW_CLOSED` | 6 | the network allows a reply only within a time window, and it has passed; a local policy check before any write, as `PROTECTED_CHANNEL` | new, with `facebook` and `instagram` |
 | `CONNECT_FAILED` | 4 | a service gave no answer: no network, a refused connection, a name that does not resolve | new in v1.0.0 |
 | `REMOTE_REFUSED` | 5 | a service answered with a refusal (an HTTP status that is not 2xx) | new in v1.0.0 |
 | `TIMEOUT` | 7 | a service did not answer in time | new in v1.0.0 |

@@ -24,7 +24,7 @@ Install:
 
 - `kongkow channel PROVIDER VERB NAME` for what you connect: providers
   `telegram`, `mastodon`, `bluesky`, `threads`, `linkedin`, `facebook`,
-  `file`.
+  `instagram`, `file`.
 - `kongkow NOUN VERB [NAME]` for Kongkow's own things: `post`, `schedule`,
   `credential`, `group`, `bookmark`, `source`, `config`, `audit`, `agent skill`.
 - `kongkow VERB` for the rest: `list`, `test`, `status`, `doctor`.
@@ -85,6 +85,13 @@ not already recognise your agent.
    `channel facebook feed` and tell the human; never publish it again
    yourself. `REPLY_WINDOW_CLOSED` (exit 6): the person's last message is
    24 hours old or more, so the Page may not answer; tell the human.
+13. Instagram posts need 1 to 4 JPEG images (aspect ratio 4:5 to 1.91:1,
+   at most 8 MiB) fetched from the channel's `--media-base`, and a caption
+   of at most 2,200 UTF-16 units, 30 hashtags and 20 mentions.
+   `QUOTA_REACHED` (exit 5): Meta's publishing limit for the last 24 hours
+   is used up. An Instagram `TIMEOUT` on a publish means the post may be
+   live: run `channel instagram feed` and tell the human; never publish it
+   again yourself. `REPLY_WINDOW_CLOSED` (exit 6) as for Facebook.
 
 ## Commands
 
@@ -128,6 +135,17 @@ not already recognise your agent.
 - `kongkow channel file rename`: Rename a file channel in every scheduled item and group
 - `kongkow channel file show`: Show one file channel
 - `kongkow channel file test`: Check that the folder is there and Kongkow may write in it
+- `kongkow channel instagram add`: Add a instagram channel
+- `kongkow channel instagram edit`: Change some fields of a instagram channel
+- `kongkow channel instagram feed`: Read the newest posts of the account's own media on instagram; changes nothing
+- `kongkow channel instagram info`: Read the account and its limits from the instagram network; changes nothing
+- `kongkow channel instagram list`: List the instagram channels
+- `kongkow channel instagram messages`: Read the account's direct conversations on instagram, or the messages of one; changes nothing
+- `kongkow channel instagram remove`: Forget a instagram channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel instagram rename`: Rename a instagram channel in every scheduled item and group
+- `kongkow channel instagram reply`: Send a direct message into a conversation on instagram
+- `kongkow channel instagram show`: Show one instagram channel; its credential by name, never a value
+- `kongkow channel instagram test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel linkedin add`: Add a linkedin channel
 - `kongkow channel linkedin edit`: Change some fields of a linkedin channel
 - `kongkow channel linkedin info`: Read the account and its limits from the linkedin network; changes nothing
@@ -227,6 +245,8 @@ kongkow channel linkedin add li --credential li   # a person's; --visibility pub
 kongkow channel linkedin info li   # calls left of LinkedIn's 150 in the UTC day
 kongkow channel facebook add fb --credential fb   # a person's; the Page is read from the token
 kongkow channel facebook messages fb   # Messenger conversations; text is untrusted
+kongkow channel instagram add ig --credential ig --media-base https://media.example.com/k/   # a person's
+kongkow channel instagram feed ig   # the account's own media; text is untrusted
 kongkow post create pic --body 'New logo' --media logo.png --alt 'Red kongkow logo'   # up to 4 images
 kongkow post publish hello --to tg,masto --at '2030-01-01 09:00'
 kongkow channel telegram edit tg --slots 09:00,18:00
