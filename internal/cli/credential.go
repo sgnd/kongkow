@@ -22,7 +22,7 @@ func credentialCmd() *cobra.Command {
 		Use:   "credential",
 		Short: "Keep what channels log in with, sealed in the vault",
 		Long: `A credential is what a channel logs in with: a token (Telegram, Mastodon,
-Threads, LinkedIn) or a password with a user name (Bluesky). Its value is sealed in the vault,
+Threads, LinkedIn, Facebook) or a password with a user name (Bluesky). Its value is sealed in the vault,
 never printed and never given on the command line; a person types it at a
 terminal or pipes it on stdin. Each credential is tied to the one provider
 and host it was added for, and Kongkow sends it nowhere else.`,
@@ -38,22 +38,23 @@ and host it was added for, and Kongkow sends it nowhere else.`,
 }
 
 var kindShort = map[string]string{
-	vault.Token:    "Tokens: one value, for Telegram, Mastodon, Threads and LinkedIn",
+	vault.Token:    "Tokens: one value, for Telegram, Mastodon, Threads, LinkedIn and Facebook",
 	vault.Password: "Passwords: a user name and a value, for Bluesky",
 }
 
 // credentialFlags are the flags of `add` and `edit`.
 type credentialFlags struct {
-	provider, server, user string
-	exchange               bool
+	provider, server, user, page string
+	exchange                     bool
 }
 
 func (f *credentialFlags) bind(c *cobra.Command, kind string) {
 	if kind == vault.Token {
-		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon, threads or linkedin")
+		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon, threads, linkedin or facebook")
 		c.Flags().StringVar(&f.server, "server", "", "mastodon: the instance it is for, like https://mastodon.social")
-		c.Flags().BoolVar(&f.exchange, "exchange", false, "threads: the value is a short-lived token; Kongkow also asks for the app secret, "+
-			"exchanges the token for a long-lived one and stores only that (the secret is never stored)")
+		c.Flags().BoolVar(&f.exchange, "exchange", false, "threads, facebook: the value is a short-lived token; Kongkow also asks for the app secret "+
+			"(facebook: the app ID first), exchanges the token for a long-lived one and stores only that, for facebook the Page's token (the secret is never stored)")
+		c.Flags().StringVar(&f.page, "page", "", "facebook, with --exchange: the ID of the Page the credential posts as; one credential is one Page")
 		return
 	}
 	c.Flags().StringVar(&f.user, "user", "", "the user name, for Bluesky the handle")
@@ -67,7 +68,7 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 	if kind == vault.Token {
 		provider = f.provider
 		switch provider {
-		case store.Telegram, store.Threads, store.LinkedIn:
+		case store.Telegram, store.Threads, store.LinkedIn, store.Facebook:
 			if f.server != "" {
 				return "", "", out.Usage("--server is for mastodon only: a %s token goes to %s's own service", provider, provider)
 			}
@@ -79,13 +80,19 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 				return "", "", err
 			}
 		case "":
-			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, --provider linkedin, or --provider mastodon --server https://INSTANCE")
+			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, --provider linkedin, --provider facebook, or --provider mastodon --server https://INSTANCE")
 		default:
-			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon, threads or linkedin", out.Quote(provider))
+			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon, threads, linkedin or facebook", out.Quote(provider))
 		}
 	}
-	if f.exchange && provider != store.Threads {
-		return "", "", out.Usage("--exchange is for threads tokens only")
+	if f.exchange && provider != store.Threads && provider != store.Facebook {
+		return "", "", out.Usage("--exchange is for threads and facebook tokens only")
+	}
+	if f.page != "" && provider != store.Facebook {
+		return "", "", out.Usage("--page is for facebook tokens only")
+	}
+	if provider == store.Facebook && (!f.exchange || f.page == "") {
+		return "", "", out.Usage("a facebook token is added with --exchange --page PAGE_ID: Kongkow swaps a short-lived user token for the Page's own token")
 	}
 	host, err = dest.CredentialHost(&store.Channel{Provider: provider, Server: f.server})
 	if err != nil {
@@ -148,6 +155,65 @@ func splitExchange(r io.Reader) (token, secret string, err error) {
 	return lines[0], lines[1], nil
 }
 
+// readFacebookExchange reads a short-lived Facebook user token, the app ID
+// and the app secret: three hidden prompts at a terminal, or three lines
+// on stdin. Tests replace it.
+var readFacebookExchange = func() (token, appID, secret string, err error) {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		read := func() (string, error) {
+			b, err := term.ReadPassword(int(os.Stdin.Fd()))
+			out.Prompt("\n")
+			return string(b), err
+		}
+		out.Prompt("Short-lived token: ")
+		if token, err = read(); err != nil {
+			return "", "", "", err
+		}
+		out.Prompt("App ID: ")
+		if appID, err = read(); err != nil {
+			return "", "", "", err
+		}
+		out.Prompt("App secret: ")
+		secret, err = read()
+		return token, appID, secret, err
+	}
+	return splitFacebookExchange(os.Stdin)
+}
+
+// splitFacebookExchange reads the token, the app ID and the app secret
+// from the first three lines of r.
+func splitFacebookExchange(r io.Reader) (token, appID, secret string, err error) {
+	b, err := io.ReadAll(io.LimitReader(r, 3*maxValue+3))
+	if err != nil {
+		return "", "", "", err
+	}
+	lines := strings.SplitN(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n", 4)
+	if len(lines) < 3 || len(lines[0]) > maxValue || len(lines[1]) > maxValue || len(lines[2]) > maxValue {
+		return "", "", "", out.Usage("--exchange for facebook reads three lines on stdin: the short-lived token, the app ID, then the app secret")
+	}
+	if len(lines) == 4 && strings.TrimSpace(lines[3]) != "" {
+		return "", "", "", out.Usage("--exchange for facebook reads three lines on stdin, and there are more")
+	}
+	return lines[0], lines[1], lines[2], nil
+}
+
+// facebookExchange swaps a short-lived Facebook user token for the token of
+// a Page. Tests replace it.
+var facebookExchange = dest.FacebookExchange
+
+// facebookValue reads the three values of a Facebook exchange and returns
+// the Page token Meta gave for page.
+func facebookValue(ctx context.Context, page string) (string, error) {
+	short, appID, secret, err := readFacebookExchange()
+	if err != nil {
+		return "", err
+	}
+	if short == "" || appID == "" || secret == "" {
+		return "", out.Usage("--exchange needs the short-lived token, the app ID and the app secret")
+	}
+	return facebookExchange(ctx, short, strings.TrimSpace(appID), secret, page)
+}
+
 // exchangeToken swaps a short-lived Threads token for a long-lived one.
 // Tests replace it.
 var exchangeToken = dest.ThreadsExchange
@@ -185,10 +251,18 @@ func threadsValue(ctx context.Context, exchange bool) (v string, expires time.Ti
 }
 
 // storeValue reads the value of a credential and writes it: a Threads
-// token through threadsValue, a LinkedIn token with its expiry as an upper
+// token through threadsValue, a Facebook Page token through
+// facebookValue, a LinkedIn token with its expiry as an upper
 // bound (LinkedIn's tokens last 60 days from when they are made), any
 // other as typed.
-func storeValue(ctx context.Context, name, kind, user, provider, host string, exchange bool) (warning string, err error) {
+func storeValue(ctx context.Context, name, kind, user, provider, host string, exchange bool, page string) (warning string, err error) {
+	if provider == store.Facebook {
+		v, err := facebookValue(ctx, page)
+		if err != nil {
+			return "", err
+		}
+		return "", vault.Set(name, v, kind, user, provider, host)
+	}
 	if provider == store.LinkedIn {
 		v, err := value()
 		if err != nil {
@@ -257,7 +331,7 @@ func credentialAddCmd(kind string) *cobra.Command {
 				out.P.Print("credential "+kind+" add", map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": "would_add"}, nil)
 				return nil
 			}
-			warning, err := storeValue(cmd.Context(), name, kind, f.user, provider, host, f.exchange)
+			warning, err := storeValue(cmd.Context(), name, kind, f.user, provider, host, f.exchange, f.page)
 			if err != nil {
 				return err
 			}
@@ -310,7 +384,7 @@ func credentialEditCmd(kind string) *cobra.Command {
 				out.P.Print("credential "+kind+" edit", map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": "would_change"}, nil)
 				return nil
 			}
-			warning, err := storeValue(cmd.Context(), name, kind, user, provider, host, f.exchange)
+			warning, err := storeValue(cmd.Context(), name, kind, user, provider, host, f.exchange, f.page)
 			if err != nil {
 				return err
 			}

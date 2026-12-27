@@ -41,6 +41,7 @@ var errorCodes = map[string]int{
 	"QUEUE_FULL":              out.ExitConflict,
 	"PROTECTED_CHANNEL":       out.ExitPolicy,
 	"NEEDS_PERSON":            out.ExitPolicy,
+	"REPLY_WINDOW_CLOSED":     out.ExitPolicy,
 	"CONFIRM_REQUIRED":        out.ExitPolicy,
 	"SAFETY_SETTING":          out.ExitPolicy,
 	"OTHER_HOME":              out.ExitPolicy,

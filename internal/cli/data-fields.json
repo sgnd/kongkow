@@ -76,6 +76,7 @@
     "posts",
     "posts[].author",
     "posts[].author_name",
+    "posts[].by_page",
     "posts[].content_warning",
     "posts[].created_at",
     "posts[].id",
@@ -108,7 +109,12 @@
     "scopes",
     "text_limit",
     "token_expires_at",
-    "visibility"
+    "usage",
+    "usage.call_count",
+    "usage.total_cputime",
+    "usage.total_time",
+    "visibility",
+    "warning"
   ],
   "channel PROVIDER list": [
     "channels",
@@ -120,6 +126,9 @@
     "channels[].member",
     "channels[].name",
     "channels[].notes",
+    "channels[].page",
+    "channels[].page.id",
+    "channels[].page.name",
     "channels[].protected",
     "channels[].provider",
     "channels[].server",
@@ -153,7 +162,8 @@
     "messages[].url",
     "next_cursor",
     "provider",
-    "untrusted"
+    "untrusted",
+    "warning"
   ],
   "channel PROVIDER remove": [
     "action",
@@ -186,6 +196,9 @@
     "member",
     "name",
     "notes",
+    "page",
+    "page.id",
+    "page.name",
     "protected",
     "provider",
     "server",
@@ -211,6 +224,10 @@
     "to",
     "token_expires_at",
     "token_refreshed_at",
+    "usage",
+    "usage.call_count",
+    "usage.total_cputime",
+    "usage.total_time",
     "warning"
   ],
   "config get": [
@@ -619,6 +636,10 @@
     "results[].to",
     "results[].token_expires_at",
     "results[].token_refreshed_at",
+    "results[].usage",
+    "results[].usage.call_count",
+    "results[].usage.total_cputime",
+    "results[].usage.total_time",
     "results[].warning"
   ],
   "version": [

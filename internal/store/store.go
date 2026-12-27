@@ -47,16 +47,17 @@ type Post struct {
 
 // Channel is one place posts go: an account on a network, or a folder.
 // Exactly one of Chat, Server, Dir, MediaBase and Visibility is the
-// provider's own field.
+// provider's own field; a Facebook channel has none, and keeps its Page.
 type Channel struct {
 	Name       string    `json:"name"`
-	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | file
+	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | facebook | file
 	Chat       string    `json:"chat,omitempty"`       // telegram: the chat ID
 	Server     string    `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
 	Dir        string    `json:"dir,omitempty"`        // file: the folder
 	MediaBase  string    `json:"media_base,omitempty"` // threads: the public https folder its images are fetched from
 	Visibility string    `json:"visibility,omitempty"` // linkedin: public or connections; empty is public
 	Member     string    `json:"member,omitempty"`     // linkedin: the member ID (userinfo sub) of its token
+	Page       *Page     `json:"page,omitempty"`       // facebook: the Page its token posts as
 	Credential string    `json:"credential,omitempty"` // credential:NAME
 	Protected  bool      `json:"protected"`
 	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
@@ -74,11 +75,19 @@ const (
 	Bluesky  = "bluesky"
 	Threads  = "threads"
 	LinkedIn = "linkedin"
+	Facebook = "facebook"
 	File     = "file"
 )
 
 // Providers are the providers of a channel, in the order help lists them.
-var Providers = []string{Telegram, Mastodon, Bluesky, Threads, LinkedIn, File}
+var Providers = []string{Telegram, Mastodon, Bluesky, Threads, LinkedIn, Facebook, File}
+
+// Page is the Facebook Page a channel posts as: its ID and its name, as
+// Meta's /me answered for the channel's token.
+type Page struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 
 // Group holds posts and channels by name.
 type Group struct {

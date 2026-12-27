@@ -54,6 +54,8 @@ func publishLimits(p string) (text, images, imageBytes int) {
 		return threadsLimit, maxImages, threadsImageSize
 	case store.LinkedIn:
 		return linkedinLimit, maxImages, linkedinImageSize
+	case store.Facebook:
+		return 0, maxImages, facebookImageSize // no text limit in Meta's pages
 	}
 	return 0, 0, 0
 }
@@ -107,7 +109,8 @@ func needLogin(d *store.Channel, resolve ResolveToken, what string) (Login, erro
 
 // CredentialHost is the host that d sends its credential to: the Bot API
 // for Telegram, the instance for Mastodon, the Bluesky service for Bluesky,
-// graph.threads.net for Threads, api.linkedin.com for LinkedIn.
+// graph.threads.net for Threads, api.linkedin.com for LinkedIn,
+// graph.facebook.com for Facebook.
 func CredentialHost(d *store.Channel) (string, error) {
 	base := ""
 	switch d.Provider {
@@ -119,6 +122,8 @@ func CredentialHost(d *store.Channel) (string, error) {
 		base = threadsBase
 	case store.LinkedIn:
 		base = linkedinBase
+	case store.Facebook:
+		base = facebookBase
 	case store.Mastodon:
 		var err error
 		if base, err = MastodonBase(d.Server); err != nil {

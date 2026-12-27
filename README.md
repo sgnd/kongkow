@@ -149,8 +149,26 @@ client secret. LinkedIn takes 150 calls a day per member; Kongkow counts
 its own calls per token and refuses a post that would pass the limit. A
 post whose answer never came is not sent again: look at your profile first.
 
+Facebook (a Page you manage, through your own Meta app;
+`kongkow channel facebook add --help` lists the steps in Meta):
+
+```bash
+kongkow credential token add fb --provider facebook --exchange --page PAGE_ID   # the short-lived token, the app ID, then the app secret
+kongkow channel facebook add fb --credential fb
+kongkow channel facebook test fb
+```
+
+Kongkow swaps the short-lived user token for the Page's own token and
+stores only that; the user tokens and the app secret are never stored.
+A Page token has no expiry date. Without App Review your app reads and
+answers Messenger only with people who hold a role on the app or the
+Page; other people need Advanced Access, which you request in Meta's App
+Dashboard. A reply goes out only within 24 hours of the person's last
+message. A post whose answer never came is not sent again: read the
+Page's feed first.
+
 A credential is added for one provider and its host: Telegram's, Bluesky's,
-Threads' and LinkedIn's own service, or your Mastodon instance (https only). Kongkow
+Threads', LinkedIn's and Facebook's own service, or your Mastodon instance (https only). Kongkow
 sends it to that host and nowhere else. To use a value with another host,
 add it again under a name of its own.
 
@@ -170,12 +188,13 @@ new commands.
 | `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages` and `reply` as for Mastodon (on main, not yet in a release) |
 | `channel threads add / list / show / test / edit / rename / remove / info` | Threads profiles through your own Meta app: text, links and up to 4 images fetched from `--media-base`; `info` shows the posts left in Meta's daily quota (on main, not yet in a release) |
 | `channel linkedin add / list / show / test / edit / rename / remove / info` | Your LinkedIn profile through your own LinkedIn app: text and up to 4 uploaded images, public or to connections only; `info` shows the calls left today (on main, not yet in a release) |
+| `channel facebook add / list / show / test / edit / rename / remove / info / feed / messages / reply` | A Facebook Page you manage, through your own Meta app: text, a link and up to 4 uploaded images; `feed` reads the Page's feed, `messages` and `reply` its Messenger conversations within Meta's 24-hour window; `info` shows Meta's call usage (on main, not yet in a release) |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text (on main, not yet in a release) |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out) |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
-| `credential token add / edit / list / show / rename / remove` | Tokens for Telegram, Mastodon and Threads, sealed in the vault; `--exchange` swaps a short-lived Threads token for a long-lived one |
+| `credential token add / edit / list / show / rename / remove` | Tokens for Telegram, Mastodon, Threads, LinkedIn and Facebook, sealed in the vault; `--exchange` swaps a short-lived Threads token for a long-lived one, and a short-lived Facebook user token for a Page's token (`--page PAGE_ID`) |
 | `credential password add / edit / list / show / rename / remove` | Bluesky app passwords with their handle, sealed in the vault |
 | `credential list` | Every credential: kind, host, when it changed, the channels that use it; never a value |
 | `group create / edit / list / show / rename / remove` | Group posts and channels; `--to @GROUP` publishes to a group's channels |

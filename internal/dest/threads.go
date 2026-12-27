@@ -1,12 +1,10 @@
 package dest
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"net/netip"
@@ -30,7 +28,6 @@ const (
 	threadsImageSize  = 8 << 20 // bytes per image
 	threadsAlt        = 1000    // characters of alt text
 	threadsCarousel   = 20      // images Meta takes in one carousel
-	threadsAnswer     = 64 << 10
 	threadsPollFirst  = 2 * time.Second
 	threadsPollEvery  = 10 * time.Second
 	threadsPollMost   = 3 * time.Minute
@@ -220,10 +217,8 @@ func (f *cardFetcher) checkImage(ctx context.Context, raw string, want []byte) e
 
 // --- calls ---
 
-// threadsCall sends one request to the Threads API with the token in the
-// Authorization header only, and reads at most 64 KiB of JSON into dst.
-// form goes as a form body; the path carries no secret. A redirect is not
-// followed. The HTTP status is returned with the error.
+// threadsCall sends one request to the Threads API through graphDo. form
+// goes as a form body; the path carries no secret.
 func threadsCall(ctx context.Context, method, path string, form url.Values, tok string, dst any, hidden ...string) (int, error) {
 	u := threadsBase + "/" + threadsVersion + path
 	return threadsDo(ctx, method, u, u, form, tok, dst, false, hidden...)
@@ -232,109 +227,40 @@ func threadsCall(ctx context.Context, method, path string, form url.Values, tok 
 // threadsDo is threadsCall for a full address. shown is the address an
 // error may name: the address without its query when the query holds a
 // secret. exchange chooses the error words of the token exchange.
-func threadsDo(ctx context.Context, method, u, shown string, form url.Values, tok string, dst any, exchange bool, hidden ...string) (status int, err error) {
-	secrets := append([]string{tok}, hidden...)
-	defer func() { err = scrubErr(err, shown, secrets...) }()
-	var body io.Reader
+func threadsDo(ctx context.Context, method, u, shown string, form url.Values, tok string, dst any, exchange bool, hidden ...string) (int, error) {
+	r := graphReq{network: "threads", method: method, url: u, shown: shown, tok: tok, hidden: hidden, dst: dst,
+		refuse: func(status int, raw []byte, secrets ...string) error {
+			return threadsError(status, raw, exchange, secrets...)
+		}}
 	if form != nil {
-		body = strings.NewReader(form.Encode())
+		r.body, r.contentType = []byte(form.Encode()), "application/x-www-form-urlencoded"
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return 0, errors.New("the request could not be made")
-	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	if tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return 0, err // scrubErr puts shown in place of the address
-	}
-	defer resp.Body.Close()
-	if err := redirected(resp); err != nil {
-		return resp.StatusCode, err
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, threadsAnswer+1))
-	if err != nil {
-		return resp.StatusCode, err
-	}
-	if len(raw) > threadsAnswer {
-		return resp.StatusCode, out.Errorf("threads: the answer is longer than %d bytes", threadsAnswer)
-	}
-	if resp.StatusCode/100 != 2 {
-		return resp.StatusCode, threadsError(resp.StatusCode, raw, exchange, secrets...)
-	}
-	if dst != nil {
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.UseNumber()
-		if err := d.Decode(dst); err != nil {
-			return resp.StatusCode, out.Errorf("threads: could not read the answer")
-		}
-	}
-	return resp.StatusCode, nil
-}
-
-// graphError holds both error shapes Meta answers with: the Graph API's
-// {"error": {...}} and the token exchange's flat one.
-type graphError struct {
-	Error struct {
-		Message      string `json:"message"`
-		Type         string `json:"type"`
-		Code         int    `json:"code"`
-		ErrorSubcode int    `json:"error_subcode"`
-		ErrorUserMsg string `json:"error_user_msg"`
-		FbtraceID    string `json:"fbtrace_id"`
-	} `json:"error"`
-	ErrorType    string `json:"error_type"`
-	Code         int    `json:"code"`
-	ErrorMessage string `json:"error_message"`
+	return graphDo(ctx, r)
 }
 
 const expiredHint = "the Threads token expired or was revoked; run kongkow credential token edit NAME --exchange"
 
 // threadsError maps a refusal to Kongkow's codes
-// (docs/design/threads-channel.md, "Errors"). The message is cleaned:
-// control characters out, every secret hidden.
+// (docs/design/threads-channel.md, "Errors"), from the body graphError
+// decodes.
 func threadsError(status int, raw []byte, exchange bool, secrets ...string) error {
-	var g graphError
-	_ = json.Unmarshal(raw, &g)
-	e := g.Error
-	if e.Code == 0 && e.Type == "" && e.Message == "" {
-		e.Code, e.Type, e.Message = g.Code, g.ErrorType, g.ErrorMessage
-	}
-	msg := strings.TrimSpace(e.Message)
-	if e.ErrorUserMsg != "" && e.ErrorUserMsg != msg {
-		msg = strings.TrimSpace(msg + " " + e.ErrorUserMsg)
-	}
-	msg = cleanFeedText(hide(msg, secrets...), true)
-	if msg == "" {
-		msg = http.StatusText(status)
-	}
-	trace := cleanFeedText(e.FbtraceID, true)
-	refuse := func(hint out.Said) error {
-		if trace != "" && len(trace) <= 64 {
-			return &refused{out.Errf(out.ExitRemote, "REMOTE_REFUSED", hint, "threads: %s (HTTP %d, code %d, fbtrace_id %s)", msg, status, e.Code, trace)}
-		}
-		return &refused{out.Errf(out.ExitRemote, "REMOTE_REFUSED", hint, "threads: %s (HTTP %d, code %d)", msg, status, e.Code)}
-	}
+	f := graphError(status, raw, secrets...)
+	refuse := func(hint out.Said) error { return f.refusal("threads", out.ExitRemote, "REMOTE_REFUSED", hint) }
 	switch {
-	case strings.Contains(e.Message, "THREADS_API__LINK_LIMIT_EXCEEDED"):
+	case strings.Contains(f.Raw, "THREADS_API__LINK_LIMIT_EXCEEDED"):
 		return out.Errf(out.ExitUsage, "TOO_MANY_LINKS",
-			"remove links with `kongkow post edit NAME`; Threads takes at most 5", "threads: %s (HTTP %d)", msg, status)
-	case exchange && (e.Code == 190 || e.Type == "OAuthException"):
+			"remove links with `kongkow post edit NAME`; Threads takes at most 5", "threads: %s (HTTP %d)", f.Msg, status)
+	case exchange && (f.Code == 190 || f.Type == "OAuthException"):
 		return refuse("the short-lived token has expired; make a new one in Meta's Graph API Explorer and run the command again")
-	case e.Code == 190 || e.ErrorSubcode == 463 || e.ErrorSubcode == 467:
+	case f.Code == 190 || f.Subcode == 463 || f.Subcode == 467:
 		return refuse(expiredHint)
 	// the codes come before the type: Meta sends a throttle (code 4) or a
 	// missing permission as an OAuthException too
-	case e.Code == 4 || e.Code == 17 || e.Code == 341:
+	case f.Code == 4 || f.Code == 17 || f.Code == 341:
 		return refuse("Meta throttles this app now; try again later")
-	case e.Code == 10 || e.Code >= 200 && e.Code <= 299:
+	case f.Code == 10 || f.Code >= 200 && f.Code <= 299:
 		return refuse("the token lacks a permission: the Meta app and the token need threads_basic and threads_content_publish; grant them, then run kongkow credential token edit NAME --exchange")
-	case e.Type == "OAuthException" && e.ErrorSubcode == 0:
+	case f.Type == "OAuthException" && f.Subcode == 0:
 		return refuse(expiredHint)
 	}
 	return refuse("read Meta's message; a refused token is fixed by a person with kongkow credential token edit NAME --exchange")
@@ -424,38 +350,48 @@ type tokenFacts struct {
 	Scopes           []string
 }
 
-// threadsDebug asks Meta about tok. Meta's endpoint takes the token in the
-// query (input_token), so the address of this one request is never shown:
-// errors name the host and the path only.
-func threadsDebug(ctx context.Context, tok string) (*tokenFacts, error) {
-	var res struct {
-		Data struct {
-			IsValid             bool        `json:"is_valid"`
-			IssuedAt            json.Number `json:"issued_at"`
-			ExpiresAt           json.Number `json:"expires_at"`
-			DataAccessExpiresAt json.Number `json:"data_access_expires_at"`
-			Scopes              []string    `json:"scopes"`
-		} `json:"data"`
-	}
-	path := "/" + threadsVersion + "/debug_token"
-	u := threadsBase + path + "?" + url.Values{"input_token": {tok}}.Encode()
-	if _, err := threadsDo(ctx, http.MethodGet, u, threadsBase+path, nil, tok, &res, false); err != nil {
-		return nil, err
-	}
-	f := &tokenFacts{Valid: res.Data.IsValid}
+// debugAnswer is the answer of Meta's debug_token.
+// https://developers.facebook.com/docs/facebook-login/guides/access-tokens/debugging
+type debugAnswer struct {
+	Data struct {
+		IsValid             bool        `json:"is_valid"`
+		IssuedAt            json.Number `json:"issued_at"`
+		ExpiresAt           json.Number `json:"expires_at"`
+		DataAccessExpiresAt json.Number `json:"data_access_expires_at"`
+		Scopes              []string    `json:"scopes"`
+	} `json:"data"`
+}
+
+// facts is what the answer says: times as UTC, zero when absent, and at
+// most 64 cleaned scopes.
+func (a *debugAnswer) facts() *tokenFacts {
+	f := &tokenFacts{Valid: a.Data.IsValid}
 	stamp := func(n json.Number) time.Time {
 		if s, err := n.Int64(); err == nil && s > 0 {
 			return time.Unix(s, 0).UTC()
 		}
 		return time.Time{}
 	}
-	f.IssuedAt, f.ExpiresAt, f.DataAccessExpiry = stamp(res.Data.IssuedAt), stamp(res.Data.ExpiresAt), stamp(res.Data.DataAccessExpiresAt)
-	for _, s := range res.Data.Scopes {
+	f.IssuedAt, f.ExpiresAt, f.DataAccessExpiry = stamp(a.Data.IssuedAt), stamp(a.Data.ExpiresAt), stamp(a.Data.DataAccessExpiresAt)
+	for _, s := range a.Data.Scopes {
 		if s = cleanFeedText(s, true); s != "" && len(f.Scopes) < 64 {
 			f.Scopes = append(f.Scopes, s)
 		}
 	}
-	return f, nil
+	return f
+}
+
+// threadsDebug asks Meta about tok. Meta's endpoint takes the token in the
+// query (input_token), so the address of this one request is never shown:
+// errors name the host and the path only.
+func threadsDebug(ctx context.Context, tok string) (*tokenFacts, error) {
+	var res debugAnswer
+	path := "/" + threadsVersion + "/debug_token"
+	u := threadsBase + path + "?" + url.Values{"input_token": {tok}}.Encode()
+	if _, err := threadsDo(ctx, http.MethodGet, u, threadsBase+path, nil, tok, &res, false); err != nil {
+		return nil, err
+	}
+	return res.facts(), nil
 }
 
 // shortLived says whether facts describe a one-hour token.

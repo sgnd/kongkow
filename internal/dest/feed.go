@@ -33,6 +33,9 @@ type FeedPost struct {
 	ContentWarning string `json:"content_warning,omitempty"`
 	URL            string `json:"url,omitempty"`
 	SharedBy       string `json:"shared_by,omitempty"`
+	// ByPage, on a Facebook Page's feed: the Page wrote it. Its text is
+	// still untrusted.
+	ByPage *bool `json:"by_page,omitempty"`
 }
 
 // Feed is one page of a home timeline, newest first. NextCursor reads the
@@ -47,8 +50,9 @@ var (
 	blueskyCursor  = regexp.MustCompile(`^[A-Za-z0-9:._+=/-]{1,256}$`)
 )
 
-// HasFeed says whether provider p has a home timeline kongkow can read.
-func HasFeed(p string) bool { return p == store.Mastodon || p == store.Bluesky }
+// HasFeed says whether provider p has a feed kongkow can read: a home
+// timeline, or a Facebook Page's feed.
+func HasFeed(p string) bool { return p == store.Mastodon || p == store.Bluesky || p == store.Facebook }
 
 // CheckFeedArgs checks the limit and the cursor before any call.
 func CheckFeedArgs(provider string, limit int, cursor string) error {
@@ -61,14 +65,21 @@ func CheckFeedArgs(provider string, limit int, cursor string) error {
 	if cursor == "" {
 		return nil
 	}
-	re := mastodonCursor
-	if provider == store.Bluesky {
-		re = blueskyCursor
-	}
-	if !re.MatchString(cursor) {
+	if !cursorRe(provider).MatchString(cursor) {
 		return out.Errorf("--cursor must be the next_cursor of the page before")
 	}
 	return nil
+}
+
+// cursorRe is what a --cursor of provider may hold.
+func cursorRe(provider string) *regexp.Regexp {
+	switch provider {
+	case store.Bluesky:
+		return blueskyCursor
+	case store.Facebook:
+		return fbCursor
+	}
+	return mastodonCursor
 }
 
 // ReadFeed reads one page of d's home timeline. It reads only.
@@ -76,8 +87,11 @@ func ReadFeed(ctx context.Context, d *store.Channel, resolve ResolveToken, limit
 	if err := CheckFeedArgs(d.Provider, limit, cursor); err != nil {
 		return nil, err
 	}
-	if d.Provider == store.Mastodon {
+	switch d.Provider {
+	case store.Mastodon:
 		return mastodonFeed(ctx, d, resolve, limit, cursor)
+	case store.Facebook:
+		return facebookFeed(ctx, d, resolve, limit, cursor)
 	}
 	return blueskyFeed(ctx, d, resolve, limit, cursor)
 }

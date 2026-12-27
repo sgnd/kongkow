@@ -59,6 +59,9 @@ func (r messagesResult) Text(w *out.Lines) {
 		w.Fixed("\n")
 		w.Linef("older messages: --cursor %s", r.NextCursor)
 	}
+	if r.Warning != "" {
+		w.Linef("warning: %s", r.Warning)
+	}
 }
 
 type replyResult struct {
@@ -164,7 +167,10 @@ func channelReplyCmd(p provider) *cobra.Command {
 protected channel needs a person's --yes, and an AI agent cannot reply
 through one (experimental: Kongkow knows an agent only by the variables
 its tool sets; see SECURITY.md). On Mastodon the reply is a direct status
-that mentions everyone in the conversation but the channel's own account.`,
+that mentions everyone in the conversation but the channel's own account.
+On Facebook a Page may answer only within 24 hours of the person's last
+message: Kongkow reads the conversation first and sends nothing after
+that (REPLY_WINDOW_CLOSED).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := dest.CheckReplyArgs(p.name, conversation, text); err != nil {
