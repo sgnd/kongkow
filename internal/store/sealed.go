@@ -30,7 +30,7 @@ func mapStoreErr(err error) error {
 }
 
 // RecordKinds are the record kinds of the store, settings last.
-var RecordKinds = []string{KindPost, KindChannel, KindGroup, KindBookmark, KindSchedule, KindSource, KindSettings}
+var RecordKinds = []string{KindPost, KindChannel, KindGroup, KindBookmark, KindSchedule, KindSource, KindCalls, KindSettings}
 
 // load reads the record r of kind into m, keyed by name.
 func load[T any](m map[string]*T, kind string, r sealdb.Record, name func(*T) string, rec func(*T) *Rec) error {
@@ -67,6 +67,8 @@ func loadSealed(tx *sealdb.Tx) (*State, error) {
 			return load(s.Items, kind, r, func(v *Item) string { return v.ID }, func(v *Item) *Rec { return &v.Rec })
 		case KindSource:
 			return load(s.Sources, kind, r, func(v *Source) string { return v.Name }, func(v *Source) *Rec { return &v.Rec })
+		case KindCalls:
+			return load(s.Calls, kind, r, func(v *Calls) string { return v.Credential }, func(v *Calls) *Rec { return &v.Rec })
 		}
 		return nil
 	}

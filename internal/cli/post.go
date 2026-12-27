@@ -614,7 +614,12 @@ added to the end of the post and counted in its length check;
 body, checked against that channel's limit. A Bluesky post with an https
 link gets a link card with the page's title, description and image;
 --no-card sends it without one. A card that cannot be built never stops
-the post: it is sent without the card, and the result has a warning.`,
+the post: it is sent without the card, and the result has a warning.
+LinkedIn makes no card from a link, and Kongkow counts its calls per
+token: a post that would pass LinkedIn's 150 calls of the UTC day, with the
+posts scheduled that day on channels of the same token, is refused with
+QUOTA_REACHED. A LinkedIn post that got no answer in time is never sent
+again by Kongkow: it may be on LinkedIn.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -659,6 +664,9 @@ the post: it is sent without the card, and the result has a warning.`,
 							return t, err
 						}
 					}
+					if err := checkCallBudget(s, p, c, t, time.Now(), 0); err != nil {
+						return t, err
+					}
 					return t, checkQuota(s, c, t, quotas[c.Name], time.Now())
 				})
 				return err
@@ -695,13 +703,21 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	if err != nil {
 		return err
 	}
+	if err := checkCallsNow(st, p, chs, time.Now()); err != nil {
+		return err
+	}
 	res := publishResult{Post: p.Name, Results: []publishRow{}}
 	if g.dryRun {
 		for _, c := range chs {
 			content := sendContent(p, c, noSignature, noCard)
 			detail := cardPlan(c, content)
-			if c.Provider == store.Threads {
+			switch c.Provider {
+			case store.Threads:
 				if detail, err = threadsPlan(cmd.Context(), c, content); err != nil {
+					return err
+				}
+			case store.LinkedIn:
+				if detail, err = dest.LinkedInPlan(c, content); err != nil {
 					return err
 				}
 			}
@@ -766,6 +782,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	content := sendContent(p, c, noSignature, noCard)
 	content.Resume, content.Prepared = resume, keepRef(id, digest)
 	res, pubErr := publish(ctx, c, content)
+	keepMember(c.Name, c.Credential, res)
 	_ = store.Update(func(s *store.State) error {
 		if it := s.Items[id]; it != nil {
 			applyResult(it, res, pubErr, time.Now().UTC())

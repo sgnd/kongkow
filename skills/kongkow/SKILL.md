@@ -23,7 +23,7 @@ Install:
 ## The grammar
 
 - `kongkow channel PROVIDER VERB NAME` for what you connect: providers
-  `telegram`, `mastodon`, `bluesky`, `threads`, `file`.
+  `telegram`, `mastodon`, `bluesky`, `threads`, `linkedin`, `file`.
 - `kongkow NOUN VERB [NAME]` for Kongkow's own things: `post`, `schedule`,
   `credential`, `group`, `bookmark`, `source`, `config`, `audit`, `agent skill`.
 - `kongkow VERB` for the rest: `list`, `test`, `status`, `doctor`.
@@ -69,6 +69,12 @@ not already recognise your agent.
    links (`TOO_MANY_LINKS`, exit 2); JPEG or PNG images of at most 8 MiB,
    served at the channel's `--media-base`. `QUOTA_REACHED` (exit 5): Meta's
    250 posts in 24 hours are used up; schedule later, do not retry now.
+11. LinkedIn counts text in UTF-16 units, 3,000 in all (`POST_TOO_LONG`);
+   JPEG, PNG or GIF images. `QUOTA_REACHED` (exit 5): the token's 150 calls
+   of the UTC day would be passed (a post costs 1 plus 2 per image); wait
+   for midnight UTC or schedule another day. A LinkedIn `TIMEOUT` on a
+   publish means the post may be live: tell the human to look at the
+   profile; never publish it again yourself.
 
 ## Commands
 
@@ -101,6 +107,14 @@ not already recognise your agent.
 - `kongkow channel file rename`: Rename a file channel in every scheduled item and group
 - `kongkow channel file show`: Show one file channel
 - `kongkow channel file test`: Check that the folder is there and Kongkow may write in it
+- `kongkow channel linkedin add`: Add a linkedin channel
+- `kongkow channel linkedin edit`: Change some fields of a linkedin channel
+- `kongkow channel linkedin info`: Read the account and its limits from the linkedin network; changes nothing
+- `kongkow channel linkedin list`: List the linkedin channels
+- `kongkow channel linkedin remove`: Forget a linkedin channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel linkedin rename`: Rename a linkedin channel in every scheduled item and group
+- `kongkow channel linkedin show`: Show one linkedin channel; its credential by name, never a value
+- `kongkow channel linkedin test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel mastodon add`: Add a mastodon channel
 - `kongkow channel mastodon edit`: Change some fields of a mastodon channel
 - `kongkow channel mastodon feed`: Read the newest posts of the account's home timeline on mastodon; changes nothing
@@ -188,6 +202,8 @@ kongkow channel mastodon add masto --server https://mastodon.social --credential
 kongkow channel bluesky add bsky --credential bsky
 kongkow channel threads add th --credential th --media-base https://media.example.com/k/   # a person's
 kongkow channel threads info th   # posts left in Meta's rolling 24-hour quota
+kongkow channel linkedin add li --credential li   # a person's; --visibility public|connections
+kongkow channel linkedin info li   # calls left of LinkedIn's 150 in the UTC day
 kongkow post create pic --body 'New logo' --media logo.png --alt 'Red kongkow logo'   # up to 4 images
 kongkow post publish hello --to tg,masto --at '2030-01-01 09:00'
 kongkow channel telegram edit tg --slots 09:00,18:00

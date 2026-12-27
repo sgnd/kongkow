@@ -21,7 +21,7 @@ import (
 type provider struct {
 	name  string
 	short string
-	field string // chat | server | dir | media-base: the flag and the field of where posts go
+	field string // chat | server | dir | media-base | visibility: the flag and the field of where posts go
 	usage string // what --field holds
 	// optional: a channel works without --field (Threads needs its media
 	// base only for posts with images)
@@ -35,6 +35,8 @@ var providers = []provider{
 	{store.Bluesky, "Bluesky accounts on bsky.social", "", "", false, ""},
 	{store.Threads, "Threads profiles, through your own Meta app", "media-base",
 		"the public https folder your images are already in, like https://media.example.com/k/; Threads fetches each image from there", true, threadsSetup},
+	{store.LinkedIn, "LinkedIn profiles, through your own LinkedIn app", "visibility",
+		"who sees each post: public or connections (public when absent)", true, linkedinSetup},
 	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to; a relative one is kept as a full path", false, ""},
 }
 
@@ -60,6 +62,28 @@ old. Threads fetches images from a public address: put them in a folder on
 your own web host and name it with --media-base. Before a post goes out,
 Kongkow fetches each image and checks it is the same file. From 2027-03-22
 Meta lets only public profiles of people aged 18 and over use the API.`
+
+// linkedinSetup is what `channel linkedin add --help` says a person does
+// in LinkedIn first; Kongkow cannot do these steps.
+const linkedinSetup = `Before you add a LinkedIn channel, do these steps in LinkedIn:
+
+  1. Create a LinkedIn developer app, and on its Products tab add
+     "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect":
+     https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin
+  2. In the Developer Portal's Token Generator, pick the app, the
+     authorization code flow and the scopes openid profile w_member_social,
+     approve the request as yourself and copy the token:
+     https://learn.microsoft.com/en-us/linkedin/shared/authentication/developer-portal-tools
+  3. Add the token, then the channel:
+       kongkow credential token add NAME --provider linkedin
+       kongkow channel linkedin add NAME --credential NAME
+
+The token lasts 60 days and LinkedIn gives a self-serve app no refresh:
+make a new one in the Token Generator, with the same three scopes, and run
+kongkow credential token edit NAME. A token with other scopes ends the
+earlier ones. Kongkow never asks for the app's client secret. It counts
+its calls per token: LinkedIn takes 150 a day per member, reset at
+midnight UTC, and a post costs 1 call plus 2 per image.`
 
 func channelCmd() *cobra.Command {
 	c := &cobra.Command{
@@ -129,6 +153,11 @@ func setWhere(c *store.Channel, where string) error {
 		c.Server = where
 	case store.Threads:
 		c.MediaBase = where
+	case store.LinkedIn:
+		if err := dest.CheckLinkedInVisibility(where); err != nil {
+			return err
+		}
+		c.Visibility = where
 	case store.File:
 		if strings.TrimSpace(where) != "" {
 			full, err := filepath.Abs(where)
@@ -151,6 +180,8 @@ func whereOf(c *store.Channel) string {
 		return c.Server
 	case store.Threads:
 		return c.MediaBase
+	case store.LinkedIn:
+		return c.Visibility
 	case store.File:
 		return c.Dir
 	}
@@ -275,6 +306,13 @@ func channelAddCmd(p provider) *cobra.Command {
 			}
 			if err := checkChannel(ch); err != nil {
 				return err
+			}
+			// LinkedIn: the member ID of the token, read once, before the
+			// state lock is taken; a dry run calls nothing
+			if p.name == store.LinkedIn && !g.dryRun {
+				if ch.Member, err = linkedinMember(cmd.Context(), ch); err != nil {
+					return err
+				}
 			}
 			err = store.Update(func(s *store.State) error {
 				if s.Channels[name] != nil {
@@ -423,15 +461,19 @@ type testRow struct {
 	Error    string `json:"error,omitempty"`
 	Code     string `json:"code,omitempty"`
 	Warning  string `json:"warning,omitempty"`
-	// Threads: the token as Meta describes it.
-	TokenExpiresAt   *time.Time `json:"token_expires_at,omitempty"`
-	TokenRefreshedAt *time.Time `json:"token_refreshed_at,omitempty"`
-	Scopes           []string   `json:"scopes,omitempty"`
+	// Threads: the token as Meta describes it. LinkedIn: when it expires
+	// at the latest, the member and the day's calls.
+	TokenExpiresAt   *time.Time  `json:"token_expires_at,omitempty"`
+	TokenRefreshedAt *time.Time  `json:"token_refreshed_at,omitempty"`
+	Scopes           []string    `json:"scopes,omitempty"`
+	Member           string      `json:"member,omitempty"`
+	CallsToday       *dest.Quota `json:"calls_today,omitempty"`
 }
 
 // fromResult copies what a test found into r.
 func (r *testRow) fromResult(res *dest.Result) {
 	r.OK, r.Detail, r.To, r.Warning, r.Scopes = true, res.Detail, res.To, res.Warning, res.Scopes
+	r.Member, r.CallsToday = res.Member, res.CallsToday
 	if !res.TokenExpiresAt.IsZero() {
 		t := res.TokenExpiresAt
 		r.TokenExpiresAt = &t
@@ -451,7 +493,12 @@ func (r testRow) Text(w *out.Lines) {
 		if r.To != "" {
 			w.Linef("  to %s", r.To)
 		}
-		if r.TokenExpiresAt != nil {
+		if r.Member != "" {
+			w.Linef("  member %s", r.Member)
+		}
+		if r.TokenExpiresAt != nil && r.Provider == store.LinkedIn {
+			w.Linef("  token  expires by %s (60 days from when it was added)", out.Time(*r.TokenExpiresAt, "2006-01-02"))
+		} else if r.TokenExpiresAt != nil {
 			line := out.Sayf("  token  long-lived, expires %s", out.Time(*r.TokenExpiresAt, "2006-01-02"))
 			if r.TokenRefreshedAt != nil {
 				line = out.Sayf("%s, refreshed %s", line, out.Time(*r.TokenRefreshedAt, "2006-01-02"))
@@ -460,6 +507,9 @@ func (r testRow) Text(w *out.Lines) {
 		}
 		if len(r.Scopes) > 0 {
 			w.Linef("  scopes %s", out.List(r.Scopes))
+		}
+		if q := r.CallsToday; q != nil {
+			w.Linef("  calls_today %d of %d (%s)", q.Used, q.Total, q.Window)
 		}
 		if r.Warning != "" {
 			w.Linef("  warning: %s", r.Warning)
@@ -492,6 +542,12 @@ func testOne(ctx context.Context, c *store.Channel) testRow {
 // testChannel checks one channel without posting. Tests replace it.
 var testChannel = func(ctx context.Context, c *store.Channel) (*dest.Result, error) {
 	return dest.Test(ctx, c, vault.ResolveFor)
+}
+
+// linkedinMember reads the member ID of a LinkedIn channel's token. Tests
+// replace it.
+var linkedinMember = func(ctx context.Context, c *store.Channel) (string, error) {
+	return dest.LinkedInMember(ctx, c, vault.ResolveFor)
 }
 
 // checkMediaBase checks a Threads --media-base. Tests replace it: it
@@ -547,7 +603,9 @@ func channelEditCmd(p provider) *cobra.Command {
 					}
 				}
 				if changed("credential") {
-					ch.Credential = ""
+					// the member belongs to the old token: the next send
+					// reads it again
+					ch.Credential, ch.Member = "", ""
 					if f.credential != "" {
 						if err := checkCredentialName(f.credential); err != nil {
 							return err
@@ -760,7 +818,21 @@ func (r infoResult) Text(w *out.Lines) {
 	if q := r.PostsToday; q != nil {
 		w.Linef("posts today: %d of %d (%s)", q.Used, q.Total, q.Window)
 	}
-	if r.TokenExpiresAt != nil {
+	if r.Visibility != "" {
+		w.Linef("visibility: %s", r.Visibility)
+	}
+	if r.ImagePixels > 0 {
+		w.Linef("image pixels: at most %d", r.ImagePixels)
+	}
+	if r.APIVersion != "" {
+		w.Linef("api version: %s", r.APIVersion)
+	}
+	if q := r.CallsToday; q != nil {
+		w.Linef("calls today: %d of %d (%s)", q.Used, q.Total, q.Window)
+	}
+	if r.TokenExpiresAt != nil && r.Provider == store.LinkedIn {
+		w.Linef("token: expires by %s", out.Time(*r.TokenExpiresAt, "2006-01-02"))
+	} else if r.TokenExpiresAt != nil {
 		w.Linef("token: expires %s", out.Time(*r.TokenExpiresAt, "2006-01-02"))
 	}
 	if len(r.Scopes) > 0 {

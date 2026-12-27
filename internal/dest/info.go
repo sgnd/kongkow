@@ -28,6 +28,12 @@ type Info struct {
 	PostsToday     *Quota     `json:"posts_today,omitempty"`
 	TokenExpiresAt *time.Time `json:"token_expires_at,omitempty"`
 	Scopes         []string   `json:"scopes,omitempty"`
+	// LinkedIn: the day's calls as Kongkow counts them, the API version it
+	// sends, the most pixels of an image, and who sees the channel's posts.
+	CallsToday  *Quota `json:"calls_today,omitempty"`
+	APIVersion  string `json:"api_version,omitempty"`
+	ImagePixels int    `json:"image_pixels,omitempty"`
+	Visibility  string `json:"visibility,omitempty"`
 }
 
 // AccountInfo asks the network of d for its account and limits. It reads
@@ -57,6 +63,8 @@ func accountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*
 		return mastodonInfo(ctx, d, resolve)
 	case store.Threads:
 		return threadsInfo(ctx, d, resolve)
+	case store.LinkedIn:
+		return linkedinInfo(ctx, d, resolve)
 	case store.Bluesky:
 		s, err := bskyLogin(ctx, d, resolve)
 		if err != nil {

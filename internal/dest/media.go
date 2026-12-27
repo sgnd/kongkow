@@ -24,8 +24,11 @@ const (
 
 var imageTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true}
 
-// threadsTypes are the image types Threads takes.
-var threadsTypes = map[string]bool{"image/jpeg": true, "image/png": true}
+// threadsTypes are the image types Threads takes; linkedinTypes LinkedIn.
+var (
+	threadsTypes  = map[string]bool{"image/jpeg": true, "image/png": true}
+	linkedinTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true}
+)
 
 type image struct {
 	Path string
@@ -36,7 +39,7 @@ type image struct {
 
 // uploadsMedia reports whether d's network gets real image uploads.
 func uploadsMedia(d *store.Channel) bool {
-	return d.Provider == store.Mastodon || d.Provider == store.Bluesky
+	return d.Provider == store.Mastodon || d.Provider == store.Bluesky || d.Provider == store.LinkedIn
 }
 
 // takesImages reports whether d's network shows a post's images: uploaded,
@@ -68,8 +71,11 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 			alt = c.Alt[i]
 		}
 		most := maxAlt
-		if d.Provider == store.Threads {
+		switch d.Provider {
+		case store.Threads:
 			most = threadsAlt
+		case store.LinkedIn:
+			most = linkedinAlt
 		}
 		if n := utf8.RuneCountInString(alt); n > most {
 			return nil, out.Errorf("alt text for %s has %d characters; %s takes at most %d", p, n, d.Provider, most)
@@ -92,8 +98,16 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 		if d.Provider == store.Threads && !threadsTypes[typ] {
 			return nil, out.Errorf("media %s is %s; threads takes only JPEG and PNG images", p, typ)
 		}
+		if d.Provider == store.LinkedIn && !linkedinTypes[typ] {
+			return nil, out.Errorf("media %s is %s; linkedin takes only JPEG, PNG and GIF images", p, typ)
+		}
 		if !imageTypes[typ] {
 			return nil, out.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)
+		}
+		if d.Provider == store.LinkedIn {
+			if err := linkedinImageCheck(data, typ); err != nil {
+				return nil, out.Errorf("media %s: %w", p, err)
+			}
 		}
 		imgs = append(imgs, image{Path: p, Alt: alt, Type: typ, Data: data})
 	}

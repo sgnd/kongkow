@@ -76,8 +76,11 @@ func threadsLength(text string) int { return len(text) }
 
 // textLength is the length of text as d's network counts it.
 func textLength(d *store.Channel, text string) int {
-	if d.Provider == store.Threads {
+	switch d.Provider {
+	case store.Threads:
 		return threadsLength(text)
+	case store.LinkedIn:
+		return linkedinLength(text)
 	}
 	return runeCount(text)
 }

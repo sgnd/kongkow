@@ -88,8 +88,14 @@
   "channel PROVIDER info": [
     "account",
     "action",
+    "api_version",
+    "calls_today",
+    "calls_today.total",
+    "calls_today.used",
+    "calls_today.window",
     "channel",
     "image_bytes",
+    "image_pixels",
     "images",
     "posts_today",
     "posts_today.total",
@@ -101,7 +107,8 @@
     "publish_text_limit",
     "scopes",
     "text_limit",
-    "token_expires_at"
+    "token_expires_at",
+    "visibility"
   ],
   "channel PROVIDER list": [
     "channels",
@@ -110,6 +117,7 @@
     "channels[].credential",
     "channels[].dir",
     "channels[].media_base",
+    "channels[].member",
     "channels[].name",
     "channels[].notes",
     "channels[].protected",
@@ -118,7 +126,8 @@
     "channels[].signature",
     "channels[].slots",
     "channels[].tags",
-    "channels[].updated_at"
+    "channels[].updated_at",
+    "channels[].visibility"
   ],
   "channel PROVIDER messages": [
     "action",
@@ -174,6 +183,7 @@
     "dir",
     "groups",
     "media_base",
+    "member",
     "name",
     "notes",
     "protected",
@@ -182,13 +192,19 @@
     "signature",
     "slots",
     "tags",
-    "updated_at"
+    "updated_at",
+    "visibility"
   ],
   "channel PROVIDER test": [
+    "calls_today",
+    "calls_today.total",
+    "calls_today.used",
+    "calls_today.window",
     "channel",
     "code",
     "detail",
     "error",
+    "member",
     "ok",
     "provider",
     "scopes",
@@ -588,10 +604,15 @@
   ],
   "test": [
     "results",
+    "results[].calls_today",
+    "results[].calls_today.total",
+    "results[].calls_today.used",
+    "results[].calls_today.window",
     "results[].channel",
     "results[].code",
     "results[].detail",
     "results[].error",
+    "results[].member",
     "results[].ok",
     "results[].provider",
     "results[].scopes",

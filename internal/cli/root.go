@@ -219,6 +219,7 @@ func begin() (fromSetting bool, err error) {
 	store.DryRun = g.dryRun
 	// a dry run asks Meta for no new token: it could not keep it
 	dest.SaveRefreshed = saveRefreshed
+	dest.LinkedInCalls = storeCalls{}
 	if g.dryRun {
 		dest.SaveRefreshed = nil
 	}

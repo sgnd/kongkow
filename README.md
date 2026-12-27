@@ -133,8 +133,24 @@ checks it is the same file. Threads posts are scheduled on this computer,
 like the others. From 2027-03-22 Meta lets only public profiles of people
 aged 18 and over use its API.
 
-A credential is added for one provider and its host: Telegram's, Bluesky's
-and Threads' own service, or your Mastodon instance (https only). Kongkow
+LinkedIn (your own profile, through your own LinkedIn app;
+`kongkow channel linkedin add --help` lists the steps in LinkedIn):
+
+```bash
+kongkow credential token add li --provider linkedin   # the token from the Token Generator
+kongkow channel linkedin add li --credential li       # --visibility connections for connections only
+kongkow channel linkedin test li
+```
+
+LinkedIn tokens last 60 days and a self-serve app gets no refresh, so you
+make a new token every 60 days and run `kongkow credential token edit li`;
+`kongkow doctor` warns a week before. Kongkow never asks for the app's
+client secret. LinkedIn takes 150 calls a day per member; Kongkow counts
+its own calls per token and refuses a post that would pass the limit. A
+post whose answer never came is not sent again: look at your profile first.
+
+A credential is added for one provider and its host: Telegram's, Bluesky's,
+Threads' and LinkedIn's own service, or your Mastodon instance (https only). Kongkow
 sends it to that host and nowhere else. To use a value with another host,
 add it again under a name of its own.
 
@@ -153,6 +169,7 @@ new commands.
 | `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages (`feed`, `messages` and `reply` are on main, not yet in a release) |
 | `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages` and `reply` as for Mastodon (on main, not yet in a release) |
 | `channel threads add / list / show / test / edit / rename / remove / info` | Threads profiles through your own Meta app: text, links and up to 4 images fetched from `--media-base`; `info` shows the posts left in Meta's daily quota (on main, not yet in a release) |
+| `channel linkedin add / list / show / test / edit / rename / remove / info` | Your LinkedIn profile through your own LinkedIn app: text and up to 4 uploaded images, public or to connections only; `info` shows the calls left today (on main, not yet in a release) |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text (on main, not yet in a release) |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out) |

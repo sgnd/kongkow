@@ -37,7 +37,7 @@ Rules:
 kongkow
   list  test  config  update  version  schema          built-in
   channel
-    telegram | mastodon | bluesky | threads | file     what you connect
+    telegram | mastodon | bluesky | threads | linkedin | file   what you connect
       add  list  show  test  edit  rename  remove  info
       feed  messages  reply                            mastodon and bluesky only
   post        create  edit  list  show  rename  remove  publish
@@ -168,6 +168,7 @@ Provider flags of `add` (all also accepted by `edit`):
 | `mastodon` | `--server URL` (required, https), `--credential NAME` (required) | `token`: an access token |
 | `bluesky` | `--credential NAME` (required), `--server URL` (default `https://bsky.social`) | `password`: the handle as user, an app password as value |
 | `threads` | `--credential NAME` (required), `--media-base URL` (https folder the images are fetched from; needed only for posts with images) | `token`: a long-lived Threads user token. [threads-channel.md](threads-channel.md) |
+| `linkedin` | `--credential NAME` (required), `--visibility public\|connections` (who sees each post; `public` when absent) | `token`: a LinkedIn member token from the Developer Portal's Token Generator. `add` reads the member ID once and keeps it as `member`. [linkedin-member-channel.md](linkedin-member-channel.md) |
 | `file` | `--dir PATH` (required) | none |
 
 There is no `--target`, `--kind` or `--secret-ref`.
@@ -178,7 +179,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `channel P list` | The channels of provider P. |
 | `channel P show NAME` | Every saved field. The credential is shown by name. |
 | `channel P test NAME` | Calls the network's own "who am I" request; for `file`, checks the folder exists and is writable. Publishes nothing. |
-| `channel P edit NAME <flags>` | Changes the given fields. Changing where posts go (`--chat`, `--server`, `--dir`, `--media-base`) or `--credential` is person only, for every channel. |
+| `channel P edit NAME <flags>` | Changes the given fields. Changing where posts go (`--chat`, `--server`, `--dir`, `--media-base`), `--visibility` or `--credential` is person only, for every channel. |
 | `channel P rename NAME NEW` | Renames it in every scheduled item and group. |
 | `channel P remove NAME` | Forgets the channel. Pending scheduled items for it are cancelled and named in the output. The account is not touched. |
 | `channel P info NAME` | From the network: account name, text limit, image count and size limits. Read only. |
@@ -202,8 +203,8 @@ There is no `--target`, `--kind` or `--secret-ref`.
 
 - Each channel is checked before anything is sent: text length, media
   count and type, alt text. One failing channel stops the whole command and
-  nothing is sent (`POST_TOO_LONG`, `MEDIA_NOT_ALLOWED`, and on `threads`
-  `TOO_MANY_LINKS` and `QUOTA_REACHED`).
+  nothing is sent (`POST_TOO_LONG`, `MEDIA_NOT_ALLOWED`, on `threads`
+  `TOO_MANY_LINKS` and `QUOTA_REACHED`, and on `linkedin` `QUOTA_REACHED`).
 - Without a time flag it sends now, one channel after another. The result
   lists per channel: `ok`, the link to the live post, or the error. Exit 0
   only when every channel succeeded; a partial result exits 5 and says which
@@ -240,6 +241,16 @@ There is no `--target`, `--kind` or `--secret-ref`.
   `remote_ref`, and a person's resend of the same post within 24 hours
   publishes it instead of making a new one.
   [threads-channel.md](threads-channel.md).
+- On `linkedin`, text counts UTF-16 units, 3,000 in all, before Kongkow
+  escapes LinkedIn's reserved characters (a `#` that starts a word stays a
+  hashtag; `@` is always escaped); JPEG, PNG or GIF images of at most
+  10 MiB and fewer than 36,152,320 pixels, uploaded; alt text up to 4,086
+  characters. Kongkow counts its calls per credential and UTC day: a post
+  costs 1 call plus 2 per image, and one that would pass 150, with the
+  pending items due that UTC day on every channel with the same
+  credential, is `QUOTA_REACHED`. A post call that gets no answer in time
+  is `TIMEOUT` and is never sent again by Kongkow. A dry run makes no
+  call. [linkedin-member-channel.md](linkedin-member-channel.md).
 - A `--protected` channel in `--to` makes the command person only.
 - On `mastodon`, a scheduled item is handed to the server's own scheduler
   when the server supports it, so it goes out with this computer off. The
@@ -273,12 +284,12 @@ by name (`--credential NAME`); in files and JSON the reference is
 
 | Kind | Holds | Used by |
 |---|---|---|
-| `token` | one value | telegram, mastodon, threads |
+| `token` | one value | telegram, mastodon, threads, linkedin |
 | `password` | a user name and a value | bluesky |
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `credential KIND add NAME` | `token`: `--provider telegram\|mastodon\|threads`, `--server URL` (mastodon), `--exchange` (threads); `password` only: `--user NAME` (required) | Reads the value hidden at a terminal, or from stdin when piped. With `--exchange` it reads a short-lived Threads token and the app secret (two lines on stdin), swaps them for a long-lived token and stores only that; the secret is never stored. Person only. |
+| `credential KIND add NAME` | `token`: `--provider telegram\|mastodon\|threads\|linkedin`, `--server URL` (mastodon), `--exchange` (threads); `password` only: `--user NAME` (required) | Reads the value hidden at a terminal, or from stdin when piped. With `--exchange` it reads a short-lived Threads token and the app secret (two lines on stdin), swaps them for a long-lived token and stores only that; the secret is never stored. A LinkedIn token is kept with an expiry 60 days after it was added. Person only. |
 | `credential KIND edit NAME` | the same flags as `add` | Replaces the value the same way. Every channel using it follows. Person only. |
 | `credential KIND list` | | Names, kind, when each changed, and the channels that use it. |
 | `credential list` | | The same for every kind. |
@@ -386,7 +397,7 @@ fails when a path has no row here.
 | `channel P add` with `--credential` (telegram, mastodon, bluesky) | refused | allowed |
 | `channel file add` | allowed | allowed |
 | `channel P edit`: `--slots`, `--notes`, `--tags` | allowed, unless the channel is protected | allowed; protected needs `--yes` |
-| `channel P edit`: `--chat`, `--server`, `--dir`, `--credential`, `--protected` | refused | `--yes` |
+| `channel P edit`: `--chat`, `--server`, `--dir`, `--media-base`, `--visibility`, `--credential`, `--protected` | refused | `--yes` |
 | `channel P rename`, `channel P remove` | refused | `--yes` when protected |
 | `credential KIND add`, `edit`, `rename`, `remove` | refused | allowed |
 | `config set` of a safety setting, `config vault *` | refused | `--yes` |
@@ -426,7 +437,7 @@ Records in `data`:
 
 | Record | Fields |
 |---|---|
-| channel | `name`, `provider`, the provider's own field (`chat`, `server`, `dir` or `media_base`), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
+| channel | `name`, `provider`, the provider's own field (`chat`, `server`, `dir`, `media_base` or `visibility`), `member` (linkedin), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
 | post | `name`, `title`, `body`, `media`, `alt`, `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
 | scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `remote_ref`, `remote_ref_at`, `remote_digest` (threads only: the container of a send that may be published on a resend), `created_at`, `updated_at` |
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
@@ -451,7 +462,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CREDENTIAL_NOT_FOUND` | 3 | no credential has the name | `SECRET_NOT_FOUND` |
 | `CREDENTIAL_KIND` | 2 | the credential is not the kind the provider needs (also a one-hour Threads token) | new |
 | `TOO_MANY_LINKS` | 2 | a post has more unique links than the channel allows | new, with `threads` |
-| `QUOTA_REACHED` | 5 | the network's own publishing quota is used up for now | new, with `threads` |
+| `QUOTA_REACHED` | 5 | the network's own publishing quota is used up for now | new, with `threads`, and `linkedin` |
 | `CREDENTIAL_IN_USE` | 8 | removing a credential a channel uses | new |
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
@@ -582,7 +593,7 @@ security and this spec on the command tree. Each place:
 | the backup holds the store and the vault | `backup-before-v0-4-0/store.db`: the vault is inside the store; `store.key` is not copied | the key does not change in the move; a second copy of it would be one more place to leak it |
 | a secret tied to no host takes the kind its channel needs | so, and a token when its channels need several kinds or none | |
 | the handle of a Bluesky destination becomes the user of its credential | so, when the Bluesky destinations that name it agree on one handle; otherwise the password has no user, and the move and `doctor` say so | nothing is bound anew |
-| error codes of section 8 | also `CREDENTIAL_NOT_FOR_HOST` (exit 6, was `SECRET_NOT_FOR_HOST`), `MIGRATION_PENDING` (exit 8), `CONFIRM_REQUIRED` for the guarded `channel edit` flags | the refusal of v0.3.0 stays, renamed |
+| error codes of section 8 | also `CREDENTIAL_NOT_FOR_HOST` (exit 6, was `SECRET_NOT_FOR_HOST`), `MIGRATION_PENDING` (exit 8), `CONFIRM_REQUIRED` for the guarded `channel edit` flags (where it sends, `--credential`, `--protected`, `--visibility`) | the refusal of v0.3.0 stays, renamed |
 | a person's `channel P edit` of where it sends needs `--yes` | so; an AI agent is refused | |
 | `post publish` to a protected channel: agent refused | so, also with `--yes`; in v0.3.0 an agent's `--yes` passed | |
 | `list` record field `kind` | `type` | `kind` is the kind of a credential in contract 2 |
