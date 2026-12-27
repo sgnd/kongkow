@@ -46,7 +46,7 @@ func TestThreadsCallSendsAFormWithTheTokenInTheHeader(t *testing.T) {
 
 func TestThreadsCallCapsTheAnswer(t *testing.T) {
 	graphStandIn(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"` + strings.Repeat("1", threadsAnswer) + `"}`))
+		_, _ = w.Write([]byte(`{"id":"` + strings.Repeat("1", graphAnswer) + `"}`))
 	})
 	_, err := threadsCall(t.Context(), http.MethodGet, "/me", nil, thToken, &struct{}{})
 	if err == nil || !strings.Contains(err.Error(), "threads: the answer is longer than 65536 bytes") {
