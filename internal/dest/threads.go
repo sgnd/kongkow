@@ -243,8 +243,8 @@ func threadsCall(ctx context.Context, method, path string, form url.Values, tok 
 // secret. exchange chooses the error words of the token exchange.
 func threadsDo(ctx context.Context, method, u, shown string, form url.Values, tok string, dst any, exchange bool, hidden ...string) (int, error) {
 	r := graphReq{network: "threads", method: method, url: u, shown: shown, tok: tok, hidden: hidden, dst: dst,
-		refuse: func(status int, raw []byte, secrets ...string) error {
-			return threadsError(status, raw, exchange, secrets...)
+		refuse: func(status int, h http.Header, raw []byte, secrets ...string) error {
+			return threadsError(status, h, raw, exchange, secrets...)
 		}}
 	if form != nil {
 		r.body, r.contentType = []byte(form.Encode()), "application/x-www-form-urlencoded"
@@ -257,7 +257,7 @@ const expiredHint = "the Threads token expired or was revoked; run kongkow crede
 // threadsError maps a refusal to Kongkow's codes
 // (docs/design/threads-channel.md, "Errors"), from the body graphError
 // decodes.
-func threadsError(status int, raw []byte, exchange bool, secrets ...string) error {
+func threadsError(status int, h http.Header, raw []byte, exchange bool, secrets ...string) error {
 	f := graphError(status, raw, secrets...)
 	refuse := func(hint out.Said) error { return f.refusal("threads", out.ExitRemote, "REMOTE_REFUSED", hint) }
 	switch {
@@ -268,10 +268,13 @@ func threadsError(status int, raw []byte, exchange bool, secrets ...string) erro
 		return refuse("the short-lived token has expired; make a new one in Meta's Graph API Explorer and run the command again")
 	case f.Code == 190 || f.Subcode == 463 || f.Subcode == 467:
 		return refuse(expiredHint)
+	}
 	// the codes come before the type: Meta sends a throttle (code 4) or a
 	// missing permission as an OAuthException too
-	case f.Code == 4 || f.Code == 17 || f.Code == 341:
-		return refuse("Meta throttles this app now; try again later")
+	if s := f.metaSlow("threads", h, []int{4, 17, 341}, "", "app", "Meta throttles this app now; try again later"); s != nil {
+		return s
+	}
+	switch {
 	case f.Code == 10 || f.Code >= 200 && f.Code <= 299:
 		return refuse("the token lacks a permission: the Meta app and the token need threads_basic and threads_content_publish, and threads_manage_replies for a thread chain; grant them, then run kongkow credential token edit NAME --exchange")
 	case f.Type == "OAuthException" && f.Subcode == 0:
@@ -878,7 +881,7 @@ func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l
 			return err
 		}
 		if q.Used >= q.Total {
-			return QuotaReached(d, q, 0)
+			return quotaWait(QuotaReached(d, q, 0), "Threads' publishing quota for 24 hours is used up")
 		}
 		return nil
 	}
@@ -887,7 +890,7 @@ func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l
 		return err
 	}
 	if l.ParentID == "" && posts.Used >= posts.Total {
-		return QuotaReached(d, posts, 0)
+		return quotaWait(QuotaReached(d, posts, 0), "Threads' publishing quota for 24 hours is used up")
 	}
 	if left := replies.Total - replies.Used; l.Replies > left {
 		return out.Errf(out.ExitRemote, "QUOTA_REACHED",

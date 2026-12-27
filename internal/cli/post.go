@@ -405,6 +405,9 @@ type postView struct {
 	// Lost are the single sends whose answer was lost, or that Kongkow
 	// checked after one, with what the check found.
 	Lost []chainView `json:"lost_sends,omitempty"`
+	// Waiting are the single sends a network asked to slow down: each
+	// part holds wait_until and the reason in error.
+	Waiting []chainView `json:"waiting_sends,omitempty"`
 }
 
 type published struct {
@@ -434,6 +437,9 @@ func (v postView) Text(w *out.Lines) {
 		chainLines(w, v.Name, ch)
 	}
 	for _, ch := range v.Lost {
+		chainLines(w, v.Name, ch)
+	}
+	for _, ch := range v.Waiting {
 		chainLines(w, v.Name, ch)
 	}
 	if v.Body != "" {
@@ -475,6 +481,8 @@ func postShowCmd() *cobra.Command {
 					v.Chains = append(v.Chains, view)
 				case len(it.Parts) == 1 && (it.Parts[0].Status == store.PartUnknown || it.Parts[0].Check != ""):
 					v.Lost = append(v.Lost, view)
+				case len(it.Parts) == 1 && it.Parts[0].Status == store.PartWaiting:
+					v.Waiting = append(v.Waiting, view)
 				}
 				switch it.Status {
 				case store.Done:
@@ -570,7 +578,7 @@ func postRemoveCmd() *cobra.Command {
 type publishRow struct {
 	Channel  string    `json:"channel"`
 	Provider string    `json:"provider"`
-	Status   string    `json:"status"` // done | failed | scheduled | would_publish | would_schedule
+	Status   string    `json:"status"` // done | failed | waiting | scheduled | would_publish | would_schedule
 	ID       string    `json:"id,omitempty"`
 	At       time.Time `json:"at,omitzero"`
 	URL      string    `json:"url,omitempty"`
@@ -795,6 +803,9 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	if err := checkCallsNow(st, p, chs, time.Now()); err != nil {
 		return err
 	}
+	if err := checkWaits(st, chs); err != nil {
+		return err
+	}
 	res := publishResult{Post: p.Name, Results: []publishRow{}}
 	if g.dryRun {
 		for _, c := range chs {
@@ -912,6 +923,9 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 			}
 		}
 		it.Parts[0].SentDigest = digest
+		if c.Protected {
+			it.Approved = itemApproval(p, c, it) // checkTargets let it through: a person's yes
+		}
 		s.Items[id] = it
 		return nil
 	}); err != nil {
@@ -930,13 +944,24 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return nil
 	})
 	if pubErr != nil {
-		row.Status, row.Error = store.Failed, dest.Redact(out.Plain(pubErr))
-		audit("post publish", false, map[string]any{"name": p.Name, "channel": c.Name, "error": row.Error})
-		return row, pubErr
+		return failedRow(row, p, c, pubErr)
 	}
 	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, res.Warning
 	audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "provider": c.Provider})
 	return row, nil
+}
+
+// failedRow is row of a send of p to c that ended in err: waiting after a
+// slow-down, with when and why, or failed.
+func failedRow(row publishRow, p *store.Post, c *store.Channel, err error) (publishRow, error) {
+	w, waits := dest.WaitOf(err)
+	err = waitError(row.ID, err)
+	row.Status, row.Error = store.Failed, dest.Redact(out.Plain(err))
+	if waits && !w.Capped {
+		row.Status, row.At = store.Waiting, w.Until
+	}
+	audit("post publish", false, map[string]any{"name": p.Name, "channel": c.Name, "error": row.Error})
+	return row, err
 }
 
 // scheduleQuotas reads the publishing quota of every Threads and

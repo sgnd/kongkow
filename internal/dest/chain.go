@@ -158,12 +158,19 @@ func chainLink(d *store.Channel, state []store.Part, i int, again bool) (*Link, 
 	return l, nil
 }
 
-// partFailure is the state of a part whose send ended in err: unknown
-// when the request went out and no answer came (it may be live), not
-// sent when it failed before the request went out, failed when the
-// network refused it.
+// partFailure is the state of a part whose send ended in err: waiting
+// when the network asked to slow down (a complete answer, so nothing was
+// posted), unknown when the request went out and no answer came (it may
+// be live), not sent when it failed before the request went out, failed
+// when the network refused it.
 func partFailure(err error) string {
 	var e *out.Error
+	if s := asSlow(err); s != nil {
+		if s.capped {
+			return store.PartFailed
+		}
+		return store.PartWaiting
+	}
 	switch {
 	case errors.Is(err, errNotSent):
 		return store.PartNotSent
@@ -181,6 +188,11 @@ func partError(d *store.Channel, err error, n, total int) error {
 		why = strings.TrimPrefix(why, oe.Code+": ")
 	}
 	msg := out.Sayf("could not send part %d of %d to %s: %s", n, total, store.ShowName(d.Name), why)
+	if s := asSlow(err); s != nil { // the chain waits at part n
+		c := *s
+		c.err = out.Errf(out.ExitRemote, "QUOTA_REACHED", "", "%s", msg).Until(s.until)
+		return &c
+	}
 	switch partFailure(err) {
 	case store.PartUnknown:
 		return out.Errf(out.ExitTimeout, "TIMEOUT",

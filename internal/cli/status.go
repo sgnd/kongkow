@@ -81,7 +81,7 @@ func statusCmd() *cobra.Command {
 			now := time.Now()
 			for _, it := range st.SortedItems() {
 				switch {
-				case it.Status == store.Pending && len(r.Next) < nextShown:
+				case (it.Status == store.Pending || it.Status == store.Waiting) && len(r.Next) < nextShown:
 					r.Next = append(r.Next, shown(it))
 				case it.Status == store.Failed && now.Sub(it.UpdatedAt) < failedJobsWindow:
 					r.Failed = append(r.Failed, shown(it))

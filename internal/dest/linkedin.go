@@ -138,7 +138,7 @@ func linkedinTake(d *store.Channel) error {
 	}
 	err := LinkedInCalls.Take(d.Credential, LinkedInDay(linkedinNow()), linkedinDayCalls)
 	if errors.Is(err, ErrCallBudget) {
-		return CallsReached(d.Name, linkedinDayCalls, 0, 1)
+		return dayWait(CallsReached(d.Name, linkedinDayCalls, 0, 1))
 	}
 	return err
 }
@@ -343,7 +343,7 @@ func linkedinDo(ctx context.Context, d *store.Channel, tok string, c liCall) (er
 		return &refused{out.Errorf("linkedin: the answer is longer than %d bytes", linkedinAnswer)}
 	}
 	if resp.StatusCode/100 != 2 {
-		return linkedinError(resp.StatusCode, raw, tok)
+		return liWait(d, linkedinError(resp.StatusCode, raw, tok), resp.Header)
 	}
 	if c.headerOfReply != nil {
 		*c.headerOfReply = resp.Header
@@ -354,6 +354,22 @@ func linkedinDo(ctx context.Context, d *store.Channel, tok string, c liCall) (er
 		}
 	}
 	return nil
+}
+
+// liWait gives the time of a LinkedIn 429: Retry-After when sent; else
+// the next midnight UTC when Kongkow's own count of d's calls is spent,
+// and the backoff when it is not, as a 429 under the daily limit is
+// LinkedIn's "infrastructure protection", which states no length
+// (https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits).
+func liWait(d *store.Channel, err error, h http.Header) error {
+	s := asSlow(err)
+	if s == nil || s.fromRetryAfter(h) {
+		return err
+	}
+	if used, uerr := linkedinUsed(d); uerr == nil && used >= linkedinDayCalls {
+		s.kind = waitMidnight
+	}
+	return err
 }
 
 // errLost marks a post call whose answer was lost after it was sent: the
@@ -408,7 +424,7 @@ func linkedinError(status int, raw []byte, tok string) error {
 	case status == http.StatusForbidden:
 		return refuse("REMOTE_REFUSED", out.ExitRemote, "the token lacks w_member_social, or the app lacks Share on LinkedIn; make a token with openid profile w_member_social")
 	case status == http.StatusTooManyRequests:
-		return refuse("QUOTA_REACHED", out.ExitRemote, "LinkedIn's daily limit is reached; it resets at midnight UTC")
+		return slow(out.Errf(out.ExitRemote, "QUOTA_REACHED", "LinkedIn's daily limit is reached; it resets at midnight UTC", "%s", what))
 	case status == http.StatusUpgradeRequired:
 		return refuse("REMOTE_REFUSED", out.ExitRemote, "this Kongkow uses a LinkedIn API version that LinkedIn retired; update Kongkow")
 	case status == http.StatusBadRequest && strings.Contains(e.Message, "FIELD_LENGTH_TOO_LONG"):
@@ -571,7 +587,7 @@ func linkedinCheck(d *store.Channel, c Content) ([]image, int, int, error) {
 	}
 	cost := LinkedInCost(len(imgs), d.Member == "")
 	if used+cost > linkedinDayCalls {
-		return nil, 0, 0, CallsReached(d.Name, used, 0, cost)
+		return nil, 0, 0, dayWait(CallsReached(d.Name, used, 0, cost))
 	}
 	return imgs, used, cost, nil
 }

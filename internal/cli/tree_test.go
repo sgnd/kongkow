@@ -42,7 +42,7 @@ func specTree() []string {
 		"channel facebook messages", "channel facebook reply", "channel instagram messages", "channel instagram reply")
 	for noun, verbs := range map[string][]string{
 		"post":                {"create", "edit", "list", "show", "rename", "remove", "publish"},
-		"schedule":            {"list", "show", "edit", "remove", "start", "stop"},
+		"schedule":            {"list", "show", "edit", "remove", "retry", "start", "stop"},
 		"credential token":    {"add", "edit", "list", "show", "rename", "remove"},
 		"credential password": {"add", "edit", "list", "show", "rename", "remove"},
 		"group":               {"create", "edit", "list", "show", "rename", "remove"},
@@ -243,6 +243,7 @@ var personTable = []struct{ pattern, rule string }{
 	{`^(group|bookmark) \w+$`, agentAllowed},
 	{`^post publish$`, agentDepends},           // a protected channel: refused
 	{`^schedule (edit|remove)$`, agentDepends}, // a protected channel: refused
+	{`^schedule retry$`, agentDepends},         // a protected channel, or an item failed at the cap: refused
 	{`^schedule (list|show|start|stop)$`, agentAllowed},
 	{`^channel (telegram|mastodon|bluesky|threads|linkedin|facebook|instagram) add$`, agentRefused},
 	{`^channel file add$`, agentAllowed},

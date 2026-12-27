@@ -576,7 +576,7 @@ func TestFacebookErrorMapping(t *testing.T) {
 		{"window", body(10, 2018278, "OAuthException"), true, "REPLY_WINDOW_CLOSED", "24 hours"},
 		{"other", `<html>no</html>`, false, "REMOTE_REFUSED", "Meta's message"},
 	} {
-		err := facebookError(c.messaging, false)(400, []byte(c.body), fbToken)
+		err := facebookError(c.messaging, false)(400, nil, []byte(c.body), fbToken)
 		if codeOf(err) != c.code || !strings.Contains(errHint(err), c.hint) || !strings.Contains(err.Error(), "HTTP 400") {
 			t.Errorf("%s: %v (hint %q)", c.name, err, errHint(err))
 		}

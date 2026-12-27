@@ -129,7 +129,7 @@ type Item struct {
 	Post    string    `json:"post"`
 	Channel string    `json:"channel"`
 	At      time.Time `json:"at"`
-	Status  string    `json:"status"`  // pending | running | done | failed | cancelled
+	Status  string    `json:"status"`  // pending | running | waiting | done | failed | cancelled
 	HeldBy  string    `json:"held_by"` // local: this computer sends it
 	Result  string    `json:"result,omitempty"`
 	URL     string    `json:"url,omitempty"` // the live post, when the channel has a public page
@@ -165,7 +165,7 @@ type Item struct {
 // checked later (docs/design/idempotent-publish.md).
 type Part struct {
 	N      int    `json:"n"`
-	Status string `json:"status"` // not_sent | sending | sent | failed | unknown
+	Status string `json:"status"` // not_sent | sending | sent | waiting | failed | unknown
 	// RemoteID is the network's ID of the part: a Bluesky at:// URI, a
 	// Mastodon status ID, a Threads media ID. CID is the Bluesky record's.
 	RemoteID string `json:"remote_id,omitempty"`
@@ -194,6 +194,11 @@ type Part struct {
 	// changed post in its place.
 	CheckedAt time.Time `json:"checked_at,omitzero"`
 	Check     string    `json:"check,omitempty"`
+	// WaitUntil is when a part the network asked to slow down may go
+	// again, and Waits how many slow-downs in a row it met
+	// (docs/design/retry-waiting.md). Any other outcome clears both.
+	WaitUntil time.Time `json:"wait_until,omitzero"`
+	Waits     int       `json:"waits,omitempty"`
 }
 
 // The states of a part.
@@ -201,13 +206,19 @@ const (
 	PartNotSent = "not_sent"
 	PartSending = "sending"
 	PartSent    = "sent"
+	// PartWaiting: the network refused it with a clear "slow down"; it
+	// goes again after WaitUntil.
+	PartWaiting = "waiting"
 	PartFailed  = "failed"
 	PartUnknown = "unknown"
 )
 
 const (
-	Pending   = "pending"
-	Running   = "running"
+	Pending = "pending"
+	Running = "running"
+	// Waiting: a part of the item waits after a slow-down; the scheduler
+	// or `schedule retry` sends it after its time.
+	Waiting   = "waiting"
 	Done      = "done"
 	Failed    = "failed"
 	Cancelled = "cancelled"

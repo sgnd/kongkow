@@ -210,6 +210,7 @@ new commands.
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text (on main, not yet in a release) |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out). `--thread` sends a long post to Bluesky, Mastodon or Threads as a reply chain (`--no-counter`, `--break TEXT`); a person's `--resume` goes on with a stopped chain. A send whose answer was lost is never posted twice: publishing the same post again first checks whether it is live, by its saved handle or by reading the account's own posts, and stops with `CONFIRM_REQUIRED` when Kongkow cannot tell |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
+| `schedule retry` | Send a waiting item again once the network's wait has passed (on main, not yet in a release) |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
 | `credential token add / edit / list / show / rename / remove` | Tokens for Telegram, Mastodon, Threads, LinkedIn, Facebook and Instagram, sealed in the vault; `--exchange` swaps a short-lived Threads token for a long-lived one, and a short-lived Facebook user token for a Page's token (`--page PAGE_ID`) |
 | `credential password add / edit / list / show / rename / remove` | Bluesky app passwords with their handle, sealed in the vault |
@@ -237,7 +238,13 @@ stops it; `kongkow status` says whether it runs.
 `post publish` prints the proof of each post: the live link (Mastodon,
 Bluesky, Threads, a public Telegram channel), the file path, or the message number
 for a private Telegram chat. A scheduled post keeps its proof, and
-`schedule list` and `post show` show it. An item that fails writes a
+`schedule list` and `post show` show it. When a network asks to slow
+down (an HTTP 429, a `Retry-After`, Telegram's `retry_after`, Meta's
+throttles), nothing was posted: the item is `waiting` with the time the
+network gave, and the scheduler sends it then, or `kongkow schedule retry
+ID` after that time; while it waits, nothing else goes to that channel or
+to a channel with the same credential. After 5 slow-downs in a row it
+fails. An item that fails writes a
 `NOTICE` line to stderr, and `kongkow doctor` lists failures of the last 7
 days and tests the credential of every channel that has a scheduled post,
 so a dead one shows up before the post is due.

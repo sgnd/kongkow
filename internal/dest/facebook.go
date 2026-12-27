@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -122,8 +121,8 @@ func parseUsage(h string) *Usage {
 // (docs/design/facebook-page-channel.md, "Errors"), codes before type.
 // messaging adds what reading other people's messages needs; exchange
 // chooses the words of the token exchange.
-func facebookError(messaging, exchange bool) func(int, []byte, ...string) error {
-	return func(status int, raw []byte, secrets ...string) error {
+func facebookError(messaging, exchange bool) func(int, http.Header, []byte, ...string) error {
+	return func(status int, h http.Header, raw []byte, secrets ...string) error {
 		f := graphError(status, raw, secrets...)
 		refuse := func(code string, exit int, hint out.Said) error { return f.refusal("facebook", exit, code, hint) }
 		switch {
@@ -131,8 +130,11 @@ func facebookError(messaging, exchange bool) func(int, []byte, ...string) error 
 			return refuse("REMOTE_REFUSED", out.ExitRemote, "the short-lived token has expired; make a new one in Meta's Graph API Explorer and run the command again")
 		case f.Code == 190 || f.Subcode == 463 || f.Subcode == 467:
 			return refuse("REMOTE_REFUSED", out.ExitRemote, fbHintInvalid)
-		case slices.Contains([]int{80001, 32, 4, 17, 613}, f.Code):
-			return refuse("QUOTA_REACHED", out.ExitRemote, "Meta throttles this Page now; try again later")
+		}
+		if s := f.metaSlow("facebook", h, []int{80001, 32, 4, 17, 613}, "", "Page", "Meta throttles this Page now; try again later"); s != nil {
+			return s
+		}
+		switch {
 		case f.Code == 10 && f.Subcode == 2018278:
 			return refuse("REPLY_WINDOW_CLOSED", out.ExitPolicy, "a Page may answer only within 24 hours of the person's last message; wait until they write again")
 		case f.Code == 10 || f.Code >= 200 && f.Code <= 299:
@@ -165,6 +167,7 @@ type fbSession struct {
 	tok       string
 	messaging bool
 	usage     *Usage
+	header    http.Header // the answer that reported usage
 }
 
 // fbCall is one call of a session.
@@ -196,7 +199,7 @@ func (s *fbSession) call(ctx context.Context, c fbCall) error {
 		body: c.body, tok: s.tok, dst: c.dst, timeout: c.timeout, post: c.post, lostHint: lost, header: &hdr,
 		refuse: facebookError(s.messaging, false)})
 	if u := parseUsage(hdr.Get("X-Business-Use-Case-Usage")); u != nil {
-		s.usage = u
+		s.usage, s.header = u, hdr
 	}
 	return err
 }
@@ -207,12 +210,15 @@ func (c fbCall) form(v url.Values) fbCall {
 	return c
 }
 
-// canWrite refuses a write when Meta's usage is at 95% or more.
+// canWrite refuses a write when Meta's usage is at 95% or more: a
+// slow-down whose time is Meta's estimated_time_to_regain_access.
 func (s *fbSession) canWrite() error {
 	if s.usage != nil && s.usage.Most() >= facebookUsageStop {
-		return out.Errf(out.ExitRemote, "QUOTA_REACHED", "Meta throttles this Page near its limit; try again later, or schedule this one later with --at TIME",
+		sd := slow(out.Errf(out.ExitRemote, "QUOTA_REACHED", "Meta throttles this Page near its limit; try again later, or schedule this one later with --at TIME",
 			"channel %s: Meta reports %d%% of the Page's call budget used; Kongkow sends no write at %d%% or more",
-			store.ShowName(s.d.Name), s.usage.Most(), facebookUsageStop)
+			store.ShowName(s.d.Name), s.usage.Most(), facebookUsageStop))
+		sd.fromMeta(s.header, "", "Page")
+		return sd
 	}
 	return nil
 }

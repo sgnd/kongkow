@@ -433,6 +433,10 @@ func rawCall(ctx context.Context, method, u, bearer, contentType string, hdr htt
 		if msg == "" {
 			msg = http.StatusText(resp.StatusCode)
 		}
+		qe := out.Errf(out.ExitRemote, "QUOTA_REACHED", "the server asks to slow down; try again later", "%s (HTTP %d)", hide(msg, secrets...), resp.StatusCode)
+		if s := rawSlow(resp.StatusCode, resp.Header, qe); s != nil {
+			return s
+		}
 		return &refused{out.Errorf("%s (HTTP %d)", hide(msg, secrets...), resp.StatusCode)}
 	}
 	if dst != nil {
