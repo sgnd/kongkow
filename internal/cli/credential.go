@@ -318,12 +318,12 @@ func credentialEditCmd(kind string) *cobra.Command {
 // one and records it in the audit log, without the value. It keeps the
 // credential, its provider and its host, so it is no edit by a person: an
 // agent's publish or the scheduler may cause it.
-func saveRefreshed(ref, provider, host, value string, expires time.Time) error {
+func saveRefreshed(ref, provider, host, value string, read, expires time.Time) error {
 	name, ok := vault.RefName(ref)
 	if !ok {
 		return out.Errorf("the channel names no credential")
 	}
-	if err := vault.Refresh(name, provider, host, value, expires); err != nil {
+	if err := vault.Refresh(name, provider, host, value, read, expires); err != nil {
 		return err
 	}
 	audit("credential refreshed", true, map[string]any{"name": name, "provider": provider, "host": host, "expires_at": expires.UTC()})

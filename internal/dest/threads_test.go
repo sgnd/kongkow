@@ -702,7 +702,7 @@ func TestThreadsRefresh(t *testing.T) {
 	g.refresh = `{"access_token":"THREFRESHEDTOKEN555","token_type":"bearer","expires_in":5184000}`
 	var saved []string
 	old := SaveRefreshed
-	SaveRefreshed = func(ref, provider, host, value string, _ time.Time) error {
+	SaveRefreshed = func(ref, provider, host, value string, _, _ time.Time) error {
 		saved = append(saved, ref+" "+provider+" "+value)
 		return nil
 	}

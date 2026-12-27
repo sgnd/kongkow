@@ -513,6 +513,15 @@ func channelEditCmd(p provider) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// the media base is resolved before the state lock is taken:
+			// no network call while it is held
+			if p.name == store.Threads && changed(p.field) && f.where != "" {
+				base, err := checkMediaBase(cmd.Context(), f.where)
+				if err != nil {
+					return err
+				}
+				f.where = base
+			}
 			guarded := (p.field != "" && changed(p.field)) || changed("credential") || changed("protected")
 			if guarded {
 				if err := confirm(cmd, "changing where a channel sends posts, its credential or its protection"); err != nil {
@@ -532,13 +541,6 @@ func channelEditCmd(p provider) *cobra.Command {
 				if p.field != "" && changed(p.field) {
 					if err := checkText(p.field, f.where, whereOf(ch)); err != nil {
 						return err
-					}
-					if p.name == store.Threads && f.where != "" {
-						base, err := checkMediaBase(cmd.Context(), f.where)
-						if err != nil {
-							return err
-						}
-						f.where = base
 					}
 					if err := setWhere(ch, f.where); err != nil {
 						return err
