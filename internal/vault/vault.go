@@ -164,8 +164,10 @@ func SetExpiring(name, value, kind, user, provider, host string, expires time.Ti
 // Refresh replaces the value of the credential name with one the network
 // gave in exchange for it, in one write, and keeps nothing of the old
 // value. The credential must still be the one that was read: the same
-// provider and host. Its kind and user stay.
-func Refresh(name, provider, host, value string, expires time.Time) error {
+// provider and host, and the same value: read is the UpdatedAt the old
+// value was read with, and a credential written since (a person's edit
+// during the run) is kept and ErrChanged returned. Its kind and user stay.
+func Refresh(name, provider, host, value string, read, expires time.Time) error {
 	if value == "" {
 		return errors.New("vault: a refreshed value is empty")
 	}
@@ -176,6 +178,9 @@ func Refresh(name, provider, host, value string, expires time.Time) error {
 		}
 		if e.Provider != provider || e.Host != host {
 			return notForHost(name, provider, host, e)
+		}
+		if !e.UpdatedAt.Equal(read) {
+			return ErrChanged
 		}
 		a, err := f.aead()
 		if err != nil {
@@ -238,6 +243,9 @@ func (f *file) checkKey(a cipher.AEAD) error {
 var (
 	ErrNotFound = errors.New("credential not found")
 	ErrExists   = errors.New("a credential of that name exists")
+	// ErrChanged: the credential was written after its value was read, so
+	// a refresh of the old value is not saved over it.
+	ErrChanged = errors.New("the credential changed after it was read")
 )
 
 var (
