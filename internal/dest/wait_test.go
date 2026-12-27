@@ -3,6 +3,7 @@ package dest
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -187,7 +188,8 @@ func TestBackoff(t *testing.T) {
 	s := slow(quota())
 	s.long, s.why = true, "Instagram's publishing limit for 24 hours is reached"
 	w := settled(t, s, 0)
-	if !strings.HasPrefix(string(w.Reason), "Instagram's publishing limit for 24 hours is reached; trying again in 1 hour") {
+	// the 1-hour floor plus up to 10% spread reads as 1 hour or 61 to 66 minutes
+	if !regexp.MustCompile(`^Instagram's publishing limit for 24 hours is reached; trying again in (1 hour|6[0-6] minutes)$`).MatchString(string(w.Reason)) {
 		t.Fatalf("reason %q", w.Reason)
 	}
 }
