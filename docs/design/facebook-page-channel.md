@@ -1,6 +1,6 @@
 # Facebook Page channel (design)
 
-Status: spec; built, live proof waits for the account holder's Page.
+Status: spec, not built. Live proof waits for the account holder's Page.
 Read against Meta's Graph API and Messenger Platform docs on 2026-12-27.
 Issue: #101.
 
@@ -236,9 +236,10 @@ file's bytes as they are, the same bytes the approval digest covers.
 
 A post with images sends no `link`: Facebook makes a link preview only
 for a post built from `link`. The link stays in the text. `--dry-run`
-says so in `detail`. `--no-card` is a Bluesky flag; on a text post with
-a link, Kongkow sends the first link as `link` so the post gets Meta's
-preview, and `--dry-run` says so.
+says so in `detail`. On a text post with a link, Kongkow sends the first
+link as `link` so the post gets Meta's preview, and `--dry-run` says so.
+`--no-card` turns this off here as on Bluesky: no `link` is sent and the
+link stays in the text only.
 
 Alt text is not sent: the photo reference read names no alt text field
 for upload (see "Not verified").
