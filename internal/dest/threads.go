@@ -74,6 +74,9 @@ func threadsLength(text string) int { return len(text) }
 // textLength is the length of text as d's network counts it.
 func textLength(d *store.Channel, text string) int {
 	switch d.Provider {
+	case store.Instagram:
+		n, _, _ := instagramCaption(text)
+		return n
 	case store.Threads:
 		return threadsLength(text)
 	case store.LinkedIn:
@@ -341,15 +344,16 @@ func threadsQuota(ctx context.Context, tok, uid string) (*Quota, error) {
 	return q, nil
 }
 
-// QuotaReached is the refusal of a post past the network's own quota.
-func QuotaReached(channel string, q *Quota, pending int) error {
+// QuotaReached is the refusal of a post to channel d past its network's
+// own publishing quota.
+func QuotaReached(d *store.Channel, q *Quota, pending int) error {
 	what := out.Sayf("%d of %d posts used in the %s", q.Used, q.Total, q.Window)
 	if pending > 0 {
 		what = out.Sayf("%s, and %d more scheduled in that window", what, pending)
 	}
 	return out.Errf(out.ExitRemote, "QUOTA_REACHED",
 		"wait until older posts leave the window, or schedule this one later with --at TIME",
-		"channel %s: Threads' publishing quota is used up: %s", store.ShowName(channel), what)
+		"channel %s: the %s publishing quota is used up: %s", store.ShowName(d.Name), d.Provider, what)
 }
 
 // tokenFacts are what debug_token says about a token.
@@ -577,8 +581,25 @@ func threadsInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*
 	return i, nil
 }
 
-// ThreadsQuota reads d's publishing quota, for scheduling and dry runs.
-func ThreadsQuota(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Quota, error) {
+// ReadQuota reads the publishing quota of d, a Threads or Instagram
+// channel, for scheduling and dry runs.
+func ReadQuota(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Quota, error) {
+	if d.Provider == store.Instagram {
+		s, _, _, err := instagramLogin(ctx, d, resolve)
+		if err != nil {
+			return nil, err
+		}
+		me, err := s.who(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return s.quota(ctx, me.UserID)
+	}
+	return threadsReadQuota(ctx, d, resolve)
+}
+
+// threadsReadQuota reads a Threads channel's publishing quota.
+func threadsReadQuota(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Quota, error) {
 	login, _, _, err := threadsLogin(ctx, d, resolve)
 	if err != nil {
 		return nil, err
@@ -612,12 +633,12 @@ func ThreadsPlan(ctx context.Context, d *store.Channel, c Content, resolve Resol
 	if err != nil {
 		return "", err
 	}
-	q, err := ThreadsQuota(ctx, d, resolve)
+	q, err := threadsReadQuota(ctx, d, resolve)
 	if err != nil {
 		return "", err
 	}
 	if q.Used >= q.Total {
-		return "", QuotaReached(d.Name, q, 0)
+		return "", QuotaReached(d, q, 0)
 	}
 	urls, err := mediaImages(ctx, d, imgs, threadsKinds)
 	if err != nil {
@@ -857,7 +878,7 @@ func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l
 			return err
 		}
 		if q.Used >= q.Total {
-			return QuotaReached(d.Name, q, 0)
+			return QuotaReached(d, q, 0)
 		}
 		return nil
 	}
@@ -866,7 +887,7 @@ func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l
 		return err
 	}
 	if l.ParentID == "" && posts.Used >= posts.Total {
-		return QuotaReached(d.Name, posts, 0)
+		return QuotaReached(d, posts, 0)
 	}
 	if left := replies.Total - replies.Used; l.Replies > left {
 		return out.Errf(out.ExitRemote, "QUOTA_REACHED",
@@ -913,9 +934,10 @@ func threadsChainQuota(ctx context.Context, tok, uid string) (posts, replies *Qu
 	return posts, replies, nil
 }
 
+// joinWarning is a and b in one warning; either may be "".
 func joinWarning(a, b string) string {
-	if a == "" {
-		return b
+	if a == "" || b == "" {
+		return a + b
 	}
 	return a + "; " + b
 }

@@ -618,7 +618,7 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		}
 	}
 	content := sendContent(p, c, it.NoSignature, it.NoCard)
-	if c.Provider == store.Threads {
+	if keepsContainer(c.Provider) {
 		content.Prepared = keepRef(id, approval(p, c, it.NoSignature, it.NoCard))
 	}
 	res, pubErr := publish(ctx, c, content)

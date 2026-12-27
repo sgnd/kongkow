@@ -57,6 +57,8 @@ func publishLimits(p string) (text, images, imageBytes int) {
 		return linkedinLimit, maxImages, linkedinImageSize
 	case store.Facebook:
 		return 0, maxImages, facebookImageSize // no text limit in Meta's pages
+	case store.Instagram:
+		return instagramLimit, maxImages, instagramImageSize
 	}
 	return 0, 0, 0
 }
@@ -67,8 +69,12 @@ func PostText(d *store.Channel, c Content) string { return postText(d, c) }
 
 // CheckLength says whether c fits the text limit of d's network. Threads
 // counts an ASCII character 1 and every other character its UTF-8 bytes;
-// LinkedIn counts UTF-16 units.
+// LinkedIn counts UTF-16 units; Instagram counts UTF-16 units, hashtags
+// and mentions.
 func CheckLength(d *store.Channel, c Content) error {
+	if d.Provider == store.Instagram {
+		return checkCaption(postText(d, c))
+	}
 	limit, _, _ := publishLimits(d.Provider)
 	n := textLength(d, postText(d, c))
 	switch {
@@ -111,7 +117,7 @@ func needLogin(d *store.Channel, resolve ResolveToken, what string) (Login, erro
 // CredentialHost is the host that d sends its credential to: the Bot API
 // for Telegram, the instance for Mastodon, the Bluesky service for Bluesky,
 // graph.threads.net for Threads, api.linkedin.com for LinkedIn,
-// graph.facebook.com for Facebook.
+// graph.facebook.com for Facebook, graph.instagram.com for Instagram.
 func CredentialHost(d *store.Channel) (string, error) {
 	base := ""
 	switch d.Provider {
@@ -125,6 +131,8 @@ func CredentialHost(d *store.Channel) (string, error) {
 		base = linkedinBase
 	case store.Facebook:
 		base = facebookBase
+	case store.Instagram:
+		base = instagramBase
 	case store.Mastodon:
 		var err error
 		if base, err = MastodonBase(d.Server); err != nil {

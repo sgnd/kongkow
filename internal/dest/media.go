@@ -43,15 +43,19 @@ func uploadsMedia(d *store.Channel) bool {
 }
 
 // takesImages reports whether d's network shows a post's images: uploaded,
-// or fetched from their public address (Threads). The others list the
+// or fetched from their public address (Threads, Instagram). The others list the
 // media paths in the text.
 func takesImages(d *store.Channel) bool {
-	return uploadsMedia(d) || d.Provider == store.Threads
+	return uploadsMedia(d) || d.Provider == store.Threads || d.Provider == store.Instagram
 }
 
 // CheckMedia says whether every media file of c can go to d's network,
-// so nothing is uploaded or sent when one of them cannot.
+// so nothing is uploaded or sent when one of them cannot. An Instagram
+// post needs at least one image.
 func CheckMedia(d *store.Channel, c Content) error {
+	if d.Provider == store.Instagram && len(c.Media) == 0 {
+		return out.Errorf("instagram needs at least one image")
+	}
 	_, err := loadImages(d, c)
 	return err
 }
@@ -76,6 +80,8 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 			most = threadsAlt
 		case store.LinkedIn:
 			most = linkedinAlt
+		case store.Instagram:
+			most = instagramAlt
 		}
 		if n := utf8.RuneCountInString(alt); n > most {
 			return nil, out.Errorf("alt text for %s has %d characters; %s takes at most %d", p, n, d.Provider, most)
@@ -101,11 +107,19 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 		if d.Provider == store.LinkedIn && !linkedinTypes[typ] {
 			return nil, out.Errorf("media %s is %s; linkedin takes only JPEG, PNG and GIF images", p, typ)
 		}
+		if d.Provider == store.Instagram && !instagramTypes[typ] {
+			return nil, out.Errorf("media %s is %s; instagram takes only JPEG images", p, typ)
+		}
 		if d.Provider == store.Facebook && !facebookTypes[typ] {
 			return nil, out.Errorf("media %s is %s; Kongkow sends only JPEG, PNG and GIF images to facebook", p, typ)
 		}
 		if !imageTypes[typ] {
 			return nil, out.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)
+		}
+		if d.Provider == store.Instagram {
+			if err := instagramImageCheck(data); err != nil {
+				return nil, out.Errorf("media %s: %w", p, err)
+			}
 		}
 		if d.Provider == store.LinkedIn {
 			if err := linkedinImageCheck(data, typ); err != nil {

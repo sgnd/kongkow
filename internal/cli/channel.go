@@ -38,6 +38,8 @@ var providers = []provider{
 	{store.LinkedIn, "LinkedIn profiles, through your own LinkedIn app", "visibility",
 		"who sees each post: public or connections (public when absent)", true, linkedinSetup},
 	{store.Facebook, "Facebook Pages, through your own Meta app", "", "", false, facebookSetup},
+	{store.Instagram, "Instagram professional accounts, through your own Meta app", "media-base",
+		"the public https folder your images are already in, like https://media.example.com/k/; Instagram fetches each image from there", false, instagramSetup},
 	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to; a relative one is kept as a full path", false, ""},
 }
 
@@ -117,6 +119,36 @@ pages_messaging, which you request in the App Dashboard (Business
 Verification; see https://developers.facebook.com/docs/graph-api/overview/access-levels).
 A reply is sent only within 24 hours of the person's last message.`
 
+// instagramSetup is what `channel instagram add --help` says a person does
+// in Meta first; Kongkow cannot do these steps.
+const instagramSetup = `Before you add an Instagram channel, do these steps once:
+
+  1. Make the Instagram account a professional account (Business or
+     Creator) in the Instagram app:
+     https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/get-started
+  2. Create a Meta app of the Business type and add the Instagram product
+     with the permissions instagram_business_basic and
+     instagram_business_content_publish, and for messages
+     instagram_business_manage_messages.
+  3. In the App Dashboard, Instagram, API setup with Instagram business
+     login: add the account, click Generate token next to it, log into
+     Instagram and copy the token. It is long-lived (60 days). Add it:
+       kongkow credential token add NAME --provider instagram
+  4. Add the channel with the folder your images are in:
+       kongkow channel instagram add NAME --credential NAME --media-base URL
+
+Kongkow refreshes the token before it runs out, when it is at least a day
+old. Past its expiry a person generates a new one and runs kongkow
+credential token edit NAME. Instagram fetches images from a public
+address and takes JPEG only: put them in a folder on your own web host.
+Before a post goes out, Kongkow fetches each image and checks it is the
+same file. Publishing and reading the account's own media work on
+Standard Access. Messages with people who have no role on the app may
+need Advanced Access for instagram_business_manage_messages, which you
+request in the App Dashboard (App Review and Business Verification; see
+https://developers.facebook.com/docs/instagram-platform/overview).
+A reply is sent only within 24 hours of the person's last message.`
+
 func channelCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "channel",
@@ -183,7 +215,7 @@ func setWhere(c *store.Channel, where string) error {
 		c.Chat = where
 	case store.Mastodon:
 		c.Server = where
-	case store.Threads:
+	case store.Threads, store.Instagram:
 		c.MediaBase = where
 	case store.LinkedIn:
 		if err := dest.CheckLinkedInVisibility(where); err != nil {
@@ -210,7 +242,7 @@ func whereOf(c *store.Channel) string {
 		return c.Chat
 	case store.Mastodon:
 		return c.Server
-	case store.Threads:
+	case store.Threads, store.Instagram:
 		return c.MediaBase
 	case store.LinkedIn:
 		return c.Visibility
@@ -230,6 +262,12 @@ func checkChannel(c *store.Channel) error {
 	if c.Provider == store.File {
 		return nil
 	}
+	return checkCredential(c)
+}
+
+// checkCredential checks that c's credential is in the vault, of the kind
+// its provider needs and added for its host.
+func checkCredential(c *store.Channel) error {
 	host, err := dest.CredentialHost(c)
 	if err != nil {
 		return out.Usage("%v", err)
@@ -295,6 +333,8 @@ func addDoes(provider string) string {
 		return "Saves the channel after checking its flags. It asks LinkedIn once for the member of the token; `test` checks the rest."
 	case store.Facebook:
 		return "Saves the channel after checking its flags. It asks Meta once for the Page of the token; `test` checks the rest."
+	case store.Instagram:
+		return "Saves the channel after checking its flags. It asks Meta once for the account of the token; `test` checks the rest."
 	}
 	return "Saves the channel after checking its flags. It does not call the network: `test` does."
 }
@@ -308,7 +348,7 @@ func channelAddCmd(p provider) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
-			if p.name == store.Threads && f.where != "" {
+			if p.field == "media-base" && f.where != "" {
 				base, err := checkMediaBase(cmd.Context(), f.where)
 				if err != nil {
 					return err
@@ -361,6 +401,12 @@ func channelAddCmd(p provider) *cobra.Command {
 			// Facebook: the Page of the token, read once, the same way
 			if p.name == store.Facebook && !g.dryRun {
 				if ch.Page, err = facebookPage(cmd.Context(), ch); err != nil {
+					return err
+				}
+			}
+			// Instagram: the account of the token, read once, the same way
+			if p.name == store.Instagram && !g.dryRun {
+				if ch.Account, err = instagramAccount(cmd.Context(), ch); err != nil {
 					return err
 				}
 			}
@@ -520,12 +566,14 @@ type testRow struct {
 	CallsToday       *dest.Quota `json:"calls_today,omitempty"`
 	// Facebook: the share of the Page's call budget Meta reports used.
 	Usage *dest.Usage `json:"usage,omitempty"`
+	// Instagram: the posts of the rolling 24 hours, from Meta.
+	PostsToday *dest.Quota `json:"posts_today,omitempty"`
 }
 
 // fromResult copies what a test found into r.
 func (r *testRow) fromResult(res *dest.Result) {
 	r.OK, r.Detail, r.To, r.Warning, r.Scopes = true, res.Detail, res.To, res.Warning, res.Scopes
-	r.Member, r.CallsToday, r.Usage = res.Member, res.CallsToday, res.Usage
+	r.Member, r.CallsToday, r.Usage, r.PostsToday = res.Member, res.CallsToday, res.Usage, res.PostsToday
 	if !res.TokenExpiresAt.IsZero() {
 		t := res.TokenExpiresAt
 		r.TokenExpiresAt = &t
@@ -565,6 +613,9 @@ func (r testRow) Text(w *out.Lines) {
 		}
 		if q := r.CallsToday; q != nil {
 			w.Linef("  calls_today %d of %d (%s)", q.Used, q.Total, q.Window)
+		}
+		if q := r.PostsToday; q != nil {
+			w.Linef("  posts  %d of %d in the %s (from Meta)", q.Used, q.Total, q.Window)
 		}
 		if u := r.Usage; u != nil {
 			w.Linef("  usage  %d%% of the Page's 24-hour call budget (from Meta's header)", u.Most())
@@ -614,7 +665,13 @@ var facebookPage = func(ctx context.Context, c *store.Channel) (*store.Page, err
 	return dest.FacebookPage(ctx, c, vault.ResolveFor)
 }
 
-// checkMediaBase checks a Threads --media-base. Tests replace it: it
+// instagramAccount reads the account of an Instagram channel's token.
+// Tests replace it.
+var instagramAccount = func(ctx context.Context, c *store.Channel) (*store.Account, error) {
+	return dest.InstagramAccount(ctx, c, vault.ResolveFor)
+}
+
+// checkMediaBase checks a --media-base. Tests replace it: it
 // resolves the host.
 var checkMediaBase = dest.CheckMediaBase
 
@@ -635,7 +692,7 @@ func channelEditCmd(p provider) *cobra.Command {
 			}
 			// the media base is resolved before the state lock is taken:
 			// no network call while it is held
-			if p.name == store.Threads && changed(p.field) && f.where != "" {
+			if p.field == "media-base" && changed(p.field) && f.where != "" {
 				base, err := checkMediaBase(cmd.Context(), f.where)
 				if err != nil {
 					return err
@@ -648,18 +705,24 @@ func channelEditCmd(p provider) *cobra.Command {
 					return err
 				}
 			}
-			// Facebook: the Page of the new token, read before the state
-			// lock is taken
+			// Facebook: the Page of the new token, Instagram: its account,
+			// read before the state lock is taken
 			var page *store.Page
-			if p.name == store.Facebook && changed("credential") && f.credential != "" && !g.dryRun {
+			var account *store.Account
+			if (p.name == store.Facebook || p.name == store.Instagram) && changed("credential") && f.credential != "" && !g.dryRun {
 				if err := checkCredentialName(f.credential); err != nil {
 					return err
 				}
 				probe := &store.Channel{Name: name, Provider: p.name, Credential: vault.Ref(f.credential)}
-				if err := checkChannel(probe); err != nil {
+				if err := checkCredential(probe); err != nil {
 					return err
 				}
-				if page, err = facebookPage(cmd.Context(), probe); err != nil {
+				if p.name == store.Facebook {
+					page, err = facebookPage(cmd.Context(), probe)
+				} else {
+					account, err = instagramAccount(cmd.Context(), probe)
+				}
+				if err != nil {
 					return err
 				}
 			}
@@ -684,7 +747,7 @@ func channelEditCmd(p provider) *cobra.Command {
 				if changed("credential") {
 					// the member belongs to the old token: the next send
 					// reads it again
-					ch.Credential, ch.Member, ch.Page = "", "", page
+					ch.Credential, ch.Member, ch.Page, ch.Account = "", "", page, account
 					if f.credential != "" {
 						if err := checkCredentialName(f.credential); err != nil {
 							return err
@@ -1007,8 +1070,11 @@ func (r feedResult) Text(w *out.Lines) {
 // feedShort is the help line of `feed`: a Page has a feed, not a home
 // timeline.
 func feedShort(provider string) string {
-	if provider == store.Facebook {
+	switch provider {
+	case store.Facebook:
 		return "Read the newest posts of the Page's feed on facebook: its own, visitors' and those that tag it; changes nothing"
+	case store.Instagram:
+		return "Read the newest posts of the account's own media on instagram; changes nothing"
 	}
 	return "Read the newest posts of the account's home timeline on " + provider + "; changes nothing"
 }

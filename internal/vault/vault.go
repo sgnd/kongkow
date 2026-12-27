@@ -37,7 +37,7 @@ var Kinds = []string{Token, Password}
 // for a provider that needs none.
 func KindFor(provider string) string {
 	switch provider {
-	case store.Telegram, store.Mastodon, store.Threads, store.LinkedIn, store.Facebook:
+	case store.Telegram, store.Mastodon, store.Threads, store.LinkedIn, store.Facebook, store.Instagram:
 		return Token
 	case store.Bluesky:
 		return Password
@@ -383,6 +383,8 @@ func addCommand(provider string) out.Said {
 		return "`kongkow credential token add NAME --provider linkedin`"
 	case store.Facebook:
 		return "`kongkow credential token add NAME --provider facebook --exchange --page PAGE_ID`"
+	case store.Instagram:
+		return "`kongkow credential token add NAME --provider instagram`"
 	case store.Bluesky:
 		return "`kongkow credential password add NAME --user HANDLE`"
 	}
@@ -403,6 +405,8 @@ func editCommand(provider string) out.Said {
 		return "`kongkow credential token edit NAME --provider linkedin`"
 	case store.Facebook:
 		return "`kongkow credential token edit NAME --provider facebook --exchange --page PAGE_ID`"
+	case store.Instagram:
+		return "`kongkow credential token edit NAME --provider instagram`"
 	case store.Bluesky:
 		return "`kongkow credential password edit NAME --user HANDLE`"
 	}

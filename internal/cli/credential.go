@@ -22,7 +22,7 @@ func credentialCmd() *cobra.Command {
 		Use:   "credential",
 		Short: "Keep what channels log in with, sealed in the vault",
 		Long: `A credential is what a channel logs in with: a token (Telegram, Mastodon,
-Threads, LinkedIn, Facebook) or a password with a user name (Bluesky). Its value is sealed in the vault,
+Threads, LinkedIn, Facebook, Instagram) or a password with a user name (Bluesky). Its value is sealed in the vault,
 never printed and never given on the command line; a person types it at a
 terminal or pipes it on stdin. Each credential is tied to the one provider
 and host it was added for, and Kongkow sends it nowhere else.`,
@@ -38,7 +38,7 @@ and host it was added for, and Kongkow sends it nowhere else.`,
 }
 
 var kindShort = map[string]string{
-	vault.Token:    "Tokens: one value, for Telegram, Mastodon, Threads, LinkedIn and Facebook",
+	vault.Token:    "Tokens: one value, for Telegram, Mastodon, Threads, LinkedIn, Facebook and Instagram",
 	vault.Password: "Passwords: a user name and a value, for Bluesky",
 }
 
@@ -50,7 +50,7 @@ type credentialFlags struct {
 
 func (f *credentialFlags) bind(c *cobra.Command, kind string) {
 	if kind == vault.Token {
-		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon, threads, linkedin or facebook")
+		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon, threads, linkedin, facebook or instagram")
 		c.Flags().StringVar(&f.server, "server", "", "mastodon: the instance it is for, like https://mastodon.social")
 		c.Flags().BoolVar(&f.exchange, "exchange", false, "threads, facebook: the value is a short-lived token; Kongkow also asks for the app secret "+
 			"(facebook: the app ID first), exchanges the token for a long-lived one and stores only that, for facebook the Page's token (the secret is never stored)")
@@ -68,7 +68,7 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 	if kind == vault.Token {
 		provider = f.provider
 		switch provider {
-		case store.Telegram, store.Threads, store.LinkedIn, store.Facebook:
+		case store.Telegram, store.Threads, store.LinkedIn, store.Facebook, store.Instagram:
 			if f.server != "" {
 				return "", "", out.Usage("--server is for mastodon only: a %s token goes to %s's own service", provider, provider)
 			}
@@ -80,9 +80,9 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 				return "", "", err
 			}
 		case "":
-			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, --provider linkedin, --provider facebook, or --provider mastodon --server https://INSTANCE")
+			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, --provider linkedin, --provider facebook, --provider instagram, or --provider mastodon --server https://INSTANCE")
 		default:
-			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon, threads, linkedin or facebook", out.Quote(provider))
+			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon, threads, linkedin, facebook or instagram", out.Quote(provider))
 		}
 	}
 	if f.exchange && provider != store.Threads && provider != store.Facebook {
@@ -253,7 +253,8 @@ func threadsValue(ctx context.Context, exchange bool) (v string, expires time.Ti
 // storeValue reads the value of a credential and writes it: a Threads
 // token through threadsValue, a Facebook Page token through
 // facebookValue, a LinkedIn token with its expiry as an upper
-// bound (LinkedIn's tokens last 60 days from when they are made), any
+// bound (LinkedIn's tokens last 60 days from when they are made), an
+// Instagram token with 60 days from now (a dashboard token's life), any
 // other as typed.
 func storeValue(ctx context.Context, name, kind, user, provider, host string, exchange bool, page string) (warning string, err error) {
 	if provider == store.Facebook {
@@ -269,6 +270,13 @@ func storeValue(ctx context.Context, name, kind, user, provider, host string, ex
 			return "", err
 		}
 		return "", vault.SetExpiring(name, v, kind, user, provider, host, time.Now().Add(dest.LinkedInTokenLife))
+	}
+	if provider == store.Instagram {
+		v, err := value()
+		if err != nil {
+			return "", err
+		}
+		return "", vault.SetExpiring(name, v, kind, user, provider, host, time.Now().Add(dest.InstagramTokenLife))
 	}
 	if provider != store.Threads {
 		v, err := value()
@@ -397,7 +405,7 @@ func credentialEditCmd(kind string) *cobra.Command {
 	return personOnly(c)
 }
 
-// saveRefreshed writes a Threads token that Meta refreshed over the old
+// saveRefreshed writes a Threads or Instagram token that Meta refreshed over the old
 // one and records it in the audit log, without the value. It keeps the
 // credential, its provider and its host, so it is no edit by a person: an
 // agent's publish or the scheduler may cause it.

@@ -797,6 +797,10 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 				if detail, err = dest.FacebookPlan(c, content); err != nil {
 					return err
 				}
+			case store.Instagram:
+				if detail, err = instagramPlan(cmd.Context(), c, content); err != nil {
+					return err
+				}
 			}
 			res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish",
 				Detail: detail, Text: dest.PostText(c, content)})
@@ -844,7 +848,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	}
 	now := time.Now().UTC()
 	digest := ""
-	if c.Provider == store.Threads {
+	if keepsContainer(c.Provider) {
 		digest = approval(p, c, noSignature, noCard)
 	}
 	resume := ""
@@ -882,7 +886,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	return row, nil
 }
 
-// reusable is the failed item of post to channel whose Threads container
+// reusable is the failed item of post to channel whose container
 // may be published instead of a new one: made less than 24 hours before
 // now, for the same digest (text, signature, images and their bytes).
 func reusable(s *store.State, post, channel, digest string, now time.Time) *store.Item {
@@ -902,7 +906,7 @@ func reusable(s *store.State, post, channel, digest string, now time.Time) *stor
 	return best
 }
 
-// keepRef saves the Threads container of a send on item id before it is
+// keepRef saves the container of a send on item id before it is
 // published, so a resend can reuse it; "" clears it.
 func keepRef(id, digest string) func(string) {
 	return func(ref string) {
@@ -924,8 +928,9 @@ func keepRef(id, digest string) func(string) {
 	}
 }
 
-// scheduleQuotas reads the publishing quota of every Threads channel in
-// names, before a post is scheduled to it. Nothing else has one.
+// scheduleQuotas reads the publishing quota of every Threads and
+// Instagram channel in names, before a post is scheduled to it. Nothing
+// else has one.
 func scheduleQuotas(ctx context.Context, names []string) (map[string]*dest.Quota, error) {
 	st, err := store.Load()
 	if err != nil {
@@ -937,7 +942,7 @@ func scheduleQuotas(ctx context.Context, names []string) (map[string]*dest.Quota
 	}
 	qs := map[string]*dest.Quota{}
 	for _, c := range chs {
-		if c.Provider != store.Threads {
+		if !keepsContainer(c.Provider) {
 			continue
 		}
 		if err := checkChannel(c); err != nil {
@@ -972,15 +977,26 @@ func checkQuota(s *store.State, c *store.Channel, at time.Time, q *dest.Quota, n
 		}
 	}
 	if used+pending+1 > q.Total {
-		return dest.QuotaReached(c.Name, &dest.Quota{Used: used, Total: q.Total, Window: q.Window}, pending)
+		return dest.QuotaReached(c, &dest.Quota{Used: used, Total: q.Total, Window: q.Window}, pending)
 	}
 	return nil
 }
 
-// readQuota reads a Threads channel's publishing quota. Tests replace it.
+// readQuota reads a Threads or Instagram channel's publishing quota.
+// Tests replace it.
 var readQuota = func(ctx context.Context, c *store.Channel) (*dest.Quota, error) {
-	return dest.ThreadsQuota(ctx, c, vault.ResolveFor)
+	return dest.ReadQuota(ctx, c, vault.ResolveFor)
 }
+
+// instagramPlan is what a dry run says of an Instagram post: it reads the
+// quota and checks the image URLs. Tests replace it.
+var instagramPlan = func(ctx context.Context, c *store.Channel, content dest.Content) (string, error) {
+	return dest.InstagramPlan(ctx, c, content, vault.ResolveFor)
+}
+
+// keepsContainer says whether provider p makes a container before it
+// publishes, which a resend may reuse: Threads and Instagram.
+func keepsContainer(p string) bool { return p == store.Threads || p == store.Instagram }
 
 // threadsPlan is what a dry run says of a Threads post: it reads the quota
 // and checks the image URLs. Tests replace it.
