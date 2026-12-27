@@ -301,15 +301,21 @@ printed by `post publish`.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `schedule list` | `--status pending\|done\|failed\|cancelled`, `--channel NAME`, `--post NAME` | Lists scheduled items, soonest first. |
+| `schedule list` | `--status pending\|running\|waiting\|done\|failed\|cancelled`, `--channel NAME`, `--post NAME` | Lists scheduled items, soonest first. |
 | `schedule show ID` | | Post, channel, time, status, result and the link to the live post. |
 | `schedule edit ID` | `--at TIME` or `--next-slot` | Moves a pending item. `SCHEDULE_NOT_PENDING` otherwise. |
-| `schedule remove ID` | | Cancels a pending or stuck item. A done item stays in the list as history. |
-| `schedule start` | `--every DURATION` (default `1m`), `--once` | Runs the scheduler in the foreground: sends what is due, then waits. `--once` does one round and exits, for cron or launchd. Only one scheduler runs per home folder (`SCHEDULER_RUNNING`). A failure writes a notice and the item becomes `failed`; it is never retried silently. |
+| `schedule remove ID` | | Cancels a pending, waiting or stuck item. A done item stays in the list as history. |
+| `schedule retry ID` | | Sends a `waiting` item again once its `wait_until` has passed, through the same send as the scheduler ([retry-waiting.md](retry-waiting.md)). Too early is `QUOTA_REACHED` with the time; a post changed since is `CONFIRM_REQUIRED`; a send whose answer was lost is `CONFIRM_REQUIRED` (a person runs `post publish --resume`); any other state is `SCHEDULE_NOT_PENDING`. An item that failed after 5 slow-downs in a row is sent again by a person only, with 5 more tries. |
+| `schedule start` | `--every DURATION` (default `1m`), `--once` | Runs the scheduler in the foreground: sends what is due, then waits. `--once` does one round and exits, for cron or launchd. Only one scheduler runs per home folder (`SCHEDULER_RUNNING`). A failure writes a notice and the item becomes `failed`; a failure is never retried; a slow-down waits and is sent at its time. |
 | `schedule stop` | | Tells the running scheduler to finish its round and exit. |
 
 Before each round the scheduler tests the credential of every channel that
-has a due item, and reports a bad one without sending.
+has a due item, and reports a bad one without sending. A network that asks
+to slow down (HTTP 429, `Retry-After`, Telegram's `retry_after`, Meta's
+throttle codes) leaves the item `waiting` with `wait_until`; each round
+first sends the waiting items whose time has passed, at most one per
+channel and per credential, and sends no due item to a channel, or to a
+channel with the same credential, while one of its items waits.
 Each round first reads the sources that are due (section 5.10) and
 schedules their new items for that round.
 
@@ -431,6 +437,9 @@ fails when a path has no row here.
 | `channel P reply` to a channel that is not protected | allowed | allowed |
 | `channel P reply` with a protected channel | refused | `--yes` |
 | `schedule edit`, `schedule remove` | allowed, unless the channel is protected | allowed; protected needs `--yes` |
+| `schedule retry` to a channel that is not protected | allowed | allowed |
+| `schedule retry` with a protected channel | refused | `--yes` (the `approved` digest must still match) |
+| `schedule retry` on a failed item after 5 slow-downs in a row | refused | allowed |
 | `schedule start`, `schedule stop` | allowed | allowed |
 | `channel P add` with `--credential` (telegram, mastodon, bluesky) | refused | allowed |
 | `channel file add` | allowed | allowed |
@@ -477,7 +486,7 @@ Records in `data`:
 |---|---|
 | channel | `name`, `provider`, the provider's own field (`chat`, `server`, `dir`, `media_base` or `visibility`), `member` (linkedin), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
 | post | `name`, `title`, `body`, `media`, `alt`, `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
-| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `parts` (each send: one for a single post, with `n`, `status`, `remote_id`, `url`, its handle `rkey`, `key`, `path` or `ref`, `sent_digest`, `tried_at`, `first_tried_at`, `handle_at`, `checked_at`, `check`), `created_at`, `updated_at` |
+| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `running`, `waiting`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `parts` (each send: one for a single post, with `n`, `status`, `remote_id`, `url`, its handle `rkey`, `key`, `path` or `ref`, `sent_digest`, `tried_at`, `first_tried_at`, `handle_at`, `checked_at`, `check`, `wait_until`, `waits`), `created_at`, `updated_at` |
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |
 | bookmark | `name`, `url`, `title`, `tags`, `notes`, `created_at`, `updated_at` |
@@ -500,7 +509,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CREDENTIAL_NOT_FOUND` | 3 | no credential has the name | `SECRET_NOT_FOUND` |
 | `CREDENTIAL_KIND` | 2 | the credential is not the kind the provider needs (also a one-hour Threads token) | new |
 | `TOO_MANY_LINKS` | 2 | a post has more unique links than the channel allows | new, with `threads` |
-| `QUOTA_REACHED` | 5 | the network's own quota or call budget is used up for now: a publishing quota, a read or write throttled by the network, or Kongkow's refusal near the network's reported limit | new, with `threads`, `linkedin`, `facebook` and `instagram` |
+| `QUOTA_REACHED` | 5 | the network asked to slow down, or a quota or call budget is used up for now: a publishing quota, a read or write throttled by the network (an HTTP 429 on Telegram, Mastodon and Bluesky; a Threads throttle, codes 4, 17 and 341, which was `REMOTE_REFUSED`), or Kongkow's refusal near the network's reported limit. A send it stops leaves its item `waiting`, and the JSON error carries `wait_until` | new, with `threads`, `linkedin`, `facebook` and `instagram` |
 | `CREDENTIAL_IN_USE` | 8 | removing a credential a channel uses | new |
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |

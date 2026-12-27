@@ -161,7 +161,8 @@ flag on the command line.
 - `kongkow post show`: Show a post, where it has gone and what is still scheduled
 - `kongkow schedule edit`: Move a pending item to --at TIME or to its channel's --next-slot
 - `kongkow schedule list`: List scheduled items, soonest first
-- `kongkow schedule remove`: Cancel a pending or stuck item; a done item stays as history
+- `kongkow schedule remove`: Cancel a pending, waiting or stuck item; a done item stays as history
+- `kongkow schedule retry`: Send a waiting item again, once the network's wait has passed
 - `kongkow schedule show`: Show one scheduled item: post, channel, time, state, result and the live link
 - `kongkow schedule start`: Run the scheduler in the foreground: send what is due, then wait
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit

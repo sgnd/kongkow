@@ -915,7 +915,7 @@ func TestInstagramErrorMapping(t *testing.T) {
 		{"other", 500, body(1, 99, "Other"), false, "REMOTE_REFUSED", "Meta's message"},
 		{"not json", 502, "<html>bad gateway</html>", false, "REMOTE_REFUSED", "Meta's message"},
 	} {
-		err := instagramError(c.messaging)(c.status, []byte(c.body), igToken)
+		err := instagramError(c.messaging)(c.status, nil, []byte(c.body), igToken)
 		if codeOf(err) != c.code || !strings.Contains(errHint(err), c.hint) {
 			t.Errorf("%s: %v (hint %q)", c.name, err, errHint(err))
 		}
@@ -923,10 +923,10 @@ func TestInstagramErrorMapping(t *testing.T) {
 			t.Errorf("%s: no HTTP status in %v", c.name, err)
 		}
 	}
-	if err := instagramError(false)(400, []byte(body(24, 2207008, "OAuthException"))); !errors.Is(err, errExpired) {
+	if err := instagramError(false)(400, nil, []byte(body(24, 2207008, "OAuthException"))); !errors.Is(err, errExpired) {
 		t.Fatalf("an expired container is not errExpired: %v", err)
 	}
-	if err := instagramError(false)(400, []byte(body(9007, 2207027, "OAuthException"))); !errors.Is(err, errNotReady) {
+	if err := instagramError(false)(400, nil, []byte(body(9007, 2207027, "OAuthException"))); !errors.Is(err, errNotReady) {
 		t.Fatalf("not ready: %v", err)
 	}
 	// a refused connection

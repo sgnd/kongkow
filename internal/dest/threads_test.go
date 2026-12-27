@@ -776,15 +776,15 @@ func TestThreadsErrorMapping(t *testing.T) {
 		{"permission 10", 403, graphShape(10, 0, "Other", "no permission"), false, "REMOTE_REFUSED", "threads_content_publish"},
 		{"permission 200", 403, flatShape(200, "Other", "no permission"), false, "REMOTE_REFUSED", "threads_content_publish"},
 		{"permission 299", 403, graphShape(299, 0, "Other", "no permission"), false, "REMOTE_REFUSED", "threads_content_publish"},
-		{"throttle 4", 400, graphShape(4, 0, "Other", "too many"), false, "REMOTE_REFUSED", "throttles"},
-		{"throttle 17", 400, flatShape(17, "Other", "too many"), false, "REMOTE_REFUSED", "throttles"},
-		{"throttle 341", 400, graphShape(341, 0, "Other", "too many"), false, "REMOTE_REFUSED", "throttles"},
+		{"throttle 4", 400, graphShape(4, 0, "Other", "too many"), false, "QUOTA_REACHED", "throttles"},
+		{"throttle 17", 400, flatShape(17, "Other", "too many"), false, "QUOTA_REACHED", "throttles"},
+		{"throttle 341", 400, graphShape(341, 0, "Other", "too many"), false, "QUOTA_REACHED", "throttles"},
 		{"link limit", 400, graphShape(100, 0, "Other", "THREADS_API__LINK_LIMIT_EXCEEDED"), false, "TOO_MANY_LINKS", "at most 5"},
 		{"other", 500, graphShape(1, 99, "Other", "server sad"), false, "REMOTE_REFUSED", "Meta's message"},
 		{"not json", 502, "<html>bad gateway</html>", false, "REMOTE_REFUSED", "Meta's message"},
 		{"exchange expired", 400, flatShape(190, "OAuthException", "Session has expired"), true, "REMOTE_REFUSED", "short-lived token has expired"},
 	} {
-		err := threadsError(c.status, []byte(c.body), c.exchange, thToken)
+		err := threadsError(c.status, nil, []byte(c.body), c.exchange, thToken)
 		if codeOf(err) != c.code || !strings.Contains(errHint(err), c.hint) {
 			t.Errorf("%s: %v (hint %q)", c.name, err, errHint(err))
 		}
@@ -799,7 +799,7 @@ func TestThreadsErrorMapping(t *testing.T) {
 	g := newGraph(t)
 	g.fail["/v1.0/"+thUser+"/threads"] = graphShape(4, 0, "OAuthException", "Application request limit reached")
 	_, err := Publish(t.Context(), thChannel(), Content{Body: "hi"}, freshToken())
-	if codeOf(err) != "REMOTE_REFUSED" || !strings.Contains(errHint(err), "throttles") {
+	if codeOf(err) != "QUOTA_REACHED" || !strings.Contains(errHint(err), "throttles") {
 		t.Fatalf("through the call: %v", err)
 	}
 	// container EXPIRED and a refused connection

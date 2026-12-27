@@ -222,7 +222,12 @@ limits differ. `--dry-run` shows each channel's parts.
   `--yes` then sends it as a new reply to the last `sent` part.
 - The scheduler never resumes. A failed chain waits for the person. The
   scheduler checks an `unknown` part once, reading only, and marks it
-  `sent` when found.
+  `sent` when found. One exception: a chain whose stopped part is
+  `waiting` (the network asked to slow down, so that part is known not to
+  be live) goes on from that part after its `wait_until`, with the part
+  before as its parent, when every earlier part is `sent` and
+  `parts_digest` still matches ([retry-waiting.md](retry-waiting.md)). A
+  chain with an `unknown` part still waits for a person.
 
 ## Errors
 

@@ -70,6 +70,12 @@ not already recognise your agent.
    was; nothing went out again. `CONFIRM_REQUIRED` (exit 6) means Kongkow
    cannot tell: stop, tell the human where to look (`error.hint`), and
    leave `--resume` and `--resume --yes` to them.
+   A `QUOTA_REACHED` whose error has `wait_until` means the network asked
+   to slow down and nothing was posted: the item is `waiting`, and the
+   scheduler sends it after that time. Do not publish it again; run
+   `kongkow schedule retry ID` only after `wait_until`, or leave it to the
+   scheduler. After 5 slow-downs in a row the item is `failed`, and its
+   retry is a person's (`NEEDS_PERSON`).
 9. Run `kongkow agent skill install` only when the human asks: it writes
    this skill into their home folder (`--project`: the current folder).
    `--dry-run` shows where.
@@ -220,7 +226,8 @@ not already recognise your agent.
 - `kongkow post show`: Show a post, where it has gone and what is still scheduled
 - `kongkow schedule edit`: Move a pending item to --at TIME or to its channel's --next-slot
 - `kongkow schedule list`: List scheduled items, soonest first
-- `kongkow schedule remove`: Cancel a pending or stuck item; a done item stays as history
+- `kongkow schedule remove`: Cancel a pending, waiting or stuck item; a done item stays as history
+- `kongkow schedule retry`: Send a waiting item again, once the network's wait has passed
 - `kongkow schedule show`: Show one scheduled item: post, channel, time, state, result and the live link
 - `kongkow schedule start`: Run the scheduler in the foreground: send what is due, then wait
 - `kongkow schedule stop`: Tell the running scheduler to finish its round and exit
@@ -265,7 +272,9 @@ kongkow post edit hello --for bsky --body 'Short text for Bluesky'   # this chan
 kongkow post publish hello --to @launch --next-slot
 kongkow schedule list --status failed
 kongkow schedule edit ID --at '2030-01-02 09:00'
-kongkow schedule remove ID      # only a pending or stuck item
+kongkow schedule list --status waiting
+kongkow schedule retry ID       # a waiting item, after its wait_until
+kongkow schedule remove ID      # only a pending, waiting or stuck item
 kongkow schedule start --once   # send what is due now
 kongkow source add blog --url https://blog.example/feed.xml --to masto   # new feed items become posts; the first read posts none
 kongkow source pull blog --dry-run   # what the feed would post now; changes nothing

@@ -37,8 +37,11 @@ type Error struct {
 	Hint       string `json:"hint,omitempty"`
 	Thing      string `json:"thing,omitempty"`
 	Suggestion string `json:"suggestion,omitempty"`
-	Exit       int    `json:"-"`
-	Final      bool   `json:"-"`
+	// WaitUntil is when a send the network asked to slow down may go
+	// again: set only on such a QUOTA_REACHED.
+	WaitUntil time.Time `json:"wait_until,omitzero"`
+	Exit      int       `json:"-"`
+	Final     bool      `json:"-"`
 
 	say, sayHint string
 	plain        string // the message as Plain writes it
@@ -80,6 +83,9 @@ func (e *Error) NoFlag() *Error              { e.Final = true; return e }
 func (e *Error) WithHint(h Said) *Error      { e.Hint = string(h); return e }
 func (e *Error) About(thing string) *Error   { e.Thing = thing; return e }
 func (e *Error) Need(flags ...string) *Error { e.need = append(e.need, flags...); return e }
+
+// Until sets when a send the network asked to slow down may go again.
+func (e *Error) Until(t time.Time) *Error { e.WaitUntil = t; return e }
 
 func (e Error) MarshalJSON() ([]byte, error) {
 	type plain Error

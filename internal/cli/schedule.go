@@ -28,7 +28,7 @@ func scheduleCmd() *cobra.Command {
 		Long: `A scheduled item is one post going to one channel at one time; ` + "`kongkow post publish`" + ` makes
 them. The scheduler runs on this computer and sends what is due.`,
 	}
-	c.AddCommand(scheduleListCmd(), scheduleShowCmd(), scheduleEditCmd(), scheduleRemoveCmd(), scheduleStartCmd(), scheduleStopCmd())
+	c.AddCommand(scheduleListCmd(), scheduleShowCmd(), scheduleEditCmd(), scheduleRemoveCmd(), scheduleRetryCmd(), scheduleStartCmd(), scheduleStopCmd())
 	return c
 }
 
@@ -154,6 +154,10 @@ func (r itemListResult) Text(w *out.Lines) {
 func itemLine(it *store.Item) out.Said {
 	line := out.Sayf("%s  %s → %s  %s  %s", it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), out.Time(it.At, "2006-01-02 15:04"), it.Status)
 	switch {
+	case it.Status == store.Waiting:
+		if p := lastPart(it); p != nil && !p.WaitUntil.IsZero() {
+			line = out.Sayf("%s until %s  %s", line, out.Time(p.WaitUntil, "2006-01-02 15:04:05"), dest.Redact(it.Result))
+		}
 	case it.URL != "":
 		line = out.Sayf("%s  %s", line, it.URL)
 	case it.Result != "" && it.Status != store.Pending:
@@ -178,9 +182,9 @@ func scheduleListCmd() *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			switch status {
-			case "", store.Pending, store.Running, store.Done, store.Failed, store.Cancelled:
+			case "", store.Pending, store.Running, store.Waiting, store.Done, store.Failed, store.Cancelled:
 			default:
-				return out.Usage("--status is pending, running, done, failed or cancelled, not %s", out.Quote(status))
+				return out.Usage("--status is pending, running, waiting, done, failed or cancelled, not %s", out.Quote(status))
 			}
 			scrubSavedResults()
 			st, err := store.Load()
@@ -198,7 +202,7 @@ func scheduleListCmd() *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVar(&status, "status", "", "only items in this state: pending, running, done, failed or cancelled")
+	c.Flags().StringVar(&status, "status", "", "only items in this state: pending, running, waiting, done, failed or cancelled")
 	c.Flags().StringVar(&channel, "channel", "", "only the items of this channel")
 	c.Flags().StringVar(&post, "post", "", "only the items of this post")
 	return c
@@ -318,8 +322,8 @@ func scheduleRemoveCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:     "remove ID",
 		Aliases: []string{"rm"},
-		Short:   "Cancel a pending or stuck item; a done item stays as history",
-		Long:    "Cancels a pending or stuck item. An item of a protected channel needs a person's --yes, and an AI agent cannot cancel one.",
+		Short:   "Cancel a pending, waiting or stuck item; a done item stays as history",
+		Long:    "Cancels a pending, waiting or stuck item. An item of a protected channel needs a person's --yes, and an AI agent cannot cancel one.",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := args[0]
@@ -328,9 +332,9 @@ func scheduleRemoveCmd() *cobra.Command {
 				if it == nil {
 					return itemNotFound(id)
 				}
-				if it.Status != store.Pending && !isStale(it) {
+				if it.Status != store.Pending && it.Status != store.Waiting && !isStale(it) {
 					return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
-						"only a pending item, or one stuck running (see `kongkow doctor`), can be cancelled",
+						"only a pending or waiting item, or one stuck running (see `kongkow doctor`), can be cancelled",
 						"scheduled item %s is %s", it.ID, it.Status)
 				}
 				if err := protectChannel(cmd, s.Channels[it.Channel], "cancelling a post to it"); err != nil {
@@ -396,7 +400,10 @@ tests the credential of every channel with a due item; a bad one fails
 those items without sending. An item for a protected channel is sent only
 when a person said yes to it and the post, its image files included, has
 not changed since; the scheduler's own --yes does not count. A failed item
-writes a NOTICE line and is never retried by itself. Each round first reads
+writes a NOTICE line and is never retried by itself. An item the network
+asked to slow down waits, and the scheduler sends it in the first round
+after its time, before the due items; while it waits, no due item of its
+channel, or of a channel with the same credential, is sent. Each round first reads
 the sources that are due (` + "`kongkow source`" + `) and schedules their new items
 for the same round.`,
 		Args: cobra.NoArgs,
@@ -525,31 +532,29 @@ func oneRound(ctx context.Context, always bool) error {
 	return nil
 }
 
-// runDue sends every pending item whose time has come. The credential of
-// each channel with a due item is tested first, once; a bad one fails the
-// items of that channel without sending.
+// runDue sends what is due: first each waiting item whose wait has
+// passed, at most one per channel and per credential, then every pending
+// item whose time has come, but none to a channel (or a channel with the
+// same credential) one of whose items waits: those stay pending for a
+// later round. The credential of each channel with an item to send is
+// tested first, once; a bad one fails the items of that channel without
+// sending.
 func runDue(ctx context.Context) ([]*store.Item, error) {
 	st, err := store.Load()
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
-	var due []string
 	bad := map[string]error{}
 	tested := map[string]bool{}
-	for _, it := range st.SortedItems() {
-		if it.Status != store.Pending || it.At.After(now) {
-			continue
-		}
-		due = append(due, it.ID)
-		c := st.Channels[it.Channel]
+	test := func(c *store.Channel) {
 		if c == nil || tested[c.Name] {
-			continue
+			return
 		}
 		tested[c.Name] = true
 		if err := checkChannel(c); err != nil {
 			bad[c.Name] = err
-			continue
+			return
 		}
 		tctx, cancel := context.WithTimeout(ctx, tokenTestTimeout)
 		_, err := testChannel(tctx, c)
@@ -558,7 +563,39 @@ func runDue(ctx context.Context) ([]*store.Item, error) {
 			bad[c.Name] = err
 		}
 	}
+	held, picked := map[string]bool{}, map[string]bool{}
+	var waiting, due []string
+	for _, it := range waitOrder(st) {
+		keys := waitKeys(it.Channel, st.Channels[it.Channel])
+		for _, k := range keys {
+			held[k] = true
+		}
+		if p := lastPart(it); p == nil || p.WaitUntil.After(now) || anyOf(keys, picked) {
+			continue
+		}
+		for _, k := range keys {
+			picked[k] = true
+		}
+		waiting = append(waiting, it.ID)
+		test(st.Channels[it.Channel])
+	}
+	for _, it := range st.SortedItems() {
+		if it.Status != store.Pending || it.At.After(now) || anyOf(waitKeys(it.Channel, st.Channels[it.Channel]), held) {
+			continue
+		}
+		due = append(due, it.ID)
+		test(st.Channels[it.Channel])
+	}
 	ran := []*store.Item{}
+	for _, id := range waiting {
+		it, err := runWaiting(ctx, id, bad)
+		if err != nil {
+			return ran, err
+		}
+		if it != nil {
+			ran = append(ran, it)
+		}
+	}
 	for _, id := range due {
 		it, err := runItem(ctx, id, bad)
 		if err != nil {
@@ -757,9 +794,14 @@ func fileDigest(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// applyResult records how a publish attempt ended on its item.
+// applyResult records how a publish attempt ended on its item. A
+// slow-down leaves it waiting, with the reason as its result.
 func applyResult(it *store.Item, res *dest.Result, pubErr error, now time.Time) {
 	it.UpdatedAt = now
+	if w, ok := dest.WaitOf(pubErr); ok && !w.Capped {
+		it.Status, it.Result, it.URL = store.Waiting, dest.Redact(string(w.Reason)), ""
+		return
+	}
 	if pubErr != nil {
 		it.Status, it.Result, it.URL = store.Failed, dest.Redact(out.Plain(pubErr)), ""
 		return

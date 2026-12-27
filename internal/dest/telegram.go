@@ -34,8 +34,15 @@ var telegramBase = "https://api.telegram.org"
 
 type tgAPI struct {
 	OK          bool            `json:"ok"`
+	ErrorCode   int             `json:"error_code"`
 	Description string          `json:"description"`
 	Result      json.RawMessage `json:"result"`
+	// Parameters says why a request failed: retry_after is "the number of
+	// seconds left to wait before the request can be repeated" (Bot API,
+	// ResponseParameters).
+	Parameters struct {
+		RetryAfter json.RawMessage `json:"retry_after"`
+	} `json:"parameters"`
 }
 
 func telegramGetMe(ctx context.Context, token string) (string, error) {
@@ -116,6 +123,11 @@ func tgCall(ctx context.Context, token, method string, payload any, dst any) (er
 		msg := api.Description
 		if msg == "" {
 			msg = string(raw)
+		}
+		if api.ErrorCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusTooManyRequests || len(api.Parameters.RetryAfter) > 0 {
+			s := slow(out.Errf(out.ExitRemote, "QUOTA_REACHED", "Telegram asks to slow down; try again later", "telegram: %s", hide(msg, token)))
+			s.fromTelegram(api.Parameters.RetryAfter)
+			return s
 		}
 		return &refused{out.Errorf("telegram: %s", hide(msg, token))}
 	}

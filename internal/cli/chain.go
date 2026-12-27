@@ -155,6 +155,9 @@ func sendChainNow(ctx context.Context, p *store.Post, c *store.Channel, noSignat
 		s.Items[id] = &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
 			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, Thread: true, NoCounter: k.NoCounter, Break: k.Break,
 			Parts: freshParts(len(ch.Parts)), PartsDigest: partsDigest(p, c, noSignature, noCard, k), CreatedAt: now, UpdatedAt: now}
+		if c.Protected {
+			s.Items[id].Approved = itemApproval(p, c, s.Items[id]) // checkTargets let it through: a person's yes
+		}
 		return nil
 	}); err != nil {
 		return row, err
@@ -167,9 +170,7 @@ func sendChainNow(ctx context.Context, p *store.Post, c *store.Channel, noSignat
 func chainRow(ctx context.Context, row publishRow, p *store.Post, c *store.Channel, ch *dest.Chain, id string, again map[int]bool) (publishRow, error) {
 	res, err := runChain(ctx, id, p, c, ch, again)
 	if err != nil {
-		row.Status, row.Error = store.Failed, dest.Redact(out.Plain(err))
-		audit("post publish", false, map[string]any{"name": p.Name, "channel": c.Name, "thread": true, "error": row.Error})
-		return row, err
+		return failedRow(row, p, c, err)
 	}
 	row.Status, row.URL, row.Detail, row.Warning = store.Done, res.URL, res.Detail, res.Warning
 	audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "provider": c.Provider, "thread": true, "parts": len(ch.Parts)})
@@ -336,7 +337,7 @@ type chainView struct {
 // partWords are the states of a part as `post show` writes them.
 var partWords = map[string]out.Said{
 	store.PartNotSent: "not sent", store.PartSending: "sending", store.PartSent: "sent",
-	store.PartFailed: "failed", store.PartUnknown: "unknown",
+	store.PartFailed: "failed", store.PartUnknown: "unknown", store.PartWaiting: "waiting",
 }
 
 // chainLines writes v as `post show` shows it: a chain with its parts, or
@@ -346,6 +347,7 @@ func chainLines(w *out.Lines, post string, v chainView) {
 		p := v.Parts[0]
 		w.Linef("send to %s (%s)  %s  %s", store.ShowName(v.Channel), v.Provider, partWords[p.Status], out.Time(p.TriedAt, "2006-01-02 15:04"))
 		checkLine(w, p)
+		waitLine(w, v.ID, p)
 		if p.Status == store.PartUnknown {
 			w.Linef("  hint    the network may have it; `kongkow post publish %s --to %s --resume` checks first and sends only if it is not live", store.ShowName(post), store.ShowName(v.Channel))
 		}
@@ -363,6 +365,7 @@ func chainLines(w *out.Lines, post string, v chainView) {
 			w.Linef("  part %d  %s", p.N, status)
 		}
 		checkLine(w, p)
+		waitLine(w, v.ID, p)
 		if p.Status == store.PartUnknown {
 			w.Linef("  hint    the network may have it; look at the link of part %d before --resume", p.N-1)
 		}
@@ -381,6 +384,15 @@ func checkLine(w *out.Lines, p store.Part) {
 	if p.URL != "" && p.Status == store.PartSent {
 		w.Linef("          %s", p.URL)
 	}
+}
+
+// waitLine says until when a waiting part waits, and what sends it.
+func waitLine(w *out.Lines, id string, p store.Part) {
+	if p.Status != store.PartWaiting || p.WaitUntil.IsZero() {
+		return
+	}
+	w.Linef("  wait    until %s (%s)", out.Time(p.WaitUntil, "2006-01-02 15:04:05"), dest.Redact(p.Error))
+	w.Linef("  hint    the scheduler sends it then; or `kongkow schedule retry %s` after that time", id)
 }
 
 // checkWords are the outcomes of a check as `post show` writes them.

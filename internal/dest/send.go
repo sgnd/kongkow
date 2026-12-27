@@ -93,6 +93,11 @@ func Prepare(d *store.Channel, name string, p *store.Part, item string, now time
 			p.RKey, err = newTID()
 		}
 	case store.Mastodon:
+		if p.Status == store.PartWaiting {
+			// what a server keeps for a key whose send it refused is not
+			// described: a waiting part goes with a new key
+			p.Key, p.HandleAt = "", time.Time{}
+		}
 		if p.Key == "" {
 			if p.Status == store.PartUnknown || p.Status == store.PartSending {
 				p.Key = item + "-" + strconv.Itoa(p.N)
@@ -156,11 +161,27 @@ func SendOnce(d *store.Channel, c Content, p *store.Part, item string, save func
 	}
 	res, err := send(c)
 	if err != nil {
-		p.Status = partFailure(err)
 		p.Error = Redact(out.Plain(err))
+		p.WaitUntil = time.Time{}
+		if s := asSlow(err); s != nil {
+			if s.who == "" {
+				s.who = networkName(d.Provider)
+			}
+			s.settle(chainNow(), p.Waits)
+			p.Waits++
+			s.capped = p.Waits >= WaitsCap
+			p.Error = Redact(string(s.reason))
+			if !s.capped {
+				p.WaitUntil = s.until
+			}
+		} else {
+			p.Waits = 0
+		}
+		p.Status = partFailure(err)
 		_ = save() // the error is what the caller reports
 		return nil, err
 	}
+	p.Waits, p.WaitUntil = 0, time.Time{}
 	p.Status, p.RemoteID, p.CID, p.URL = store.PartSent, res.RemoteID, res.CID, res.URL
 	if res.Path != "" {
 		p.Path = res.Path

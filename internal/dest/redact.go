@@ -19,6 +19,10 @@ func Redact(s string) string { return redact.Token(s) }
 // hidden in the rest of the text. Every API call returns through it. A
 // service's own message is hidden earlier, by hide, before it is quoted.
 func scrubErr(err error, address string, secrets ...string) error {
+	if s := asSlow(err); s != nil { // a complete answer: its type stays;
+		s.err = s.err.Map(Redact) // the mappers hid the secrets in its text
+		return s
+	}
 	var ue *url.Error
 	var noAnswer *unreachable
 	if errors.As(err, &ue) {

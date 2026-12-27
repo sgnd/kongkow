@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,8 +37,9 @@ type graphReq struct {
 	post     bool
 	lostHint out.Said
 	header   *http.Header // gets the answer's headers, when set
-	// refuse maps a non-2xx answer to Kongkow's codes.
-	refuse func(status int, raw []byte, secrets ...string) error
+	// refuse maps a non-2xx answer to Kongkow's codes; h is the answer's
+	// headers, from which a slow-down reads its time.
+	refuse func(status int, h http.Header, raw []byte, secrets ...string) error
 }
 
 // graphDo sends r and reads its answer into r.dst. Every error it returns
@@ -48,7 +50,8 @@ func graphDo(ctx context.Context, r graphReq) (status int, err error) {
 	defer func() {
 		lost := errors.Is(err, errLost)
 		err = scrubErr(err, r.shown, secrets...)
-		if r.post && err != nil && (lost || errors.Is(err, ErrTimeout)) {
+		// a slow-down is a complete answer: never a TIMEOUT
+		if r.post && err != nil && asSlow(err) == nil && (lost || errors.Is(err, ErrTimeout)) {
 			err = out.Errf(out.ExitTimeout, "TIMEOUT", r.lostHint, "%s: no answer to the post: %s", r.network, out.Plain(err))
 		}
 	}()
@@ -91,7 +94,7 @@ func graphDo(ctx context.Context, r graphReq) (status int, err error) {
 		*r.header = resp.Header
 	}
 	if resp.StatusCode/100 != 2 {
-		return resp.StatusCode, r.refuse(resp.StatusCode, raw, secrets...)
+		return resp.StatusCode, r.refuse(resp.StatusCode, resp.Header, raw, secrets...)
 	}
 	if r.dst != nil {
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -155,10 +158,29 @@ func graphError(status int, raw []byte, secrets ...string) graphFault {
 	return graphFault{Status: status, Code: e.Code, Subcode: e.ErrorSubcode, Type: e.Type, Raw: e.Message, Msg: msg, Trace: trace}
 }
 
+// metaSlow is the slow-down of refusal e of Meta answer f, when f is one
+// of the throttles: an HTTP 429, or a code in codes. Its time is
+// estimated_time_to_regain_access in the usage header h (the entries of
+// type typ, when typ is set); what names what Meta throttles. nil when f
+// is not a throttle.
+func (f graphFault) metaSlow(network string, h http.Header, codes []int, typ string, what, hint out.Said) *slowDown {
+	if f.Status != http.StatusTooManyRequests && !slices.Contains(codes, f.Code) {
+		return nil
+	}
+	s := slow(f.errOf(network, out.ExitRemote, "QUOTA_REACHED", hint))
+	s.fromMeta(h, typ, what)
+	return s
+}
+
 // refusal is f as a refusal of network with code and hint.
 func (f graphFault) refusal(network string, exit int, code string, hint out.Said) error {
+	return &refused{f.errOf(network, exit, code, hint)}
+}
+
+// errOf is the error of refusal f.
+func (f graphFault) errOf(network string, exit int, code string, hint out.Said) *out.Error {
 	if f.Trace != "" {
-		return &refused{out.Errf(exit, code, hint, "%s: %s (HTTP %d, code %d, fbtrace_id %s)", network, f.Msg, f.Status, f.Code, f.Trace)}
+		return out.Errf(exit, code, hint, "%s: %s (HTTP %d, code %d, fbtrace_id %s)", network, f.Msg, f.Status, f.Code, f.Trace)
 	}
-	return &refused{out.Errf(exit, code, hint, "%s: %s (HTTP %d, code %d)", network, f.Msg, f.Status, f.Code)}
+	return out.Errf(exit, code, hint, "%s: %s (HTTP %d, code %d)", network, f.Msg, f.Status, f.Code)
 }

@@ -74,6 +74,7 @@ var printed = map[string][]any{
 	"schedule show":             {itemView{}},
 	"schedule start":            {roundResult{}},
 	"schedule stop":             {fields{"action"}},
+	"schedule retry":            {publishResult{}},
 	"schema":                    {schemaResult{}},
 	"source add":                {fields{"name", "action"}},
 	"source pull":               {sourceResult{}},

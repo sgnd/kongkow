@@ -80,13 +80,17 @@ func (e *noToken) Is(target error) bool { return target == errNoToken || target 
 // (docs/design/instagram-channel.md, "Errors"): subcodes first, then
 // codes, then the type. messaging adds what reading other people's
 // messages needs.
-func instagramError(messaging bool) func(int, []byte, ...string) error {
-	return func(status int, raw []byte, secrets ...string) error {
+func instagramError(messaging bool) func(int, http.Header, []byte, ...string) error {
+	return func(status int, h http.Header, raw []byte, secrets ...string) error {
 		f := graphError(status, raw, secrets...)
 		refuse := func(code string, exit int, hint out.Said) error { return f.refusal("instagram", exit, code, hint) }
 		switch f.Subcode {
 		case 2207042:
-			return refuse("QUOTA_REACHED", out.ExitRemote, "Instagram's publishing limit for the last 24 hours is reached; try again later")
+			// a moving 24-hour window has no reset time: the backoff,
+			// at least an hour
+			s := slow(f.errOf("instagram", out.ExitRemote, "QUOTA_REACHED", "Instagram's publishing limit for the last 24 hours is reached; try again later"))
+			s.long, s.why = true, "Instagram's publishing limit for 24 hours is reached"
+			return s
 		case 2207051:
 			return refuse("REMOTE_REFUSED", out.ExitRemote, "Instagram restricted this activity; do not retry at once")
 		case 2207009:
@@ -104,11 +108,13 @@ func instagramError(messaging bool) func(int, []byte, ...string) error {
 		case 2207008, 2207020:
 			return &expired{refused{f.refusal("instagram", out.ExitRemote, "REMOTE_REFUSED", "the Instagram container expired; publish again")}}
 		}
-		switch {
-		case f.Code == 190:
+		if f.Code == 190 {
 			return refuse("REMOTE_REFUSED", out.ExitRemote, igHintExpired)
-		case f.Code == 4 || f.Code == 17 || f.Code == 613:
-			return refuse("QUOTA_REACHED", out.ExitRemote, "Meta throttles this app now; try again later")
+		}
+		if s := f.metaSlow("instagram", h, []int{4, 17, 613, 80002}, "instagram", "account", "Meta throttles this app now; try again later"); s != nil {
+			return s
+		}
+		switch {
 		case f.Code == 10 || f.Code >= 200 && f.Code <= 299:
 			hint := out.Said(igHintPerms)
 			if messaging {
@@ -194,6 +200,7 @@ type igSession struct {
 	tok       string
 	messaging bool
 	usage     *Usage
+	header    http.Header // the answer that reported usage
 }
 
 // igCall is one call of a session.
@@ -221,7 +228,7 @@ func (s *igSession) call(ctx context.Context, c igCall) (int, error) {
 		body: c.body, tok: s.tok, dst: c.dst, timeout: instagramCallTime, post: c.post, lostHint: lost, header: &hdr,
 		refuse: instagramError(s.messaging)})
 	if u := parseUsage(hdr.Get("X-Business-Use-Case-Usage")); u != nil {
-		s.usage = u
+		s.usage, s.header = u, hdr
 	}
 	return status, err
 }
@@ -231,12 +238,16 @@ func (s *igSession) get(ctx context.Context, path string, dst any) error {
 	return err
 }
 
-// canWrite refuses a write when Meta's usage is at 95% or more.
+// canWrite refuses a write when Meta's usage is at 95% or more: a
+// slow-down whose time is the instagram entry's
+// estimated_time_to_regain_access.
 func (s *igSession) canWrite() error {
 	if s.usage != nil && s.usage.Most() >= facebookUsageStop {
-		return out.Errf(out.ExitRemote, "QUOTA_REACHED", "Meta throttles this app near its limit; try again later, or schedule this one later with --at TIME",
+		sd := slow(out.Errf(out.ExitRemote, "QUOTA_REACHED", "Meta throttles this app near its limit; try again later, or schedule this one later with --at TIME",
 			"channel %s: Meta reports %d%% of the call budget used; Kongkow sends no write at %d%% or more",
-			store.ShowName(s.d.Name), s.usage.Most(), facebookUsageStop)
+			store.ShowName(s.d.Name), s.usage.Most(), facebookUsageStop))
+		sd.fromMeta(s.header, "instagram", "account")
+		return sd
 	}
 	return nil
 }
@@ -303,11 +314,11 @@ func instagramRefresh(ctx context.Context, tok string) (string, time.Time, error
 	u := instagramBase + "/refresh_access_token?grant_type=ig_refresh_token"
 	var a tokenAnswer
 	_, err := graphDo(ctx, graphReq{network: "instagram", method: http.MethodGet, url: u, shown: u, tok: tok, dst: &a, timeout: instagramCallTime,
-		refuse: func(status int, raw []byte, secrets ...string) error {
+		refuse: func(status int, h http.Header, raw []byte, secrets ...string) error {
 			if noTokenPassed(status, graphError(status, raw, secrets...)) {
 				return &noToken{refused{out.Errorf("instagram: Meta says no token was passed")}}
 			}
-			return instagramError(false)(status, raw, secrets...)
+			return instagramError(false)(status, h, raw, secrets...)
 		}})
 	if errors.Is(err, errNoToken) {
 		return instagramRefreshQuery(ctx, instagramBase, tok)
@@ -690,7 +701,7 @@ func publishInstagram(ctx context.Context, d *store.Channel, c Content, resolve 
 		return nil, err
 	}
 	if q.Used >= q.Total {
-		return nil, QuotaReached(d, q, 0)
+		return nil, quotaWait(QuotaReached(d, q, 0), "Instagram's publishing limit for 24 hours is reached")
 	}
 	if err := s.canWrite(); err != nil {
 		return nil, err
