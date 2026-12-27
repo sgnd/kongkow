@@ -71,7 +71,7 @@ const (
 )
 
 // slowDown is a refusal the network gave as "slow down". Its error is
-// QUOTA_REACHED, and errors.Is(err, ErrRefused) holds. settle fixes its
+// QUOTA_REACHED, and errors.Is(err, ErrRefused) holds. settle sets its
 // time once the part's count of slow-downs is known.
 type slowDown struct {
 	err  *out.Error
@@ -157,7 +157,7 @@ func networkName(p string) out.Said {
 	return "The network"
 }
 
-// settle fixes the time and the reason of s at now, after waits
+// settle sets the time and the reason of s at now, after waits
 // slow-downs in a row before it.
 func (s *slowDown) settle(now time.Time, waits int) {
 	who := s.who
