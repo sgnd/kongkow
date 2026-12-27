@@ -884,7 +884,16 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	old := earlier(st, p.Name, c.Name, now)
 	if old != nil && old.Parts[0].Status == store.PartUnknown {
 		if g.yes && !isAgent() && old.Parts[0].SentDigest != digest {
-			old = nil // a person said the changed post goes as a new one
+			// a person said the changed post goes as a new one
+			if err := store.Update(func(s *store.State) error {
+				if cur := s.Items[old.ID]; cur != nil && len(cur.Parts) == 1 {
+					cur.Parts[0].Check, cur.Parts[0].CheckedAt = superseded, now
+				}
+				return nil
+			}); err != nil {
+				return row, err
+			}
+			old = nil
 		} else if chk, err = checkEarlier(ctx, p, c, old, digest, content); err != nil {
 			row.Status, row.Error, row.ID = store.Failed, dest.Redact(out.Plain(err)), old.ID
 			return row, err

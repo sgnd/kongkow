@@ -49,6 +49,9 @@ type partsRow struct {
 	item store.Item
 	keep bool
 	raw  []byte
+	// ref is the container on the item of a row kept as it was: this
+	// kongkow does not read it, so the step names it.
+	ref string
 }
 
 // partStatus is the state of the one part of a single post, from the
@@ -127,7 +130,11 @@ func convertParts(tx *sealdb.Tx) ([]partsRow, error) {
 			return nil, errors.New("a scheduled item record does not read")
 		}
 		it, keep := toParts(old)
-		conv = append(conv, partsRow{id: r.ID, item: it, keep: keep, raw: r.Data})
+		row := partsRow{id: r.ID, item: it, keep: keep, raw: r.Data}
+		if keep {
+			row.ref = old.RemoteRef
+		}
+		conv = append(conv, row)
 	}
 	return conv, nil
 }
@@ -138,7 +145,7 @@ func partsKinds() []string { return append(slices.Clone(store.RecordKinds), cred
 // moveParts is the step.
 func moveParts(d *sealdb.DB, master []byte) error {
 	var n int
-	var held []string
+	var held []partsRow
 	kept, placed, ran := "", false, false
 	tmp := store.Path(backupParts, keptTree+".new")
 	err := d.Update(context.Background(), func(tx *sealdb.Tx) (err error) {
@@ -201,7 +208,7 @@ func moveParts(d *sealdb.DB, master []byte) error {
 		}
 		entry, err := json.Marshal(map[string]any{
 			"ts": time.Now().UTC().Format(time.RFC3339Nano), "command": "store move v1.2.0", "ok": true, "actor": "kongkow",
-			"scheduled_items": n, "left_as_they_were": held,
+			"scheduled_items": n, "left_as_they_were": heldRefs(held),
 		})
 		if err != nil {
 			return err
@@ -227,23 +234,37 @@ func moveParts(d *sealdb.DB, master []byte) error {
 	out.P.Warnf("kongkow moved the sends of %s to parts. The store as it was is kept in %s in the data folder; kongkow never reads it, and you remove it once this version works for you.",
 		countOf(n, "scheduled item"), inHome(kept))
 	if len(held) > 0 {
-		out.P.Warnf("%s %s a container on the item and another on its first part, and %s left as %s: a person looks at %s with `kongkow schedule show ID`%s.",
+		names := make([]out.Said, len(held))
+		for i, r := range held {
+			names[i] = out.Sayf("%s (container %s on the item)", store.ShowName(r.item.ID), store.ShowName(r.ref))
+		}
+		out.P.Warnf("%s %s a container on the item and another on its first part, and %s left as %s; this version does not read the container on the item, so it is named here and kept in %s: %s. A person looks at the account before sending the post again.",
 			countOf(len(held), "scheduled item"), plural(len(held), "holds", "hold"), plural(len(held), "it is", "they are"),
-			plural(len(held), "it was", "they were"), plural(len(held), "it", "them"), listed(held))
+			plural(len(held), "it was", "they were"), inHome(kept), out.Join(names, ", "))
 	}
 	return nil
 }
 
-// heldItems is the IDs of the items the step leaves as they were, sorted.
-func heldItems(rows []partsRow) []string {
-	var ids []string
+// heldItems is the items the step leaves as they were, by ID.
+func heldItems(rows []partsRow) []partsRow {
+	var held []partsRow
 	for _, r := range rows {
 		if r.keep {
-			ids = append(ids, r.item.ID)
+			held = append(held, r)
 		}
 	}
-	slices.Sort(ids)
-	return ids
+	slices.SortFunc(held, func(a, b partsRow) int { return compare(a.item.ID, b.item.ID) })
+	return held
+}
+
+// heldRefs is the container on the item of each item left as it was, by
+// item ID, for the audit entry.
+func heldRefs(held []partsRow) map[string]string {
+	m := map[string]string{}
+	for _, r := range held {
+		m[r.item.ID] = r.ref
+	}
+	return m
 }
 
 // readBackParts proves that the store holds what the step makes from the

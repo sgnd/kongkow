@@ -387,6 +387,7 @@ func checkLine(w *out.Lines, p store.Part) {
 var checkWords = map[string]out.Said{
 	string(dest.Found): "found the post, nothing sent again", string(dest.AbsentByHandle): "absent: the handle proves it",
 	string(dest.AbsentByLookup): "absent from the account's own posts", string(dest.Unclear): "could not tell",
+	superseded: "replaced by a changed post a person sent",
 }
 
 // chainSize is how many parts p sends to c with the choice k: 1 for one

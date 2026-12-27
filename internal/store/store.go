@@ -190,7 +190,8 @@ type Part struct {
 	HandleAt     time.Time `json:"handle_at,omitzero"`
 	// CheckedAt is when Kongkow last checked a send whose answer was
 	// lost, and Check what it found: found, absent_by_handle,
-	// absent_by_lookup or unclear.
+	// absent_by_lookup or unclear; superseded when a person sent a
+	// changed post in its place.
 	CheckedAt time.Time `json:"checked_at,omitzero"`
 	Check     string    `json:"check,omitempty"`
 }

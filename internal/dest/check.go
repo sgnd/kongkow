@@ -73,7 +73,7 @@ func Check(ctx context.Context, d *store.Channel, c Content, p store.Part, resol
 		return checkBluesky(ctx, d, p, resolve), nil
 	case store.Mastodon:
 		if p.Key != "" && InWindow(d.Provider, p, now) {
-			return &Checked{Outcome: AbsentByHandle, Why: "within the hour Mastodon keeps the key, the same key cannot make a second post"}, nil
+			return &Checked{Outcome: AbsentByHandle, Why: "within the 55 minutes Kongkow counts on Mastodon keeping the key, the same key cannot make a second post"}, nil
 		}
 		return lookup(ctx, mastodonOwn(d, resolve), text, p, now)
 	case store.Threads:
@@ -237,6 +237,10 @@ func lookup(ctx context.Context, read ownReader, want string, p store.Part, now 
 			return refusedRead(err), nil
 		}
 		for _, op := range posts {
+			if op.At.IsZero() {
+				// a time that does not read could be inside the window
+				return &Checked{Outcome: Unclear, Why: "a post on the account has a time Kongkow cannot read; look at the account"}, nil
+			}
 			if op.At.Before(start) {
 				complete = true
 				continue

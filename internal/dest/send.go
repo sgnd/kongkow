@@ -44,12 +44,12 @@ func Proofs(p string) (handle, lookup bool) {
 
 // handleWindow is how long after HandleAt the handle of provider p still
 // proves something: Mastodon keeps an Idempotency-Key "for up to 1 hour",
-// a Threads or Instagram container expires after 24 hours. 0: the handle
+// which Kongkow counts as 55 minutes for clock skew and a slow send; a Threads or Instagram container expires after 24 hours. 0: the handle
 // never expires (a Bluesky record key, a file path).
 func handleWindow(p string) time.Duration {
 	switch p {
 	case store.Mastodon:
-		return time.Hour
+		return mastodonKeyKept
 	case store.Threads, store.Instagram:
 		return 24 * time.Hour
 	}
@@ -66,6 +66,9 @@ func InWindow(provider string, p store.Part, now time.Time) bool {
 	w := handleWindow(provider)
 	return w == 0 || now.Sub(p.HandleAt) < w
 }
+
+// mastodonKeyKept is how long Kongkow counts on a server keeping a key.
+const mastodonKeyKept = 55 * time.Minute
 
 // newKey is a Mastodon Idempotency-Key: 128 random bits.
 func newKey() (string, error) {

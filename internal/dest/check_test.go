@@ -188,9 +188,9 @@ func TestALostAnswerLeavesThePartUnknown(t *testing.T) {
 	}
 }
 
-// 4 and 16. Mastodon (stand-in after Statuses and Accounts): within an
-// hour of the first send with the key, the repeat is safe and nothing is
-// read; at 1 hour and 1 second a lookup of the own statuses runs, and a
+// 4 and 16. Mastodon (stand-in after Statuses and Accounts): within 55
+// minutes of the first send with the key (an hour, less a margin), the
+// repeat is safe and nothing is read; past them, and at 1 hour and 1 second, a lookup of the own statuses runs, and a
 // status in the window with the same text, as HTML, is found. The hour
 // counts from HandleAt, not from the last try; the window runs from the
 // first try minus 2 minutes to the last try plus 10 minutes.
@@ -211,10 +211,16 @@ func TestMastodonKeyWindowThenLookup(t *testing.T) {
 		t.Fatalf("resend: %v, key %q, handle at %v", err, p.Key, p.HandleAt)
 	}
 	p.Status = store.PartUnknown
-	*now = t0.Add(59 * time.Minute)
+	*now = t0.Add(54 * time.Minute)
 	chk, err := Check(t.Context(), d, c, p, secretResolver)
 	if err != nil || chk.Outcome != AbsentByHandle || s.count("/api/v1/accounts/verify_credentials") != 0 {
-		t.Fatalf("within the hour: %+v %v", chk, err)
+		t.Fatalf("within 55 minutes: %+v %v", chk, err)
+	}
+	// past 55 minutes the key is not counted on: a lookup
+	*now = t0.Add(56 * time.Minute)
+	chk, err = Check(t.Context(), d, c, p, secretResolver)
+	if err != nil || chk.Outcome != AbsentByLookup || s.count("/api/v1/accounts/verify_credentials") != 1 {
+		t.Fatalf("after 55 minutes: %+v %v", chk, err)
 	}
 	*now = t0.Add(time.Hour + time.Second)
 	s.own = []string{`[` +
@@ -225,7 +231,7 @@ func TestMastodonKeyWindowThenLookup(t *testing.T) {
 	if err != nil || chk.Outcome != Found || chk.RemoteID != "30" {
 		t.Fatalf("lookup: %+v %v", chk, err)
 	}
-	if s.count("/api/v1/accounts/42/statuses") != 1 {
+	if s.count("/api/v1/accounts/42/statuses") != 2 {
 		t.Fatal("the own statuses were not read")
 	}
 }
@@ -419,6 +425,7 @@ func TestLookupRules(t *testing.T) {
 			return nil, "", &refused{out.Errorf("HTTP 403")}
 		}, t0.Add(5 * time.Minute), Unclear},
 		{"absent", pages([]ownPost{post(1, "other")}, old), t0.Add(5 * time.Minute), AbsentByLookup},
+		{"a time that does not read", pages([]ownPost{{ID: "x", Text: "other"}}), t0.Add(5 * time.Minute), Unclear},
 	}
 	for _, c := range cases {
 		chk, err := lookup(t.Context(), c.read, "hi", p, c.now)

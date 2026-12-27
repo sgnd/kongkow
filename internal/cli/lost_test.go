@@ -318,3 +318,36 @@ func TestAChainGoesOnAfterAFoundPart(t *testing.T) {
 		t.Fatalf("item %+v", it)
 	}
 }
+
+// The scheduler checks nothing for a post that changed after the send:
+// its new text is not what went out.
+func TestTheSchedulerSkipsAChangedPost(t *testing.T) {
+	s := lostHome(t)
+	s.lose = 1
+	run(t, out.ExitTimeout, "post", "publish", "n1", "--to", "toot")
+	run(t, 0, "post", "edit", "n1", "--body", "another text")
+	backdate(t, "toot", 3*time.Minute)
+	chk := stubCheck(t, &dest.Checked{Outcome: dest.Found, RemoteID: "1"})
+	run(t, 0, "schedule", "start", "--once")
+	if chk.calls != 0 {
+		t.Fatalf("%d checks of a changed post", chk.calls)
+	}
+}
+
+// After a person sends a changed post with --yes, the earlier unknown send
+// no longer blocks the next publish of the changed text.
+func TestASupersededSendNoLongerBlocks(t *testing.T) {
+	s := lostHome(t)
+	s.lose = 1
+	run(t, out.ExitTimeout, "post", "publish", "n1", "--to", "toot")
+	run(t, 0, "post", "edit", "n1", "--body", "another text")
+	run(t, out.ExitPolicy, "post", "publish", "n1", "--to", "toot")
+	run(t, 0, "post", "publish", "n1", "--to", "toot", "--yes")
+	run(t, 0, "post", "publish", "n1", "--to", "toot")
+	if len(s.sent) != 3 {
+		t.Fatalf("%d sends", len(s.sent))
+	}
+	if p := itemsOf(t, "toot")[0].Parts[0]; p.Check != "superseded" {
+		t.Fatalf("old part %+v", p)
+	}
+}

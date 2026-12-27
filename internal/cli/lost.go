@@ -17,6 +17,10 @@ import (
 // and a later publish of the same post to the same channel, a person's
 // --resume, or the scheduler first checks whether it is live.
 
+// superseded is the check of an unknown send a person replaced with a
+// changed post (post publish --yes): it no longer blocks a publish.
+const superseded = "superseded"
+
 // lostAge is how old an unknown send may be for a plain publish to check
 // it; an older one is left as it is.
 const lostAge = 24 * time.Hour
@@ -88,7 +92,7 @@ func earlier(s *store.State, post, channel string, now time.Time) *store.Item {
 			continue
 		}
 		p := it.Parts[0]
-		if p.Status != store.PartUnknown && p.Ref == "" || now.Sub(it.UpdatedAt) >= lostAge {
+		if p.Status != store.PartUnknown && p.Ref == "" || p.Check == superseded || now.Sub(it.UpdatedAt) >= lostAge {
 			continue
 		}
 		if best == nil || it.UpdatedAt.After(best.UpdatedAt) {
@@ -291,6 +295,9 @@ func checkLost(ctx context.Context) error {
 		if c == nil || post == nil {
 			continue
 		}
+		if !sameAsSent(post, c, it, p) {
+			continue // the post changed: its new text is not what went out
+		}
 		content, ok := partContent(post, c, it, p.N)
 		if !ok {
 			continue
@@ -305,6 +312,15 @@ func checkLost(ctx context.Context) error {
 		audit("schedule start", true, map[string]any{"id": it.ID, "check": string(chk.Outcome)})
 	}
 	return nil
+}
+
+// sameAsSent says whether post p still sends to c what part p of item it
+// sent: the chain's digest, or the part's own digest of a single post.
+func sameAsSent(post *store.Post, c *store.Channel, it *store.Item, p *store.Part) bool {
+	if it.Thread && len(it.Parts) > 1 {
+		return partsDigest(post, c, it.NoSignature, it.NoCard, choiceOf(it)) == it.PartsDigest
+	}
+	return p.SentDigest == approval(post, c, it.NoSignature, it.NoCard)
 }
 
 // partContent is what part n of item it sent: the post as one part, or

@@ -117,11 +117,14 @@ func TestThePartsStepMovesEachKindOfItem(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if !strings.Contains(notice, "moved the sends of 7 scheduled items to parts") || !strings.Contains(notice, "sch_clash") {
+	if !strings.Contains(notice, "moved the sends of 7 scheduled items to parts") || !strings.Contains(notice, "sch_clash (container 90300 on the item)") {
 		t.Errorf("notice %q", notice)
 	}
 	if f := formatOf(t, path); f != "4" {
 		t.Fatalf("format %s", f)
+	}
+	if a := auditOf(t, path, fileMaster(t, path)); !strings.Contains(a, `"left_as_they_were":{"sch_clash":"90300"}`) {
+		t.Errorf("the audit entry does not name the container: %s", a)
 	}
 	kept := filepath.Join(home, backupParts, keptTree)
 	if f := formatOf(t, kept); f != "3" {
