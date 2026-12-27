@@ -61,7 +61,9 @@ not already recognise your agent.
 8. After a publish, report the live link: `post publish`, `post show` and
    `schedule list` give a `url` (or the file path) as proof. A `failed`
    item says why; do not retry it blind. A publish to several channels that
-   exits 5 says which are done: retry only the rest.
+   exits 5 says which are done: retry only the rest. A `--thread` chain that
+   stopped shows its parts in `post show`; `--resume` is a person's (an
+   agent gets `NEEDS_PERSON`): tell them which parts went out.
 9. Run `kongkow agent skill install` only when the human asks: it writes
    this skill into their home folder (`--project`: the current folder).
    `--dry-run` shows where.
@@ -231,6 +233,8 @@ kongkow channel telegram edit tg --slots 09:00,18:00
 kongkow channel telegram edit tg --signature '#kongkow'   # added to every post; '' clears it
 kongkow post publish hello --to tg --no-signature
 kongkow post publish hello --to bsky --no-card   # Bluesky: no link card for the first https link
+kongkow post publish essay --to bsky --thread --dry-run   # a long post as a reply chain; shows the parts
+kongkow post publish essay --to masto --thread --break '---'   # cut only at lines that are exactly ---
 kongkow post edit hello --for bsky --body 'Short text for Bluesky'   # this channel's own text; '' clears it
 kongkow post publish hello --to @launch --next-slot
 kongkow schedule list --status failed

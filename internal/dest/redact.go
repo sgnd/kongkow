@@ -3,6 +3,7 @@ package dest
 import (
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,7 +26,10 @@ func scrubErr(err error, address string, secrets ...string) error {
 		if ue.Op == "parse" { // the reason quotes a piece of the address
 			ue.Err = errors.New("the saved token or the address holds a character that is not allowed")
 		} else {
-			noAnswer = &unreachable{timeout: ue.Timeout(), cancelled: errors.Is(ue.Err, context.Canceled)}
+			var op *net.OpError
+			var dns *net.DNSError
+			noAnswer = &unreachable{timeout: ue.Timeout(), cancelled: errors.Is(ue.Err, context.Canceled),
+				dial: errors.As(ue.Err, &dns) || errors.As(ue.Err, &op) && op.Op == "dial"}
 		}
 	}
 	// A timeout while the body is read is not a *url.Error: Go reports it
@@ -60,11 +64,17 @@ var (
 	ErrRefused = errors.New("the service refused the call")
 )
 
+// errNotSent is what errors.Is reports for a call that failed before its
+// request went out: the connection was never made.
+var errNotSent = errors.New("the request did not go out")
+
 // unreachable carries the cleaned text of such an error. It does not wrap the
 // original, which may still hold the token.
 type unreachable struct {
 	msg                string
 	timeout, cancelled bool
+	// dial: the connection was never made, so no request went out
+	dial bool
 }
 
 func (e *unreachable) Error() string { return e.msg }
@@ -76,6 +86,8 @@ func (e *unreachable) Is(target error) bool {
 		return e.timeout
 	case context.Canceled:
 		return e.cancelled
+	case errNotSent:
+		return e.dial
 	}
 	return false
 }

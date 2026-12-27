@@ -99,7 +99,7 @@ func newItemID() (string, error) {
 
 // addItems adds one pending item of post p per channel, at the time at
 // gives it.
-func addItems(s *store.State, p *store.Post, chs []*store.Channel, noSignature, noCard bool, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
+func addItems(s *store.State, p *store.Post, chs []*store.Channel, noSignature, noCard bool, k chainChoice, at func(*store.Channel) (time.Time, error)) ([]publishRow, error) {
 	var rows []publishRow
 	now := time.Now().UTC()
 	for _, c := range chs {
@@ -113,13 +113,19 @@ func addItems(s *store.State, p *store.Post, chs []*store.Channel, noSignature, 
 		}
 		s.Items[id] = &store.Item{
 			ID: id, Post: p.Name, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
-			NoSignature: noSignature, NoCard: noCard, CreatedAt: now, UpdatedAt: now,
+			NoSignature: noSignature, NoCard: noCard, Thread: k.Thread, NoCounter: k.NoCounter, Break: k.Break, CreatedAt: now, UpdatedAt: now,
 		}
 		if c.Protected {
-			s.Items[id].Approved = approval(p, c, noSignature, noCard) // checkTargets let it through: a person's yes
+			s.Items[id].Approved = itemApproval(p, c, s.Items[id]) // checkTargets let it through: a person's yes
 		}
 		row := publishRow{Channel: c.Name, Provider: c.Provider, Status: "scheduled", ID: id, At: when.UTC()}
-		if g.dryRun {
+		if g.dryRun && k.Thread {
+			plan, err := chainPlan(p, c, noSignature, k)
+			if err != nil {
+				return nil, err
+			}
+			row.Status, row.Text, row.Parts, row.Detail = "would_schedule", plan.Text, plan.Parts, plan.Detail
+		} else if g.dryRun {
 			content := sendContent(p, c, noSignature, noCard)
 			row.Status, row.Text = "would_schedule", dest.PostText(c, content)
 			row.Detail = cardPlan(c, content)
@@ -273,7 +279,7 @@ func scheduleEditCmd() *cobra.Command {
 				}
 				it.At, it.UpdatedAt = when.UTC(), time.Now().UTC()
 				if p := s.Posts[it.Post]; c != nil && c.Protected && p != nil {
-					it.Approved = approval(p, c, it.NoSignature, it.NoCard) // protectChannel let it through: a person's yes
+					it.Approved = itemApproval(p, c, it) // protectChannel let it through: a person's yes
 				}
 				return nil
 			})
@@ -589,10 +595,7 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		if fail == nil {
 			// a signature made longer after scheduling fails here, not on
 			// the network
-			fail = checkLength(c, contentFor(p, c, cur.NoSignature), cur.NoSignature)
-		}
-		if fail == nil {
-			fail = dest.CheckLinks(c, contentFor(p, c, cur.NoSignature))
+			fail = checkSendText(c, p, contentFor(p, c, cur.NoSignature), cur.NoSignature, choiceOf(cur))
 		}
 		if fail != nil {
 			applyResult(cur, nil, fail, now)
@@ -608,6 +611,11 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 	if it.Status == store.Failed {
 		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
 		return shown(&it), nil
+	}
+	if it.Thread {
+		if ch, err := splitFor(p, c, it.NoSignature, choiceOf(&it)); err == nil && len(ch.Parts) > 1 {
+			return runChainItem(ctx, id, p, c, ch)
+		}
 	}
 	content := sendContent(p, c, it.NoSignature, it.NoCard)
 	if c.Provider == store.Threads {
@@ -633,6 +641,35 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 	return shown(&it), nil
 }
 
+// runChainItem sends a claimed item as a chain. The scheduler never
+// resumes one: a chain that stops stays failed for a person.
+func runChainItem(ctx context.Context, id string, p *store.Post, c *store.Channel, ch *dest.Chain) (*store.Item, error) {
+	if err := store.Update(func(s *store.State) error {
+		if cur := s.Items[id]; cur != nil {
+			cur.Parts, cur.PartsDigest = freshParts(len(ch.Parts)), partsDigest(p, c, cur.NoSignature, cur.NoCard, choiceOf(cur))
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	_, pubErr := runChain(ctx, id, p, c, ch, nil)
+	var it store.Item
+	if err := store.Update(func(s *store.State) error {
+		if cur := s.Items[id]; cur != nil {
+			it = *cur
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if pubErr != nil {
+		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
+	} else {
+		audit("schedule start", true, map[string]any{"id": id, "channel": it.Channel, "parts": len(ch.Parts)})
+	}
+	return shown(&it), nil
+}
+
 // unapproved says why item it of protected channel c may not be sent, nil
 // when it may: a person said yes to it, and post p, its image files
 // included, is still what that person said yes to. Who runs the scheduler,
@@ -643,7 +680,7 @@ func unapproved(it *store.Item, p *store.Post, c *store.Channel) error {
 	switch {
 	case it.Approved == "":
 		return out.Errorf("channel %s is protected, and no person said yes to this item; %s", store.ShowName(c.Name), again)
-	case it.Approved != approval(p, c, it.NoSignature, it.NoCard):
+	case it.Approved != itemApproval(p, c, it):
 		return out.Errorf("post %s, its text for channel %s or one of its image files changed, or the signature of channel %s did, after a person said yes to sending it to protected channel %s; %s",
 			store.ShowName(p.Name), store.ShowName(c.Name), store.ShowName(c.Name), store.ShowName(c.Name), again)
 	}

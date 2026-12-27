@@ -31,6 +31,29 @@ type Content struct {
 	// Prepared is told the Threads container ID before it is published,
 	// so the caller can keep it for a resend; "" when it expired.
 	Prepared func(ref string)
+	// Chain is set on a part of a thread chain; nil sends one post.
+	Chain *ChainLink
+}
+
+// ChainLink is what one part of a thread chain carries to its network.
+type ChainLink struct {
+	// Bluesky: part 1 (root) and the part before (parent), each a record
+	// URI and CID; empty on part 1.
+	RootURI, RootCID     string
+	ParentURI, ParentCID string
+	// ParentID is the Mastodon status or Threads post of the part before;
+	// empty on part 1.
+	ParentID string
+	// RKey is the Bluesky record key of this part, set by Kongkow.
+	RKey string
+	// Key is the Mastodon Idempotency-Key of this part.
+	Key string
+	// Again: this part may be live from an earlier try. Bluesky reads a
+	// record with RKey back when the network refuses it as existing.
+	Again bool
+	// Replies is how many replies this run still sends on Threads, checked
+	// against the reply quota before the part; 0 checks nothing.
+	Replies int
 }
 
 // Result is one publish outcome.
@@ -58,6 +81,12 @@ type Result struct {
 	CallsToday *Quota
 	// Facebook: the share of the Page's call budget Meta reports used.
 	Usage *Usage
+	// RemoteID is the network's ID of the post, checked to be this
+	// account's: a Bluesky at:// URI, a Mastodon status ID, a Threads
+	// media ID; "" when the answer held none Kongkow trusts. CID is the
+	// Bluesky record's CID.
+	RemoteID string
+	CID      string
 }
 
 // Login is what a channel logs in with: a value, and the user name of a

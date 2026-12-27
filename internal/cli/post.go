@@ -400,6 +400,8 @@ type postView struct {
 	Groups    []string    `json:"groups,omitempty"`
 	Published []published `json:"published"`
 	Scheduled []string    `json:"scheduled"`
+	// Chains are the items sent as a thread chain, with their parts.
+	Chains []chainView `json:"chains,omitempty"`
 }
 
 type published struct {
@@ -424,6 +426,9 @@ func (v postView) Text(w *out.Lines) {
 	}
 	if len(v.Scheduled) > 0 {
 		w.Linef("scheduled: %s", out.List(v.Scheduled))
+	}
+	for _, ch := range v.Chains {
+		chainLines(w, v.Name, ch)
 	}
 	if v.Body != "" {
 		w.Fixed("body:\n")
@@ -453,6 +458,13 @@ func postShowCmd() *cobra.Command {
 			for _, it := range st.SortedItems() {
 				if it.Post != p.Name {
 					continue
+				}
+				if len(it.Parts) > 0 {
+					provider := ""
+					if c := st.Channels[it.Channel]; c != nil {
+						provider = c.Provider
+					}
+					v.Chains = append(v.Chains, chainView{ID: it.ID, Channel: it.Channel, Provider: provider, Status: it.Status, At: it.UpdatedAt, Parts: it.Parts})
 				}
 				switch it.Status {
 				case store.Done:
@@ -561,6 +573,8 @@ type publishRow struct {
 	// Text is what a dry run would send to the channel, its signature
 	// included.
 	Text string `json:"text,omitempty"`
+	// Parts are what a dry run of --thread would send, part by part.
+	Parts []string `json:"parts,omitempty"`
 }
 
 type publishResult struct {
@@ -591,12 +605,17 @@ func (r publishResult) Text(w *out.Lines) {
 		if row.Text != "" {
 			w.Content(row.Text)
 		}
+		for i, part := range row.Parts {
+			w.Linef("part %d of %d", i+1, len(row.Parts))
+			w.Content(part)
+		}
 	}
 }
 
 func postPublishCmd() *cobra.Command {
 	var to, at string
-	var nextSlot, noSignature, noCard bool
+	var nextSlot, noSignature, noCard, resume bool
+	var k chainChoice
 	c := &cobra.Command{
 		Use:   "publish NAME",
 		Short: "Send a post to channels now, at a time, or at each channel's next free slot",
@@ -623,11 +642,37 @@ again by Kongkow: it may be on LinkedIn. A Facebook text post sends its
 first link to Meta for a preview (--no-card keeps it in the text only); a
 post with images gets no preview. Kongkow sends no Facebook write while
 Meta reports 95% or more of the Page's call budget used, and never sends a
-Facebook post again after a timeout: it may be on the Page.`,
+Facebook post again after a timeout: it may be on the Page.
+
+--thread sends a post longer than one part to Bluesky, Mastodon or Threads
+as a chain: part 1 as a post, each later part as a reply to the one
+before, with " 1/4" at the end of each part (--no-counter leaves it out).
+Kongkow cuts at paragraph ends, then sentence ends, then spaces, and never
+inside a link, a mention or a hashtag; --break TEXT cuts only at the lines
+that equal TEXT instead. A chain holds at most 25 parts. Images and the
+link card go on part 1, the signature at the end of the last part. A
+post that fits in one part goes as one post. Every part is checked
+before anything is sent; a part that fails stops the chain, and
+` + "`post show`" + ` names the parts that went out. --resume, a person only, goes on
+with a stopped chain from its first part not sent. Threads needs the
+permission threads_manage_replies for a chain.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
 				return out.Usage("--at and --next-slot exclude each other")
+			}
+			if err := k.check(); err != nil {
+				return err
+			}
+			if resume {
+				if k.Thread || k.NoCounter || k.Break != "" || at != "" || nextSlot {
+					return out.Usage("--resume goes on with the chain as it started; leave out --thread, --no-counter, --break, --at and --next-slot")
+				}
+				names, err := targetNames(to)
+				if err != nil {
+					return err
+				}
+				return resumeChain(cmd, args[0], names)
 			}
 			var when time.Time
 			if at != "" {
@@ -644,11 +689,17 @@ Facebook post again after a timeout: it may be on the Page.`,
 				return err
 			}
 			if at == "" && !nextSlot {
-				return publishNow(cmd, args[0], names, noSignature, noCard)
+				return publishNow(cmd, args[0], names, noSignature, noCard, k)
 			}
 			quotas, err := scheduleQuotas(cmd.Context(), names)
 			if err != nil {
 				return err
+			}
+			replyQuotas := map[string]*dest.Quota{}
+			if k.Thread {
+				if replyQuotas, err = scheduleReplyQuotas(cmd.Context(), names); err != nil {
+					return err
+				}
 			}
 			var rows []publishRow
 			err = store.Update(func(s *store.State) error {
@@ -656,11 +707,11 @@ Facebook post again after a timeout: it may be on the Page.`,
 				if p == nil {
 					return postNotFound(args[0])
 				}
-				chs, err := checkTargets(cmd, s, names, p, noSignature, "scheduling a post to it")
+				chs, err := checkTargets(cmd, s, names, p, noSignature, k, "scheduling a post to it")
 				if err != nil {
 					return err
 				}
-				rows, err = addItems(s, p, chs, noSignature, noCard, func(c *store.Channel) (time.Time, error) {
+				rows, err = addItems(s, p, chs, noSignature, noCard, k, func(c *store.Channel) (time.Time, error) {
 					t := when
 					if nextSlot {
 						var err error
@@ -671,7 +722,13 @@ Facebook post again after a timeout: it may be on the Page.`,
 					if err := checkCallBudget(s, p, c, t, time.Now(), 0); err != nil {
 						return t, err
 					}
-					return t, checkQuota(s, c, t, quotas[c.Name], time.Now())
+					if err := checkQuota(s, c, t, quotas[c.Name], time.Now()); err != nil {
+						return t, err
+					}
+					if k.Thread && c.Provider == store.Threads {
+						return t, checkReplies(s, c, t, replyQuotas[c.Name], time.Now(), chainSize(p, c, noSignature, k)-1)
+					}
+					return t, nil
 				})
 				return err
 			})
@@ -690,11 +747,15 @@ Facebook post again after a timeout: it may be on the Page.`,
 	c.Flags().BoolVar(&nextSlot, "next-slot", false, "send at the next free slot of each channel")
 	c.Flags().BoolVar(&noSignature, "no-signature", false, "send without the channels' signatures")
 	c.Flags().BoolVar(&noCard, "no-card", false, "send a Bluesky post without a link card, and a Facebook post without its link preview")
+	c.Flags().BoolVar(&k.Thread, "thread", false, "send a post longer than one part as a reply chain (Bluesky, Mastodon, Threads)")
+	c.Flags().BoolVar(&k.NoCounter, "no-counter", false, "leave the counter (1/4) out of the parts of a chain")
+	c.Flags().StringVar(&k.Break, "break", "", "cut the chain only at the lines that equal TEXT (1 to 32 characters)")
+	c.Flags().BoolVar(&resume, "resume", false, "go on with a stopped chain from its first part not sent (a person only)")
 	return depends(c)
 }
 
 // publishNow sends post to the channels names gives, one after another.
-func publishNow(cmd *cobra.Command, post string, names []string, noSignature, noCard bool) error {
+func publishNow(cmd *cobra.Command, post string, names []string, noSignature, noCard bool, k chainChoice) error {
 	st, err := store.Load()
 	if err != nil {
 		return err
@@ -703,7 +764,7 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	if p == nil {
 		return postNotFound(post)
 	}
-	chs, err := checkTargets(cmd, st, names, p, noSignature, "publishing to it")
+	chs, err := checkTargets(cmd, st, names, p, noSignature, k, "publishing to it")
 	if err != nil {
 		return err
 	}
@@ -713,6 +774,14 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	res := publishResult{Post: p.Name, Results: []publishRow{}}
 	if g.dryRun {
 		for _, c := range chs {
+			if k.Thread {
+				row, err := chainPlan(p, c, noSignature, k)
+				if err != nil {
+					return err
+				}
+				res.Results = append(res.Results, row)
+				continue
+			}
 			content := sendContent(p, c, noSignature, noCard)
 			detail := cardPlan(c, content)
 			switch c.Provider {
@@ -738,7 +807,13 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	failed := 0
 	var lastErr error
 	for _, c := range chs {
-		row, err := sendNow(cmd.Context(), p, c, noSignature, noCard)
+		var row publishRow
+		var err error
+		if k.Thread {
+			row, err = sendChainNow(cmd.Context(), p, c, noSignature, noCard, k)
+		} else {
+			row, err = sendNow(cmd.Context(), p, c, noSignature, noCard)
+		}
 		if err != nil {
 			failed++
 			lastErr = err
@@ -972,8 +1047,9 @@ func channelsOf(s *store.State, names []string) ([]*store.Channel, error) {
 
 // checkTargets finds every channel and checks it, its protection and the
 // post's text, with the channel's signature unless noSignature, and images
-// for it, before anything is sent or scheduled.
-func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.Post, noSignature bool, doing out.Said) ([]*store.Channel, error) {
+// for it, before anything is sent or scheduled. With --thread every part
+// of the chain is checked instead of the whole text.
+func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.Post, noSignature bool, k chainChoice, doing out.Said) ([]*store.Channel, error) {
 	chs, err := channelsOf(s, names)
 	if err != nil {
 		return nil, err
@@ -985,11 +1061,13 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.P
 		if err := protectChannel(cmd, ch, doing); err != nil {
 			return nil, err
 		}
-		c := contentFor(p, ch, noSignature)
-		if err := checkLength(ch, c, noSignature); err != nil {
-			return nil, err
+		if k.Thread && !dest.CanChain(ch.Provider) {
+			return nil, dest.NoChain(ch)
 		}
-		if err := dest.CheckLinks(ch, c); err != nil {
+	}
+	for _, ch := range chs {
+		c := contentFor(p, ch, noSignature)
+		if err := checkSendText(ch, p, c, noSignature, k); err != nil {
 			return nil, err
 		}
 		if err := checkMedia(ch, c); err != nil {
@@ -997,6 +1075,19 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.P
 		}
 	}
 	return chs, nil
+}
+
+// checkSendText checks the text p sends to ch: as one post, or with
+// --thread as the parts of a chain.
+func checkSendText(ch *store.Channel, p *store.Post, c dest.Content, noSignature bool, k chainChoice) error {
+	if k.Thread {
+		_, err := splitFor(p, ch, noSignature, k)
+		return err
+	}
+	if err := checkLength(ch, c, noSignature); err != nil {
+		return err
+	}
+	return dest.CheckLinks(ch, c)
 }
 
 // checkLength refuses a post that is too long for c's network, before
@@ -1019,9 +1110,11 @@ func checkLength(c *store.Channel, content dest.Content, noSignature bool) error
 				err, store.ShowName(c.Name), utf8.RuneCountInString(c.Signature))
 		}
 	}
-	return out.Errf(out.ExitUsage, "POST_TOO_LONG",
-		"shorten the post with `kongkow post edit NAME`, or give the channel its own text with `kongkow post edit NAME --for CHANNEL --body TEXT`",
-		"%v (channel %s)", err, store.ShowName(c.Name))
+	hint := out.Said("shorten the post with `kongkow post edit NAME`, or give the channel its own text with `kongkow post edit NAME --for CHANNEL --body TEXT`")
+	if dest.CanChain(c.Provider) {
+		hint = "send it as a reply chain with --thread, shorten the post with `kongkow post edit NAME`, or give the channel its own text with `kongkow post edit NAME --for CHANNEL --body TEXT`"
+	}
+	return out.Errf(out.ExitUsage, "POST_TOO_LONG", hint, "%v (channel %s)", err, store.ShowName(c.Name))
 }
 
 // checkMedia refuses images c's network cannot take, before anything is sent.

@@ -195,10 +195,10 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
 | `post edit NAME` | the same flags; an empty value clears a field. `--for CHANNEL` with `--body` or `--body-file` only: the text sent to that channel instead of the body; an empty text clears it | Changes the post. [text-per-channel.md](text-per-channel.md). |
 | `post list` | `--group NAME`, `--tags A,B` | Lists posts. |
-| `post show NAME` | | The post, its text per channel (`variants`), where it has gone (channel, time, link to the live post) and what is still scheduled. |
+| `post show NAME` | | The post, its text per channel (`variants`), where it has gone (channel, time, link to the live post), what is still scheduled, and each thread chain with its parts (`chains`: per part its state, link and error). |
 | `post rename NAME NEW` | | Renames it in every scheduled item and group. |
 | `post remove NAME` | | Forgets the post. Fails with `POST_SCHEDULED` while a scheduled item is pending. Live posts on networks stay. |
-| `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature`, `--no-card` | See below. |
+| `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature`, `--no-card`; `--thread` with `--no-counter`, `--break TEXT`; or `--resume` alone | See below. |
 
 `post publish`:
 
@@ -228,6 +228,27 @@ There is no `--target`, `--kind` or `--secret-ref`.
   item keeps that choice (`no_card`). A card that cannot be built never
   stops the post: it is sent without the card, and the result has a
   `warning`. The fetch rules are in `bluesky-link-card.md`.
+- `--thread` (on `bluesky`, `mastodon` and `threads` only; any other
+  channel is `USAGE` before anything is sent) sends a post longer than one
+  part as a reply chain: part 1 as a post, each later part as a reply to
+  the one before. Kongkow cuts at paragraph ends, then sentence ends, then
+  spaces, never inside a link, a mention or a hashtag, and adds " 1/4" to
+  each part (`--no-counter` leaves it out). `--break TEXT` (1 to 32
+  characters, one line) cuts only at the lines equal to TEXT. Every part
+  is checked (`POST_TOO_LONG` names the part; at most 25 parts; on
+  `threads` `TOO_MANY_LINKS` per part and the reply quota). Images and the
+  link card go on part 1, the signature at the end of the last part. A
+  text that fits goes as one post. A part that fails stops the chain; the
+  item is `failed` and `post show` lists the parts (`sent`, `failed`,
+  `unknown`, `not_sent`). A scheduled item keeps `thread`, `no_counter`
+  and `break`; the scheduler never resumes a chain. Without `--thread` a
+  long post is `POST_TOO_LONG` as before, its hint naming `--thread`.
+  [thread-chains.md](thread-chains.md).
+- `--resume` (a person only: an agent gets `NEEDS_PERSON`) goes on with
+  the stopped chain of the post on one channel from its first part not
+  sent. `CONFIRM_REQUIRED` when the post or the signature changed since the
+  chain started, or when a part whose answer was lost cannot be sent again
+  without risk of a second copy (`--yes` after a person looked).
 - `--dry-run` runs every check and prints what would be sent or scheduled,
   with the text each channel would get (`text`), signature included, and
   in `detail` the link a Bluesky card would be fetched for. A dry run
