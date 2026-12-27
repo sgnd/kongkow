@@ -258,7 +258,7 @@ answer and no `--resume`.
 
 ## Scheduling
 
-Each round, after the due pending items:
+Each round, before the due pending items:
 
 1. Pick `waiting` items whose `wait_until` has passed, oldest first, at
    most one per channel (and per credential). These go before the due
