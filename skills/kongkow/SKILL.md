@@ -64,6 +64,12 @@ not already recognise your agent.
    exits 5 says which are done: retry only the rest. A `--thread` chain that
    stopped shows its parts in `post show`; `--resume` is a person's (an
    agent gets `NEEDS_PERSON`): tell them which parts went out.
+   A send whose answer was lost (`TIMEOUT`) is never posted twice by
+   Kongkow: publishing the same post to the same channel again checks
+   first whether it is live. `status done` with `check: found` means it
+   was; nothing went out again. `CONFIRM_REQUIRED` (exit 6) means Kongkow
+   cannot tell: stop, tell the human where to look (`error.hint`), and
+   leave `--resume` and `--resume --yes` to them.
 9. Run `kongkow agent skill install` only when the human asks: it writes
    this skill into their home folder (`--project`: the current folder).
    `--dry-run` shows where.
@@ -76,22 +82,22 @@ not already recognise your agent.
    JPEG, PNG or GIF images. `QUOTA_REACHED` (exit 5): the token's 150 calls
    of the UTC day would be passed (a post costs 1 plus 2 per image); wait
    for midnight UTC or schedule another day. A LinkedIn `TIMEOUT` on a
-   publish means the post may be live: tell the human to look at the
-   profile; never publish it again yourself.
+   publish means the post may be live, and Kongkow cannot read the
+   profile: tell the human to look at it.
 12. Facebook posts to a Page: text, a link and up to 4 JPEG, PNG or GIF
    images of at most 4 MiB. `QUOTA_REACHED` (exit 5): Meta reports 95% or
    more of the Page's call budget used, or throttles it; try later. A
-   Facebook `TIMEOUT` on a publish means the post may be on the Page: run
-   `channel facebook feed` and tell the human; never publish it again
-   yourself. `REPLY_WINDOW_CLOSED` (exit 6): the person's last message is
+   Facebook `TIMEOUT` on a publish means the post may be on the Page; a
+   later publish of the same post reads the Page's feed first and never
+   sends it twice. `REPLY_WINDOW_CLOSED` (exit 6): the person's last message is
    24 hours old or more, so the Page may not answer; tell the human.
 13. Instagram posts need 1 to 4 JPEG images (aspect ratio 4:5 to 1.91:1,
    at most 8 MiB) fetched from the channel's `--media-base`, and a caption
    of at most 2,200 UTF-16 units, 30 hashtags and 20 mentions.
    `QUOTA_REACHED` (exit 5): Meta's publishing limit for the last 24 hours
    is used up. An Instagram `TIMEOUT` on a publish means the post may be
-   live: run `channel instagram feed` and tell the human; never publish it
-   again yourself. `REPLY_WINDOW_CLOSED` (exit 6) as for Facebook.
+   live; a later publish of the same post reads the container and the
+   account's media first and never sends it twice. `REPLY_WINDOW_CLOSED` (exit 6) as for Facebook.
 
 ## Commands
 

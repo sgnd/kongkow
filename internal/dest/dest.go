@@ -32,12 +32,14 @@ type Content struct {
 	// Prepared is told the Threads or Instagram container ID before it is published,
 	// so the caller can keep it for a resend; "" when it expired.
 	Prepared func(ref string)
-	// Chain is set on a part of a thread chain; nil sends one post.
-	Chain *ChainLink
+	// Link is what the send carries: its handles, and on a later part of
+	// a thread chain the parts before it. nil sends with no handle.
+	Link *Link
 }
 
-// ChainLink is what one part of a thread chain carries to its network.
-type ChainLink struct {
+// Link is what one send carries to its network: a single post is part 1
+// with no parent (docs/design/idempotent-publish.md).
+type Link struct {
 	// Bluesky: part 1 (root) and the part before (parent), each a record
 	// URI and CID; empty on part 1.
 	RootURI, RootCID     string
@@ -49,6 +51,9 @@ type ChainLink struct {
 	RKey string
 	// Key is the Mastodon Idempotency-Key of this part.
 	Key string
+	// Path is the file a folder channel writes, chosen and saved before
+	// the write.
+	Path string
 	// Again: this part may be live from an earlier try. Bluesky reads a
 	// record with RKey back when the network refuses it as existing.
 	Again bool
@@ -224,12 +229,27 @@ func publishFile(d *store.Channel, c Content) (*Result, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	stamp := time.Now().UTC().Format("20060102T150405Z")
-	name := sanitizeFile(c.Name)
-	if name == "" {
-		name = "post"
+	path := ""
+	if c.Link != nil {
+		path = c.Link.Path
 	}
-	base := filepath.Join(dir, stamp+"_"+name)
+	if path == "" {
+		var err error
+		if path, err = FilePath(d, c.Name, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+	if err := inFolder(dir, path); err != nil {
+		return nil, err
+	}
+	if err := writeAt(path, fileBytes(c)); err != nil {
+		return nil, err
+	}
+	return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Path: path, Detail: "wrote file"}, nil
+}
+
+// fileBytes is what a folder channel writes for c.
+func fileBytes(c Content) []byte {
 	var b strings.Builder
 	if c.Title != "" {
 		b.WriteString("# " + c.Title + "\n\n")
@@ -244,11 +264,61 @@ func publishFile(d *store.Channel, c Content) (*Result, error) {
 			b.WriteString("- " + m + "\n")
 		}
 	}
-	path, err := writeNew(base, ".md", []byte(b.String()))
-	if err != nil {
-		return nil, err
+	return []byte(b.String())
+}
+
+// FilePath chooses the file a post named name gets in d's folder at now:
+// the stamp and the name, or _2, _3 and so on when that name is taken, so
+// two posts in the same second never share one. The choice is saved
+// before the write, and a resend writes to the same path.
+func FilePath(d *store.Channel, name string, now time.Time) (string, error) {
+	dir := strings.TrimSpace(d.Dir)
+	if dir == "" {
+		return "", out.Errorf("a file channel needs --dir DIR")
 	}
-	return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Path: path, Detail: "wrote file"}, nil
+	// the folder first: a folder that cannot be made says so, not every
+	// name tried in it
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	name = sanitizeFile(name)
+	if name == "" {
+		name = "post"
+	}
+	base := filepath.Join(dir, now.UTC().Format("20060102T150405Z")+"_"+name)
+	for i := 1; i <= 1000; i++ {
+		path := base + ".md"
+		if i > 1 {
+			path = base + "_" + strconv.Itoa(i) + ".md"
+		}
+		_, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return path, nil
+		case err != nil:
+			return "", err
+		}
+	}
+	return "", out.Errorf("%s.md and 1000 numbered names after it already exist", base)
+}
+
+// inFolder refuses a saved path that does not lie directly in dir, once
+// both are resolved: a changed store cannot make Kongkow read or write
+// another file.
+func inFolder(dir, path string) error {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	pdir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	if pdir != real || filepath.Base(path) != filepath.Clean(filepath.Base(path)) || !filepath.IsLocal(filepath.Base(path)) {
+		return out.Errf(out.ExitPolicy, "CONFIRM_REQUIRED", "look at the folder of the channel; a person publishes the post again with --resume --yes",
+			"the saved file %s is not in the folder of the channel", out.Quote(path))
+	}
+	return nil
 }
 
 func sanitizeFile(s string) string {
@@ -265,26 +335,20 @@ func sanitizeFile(s string) string {
 	return b.String()
 }
 
-// writeNew writes data to base+ext, or to base_2+ext, base_3+ext and so on
-// when that name is taken: two posts in the same second never overwrite.
-func writeNew(base, ext string, data []byte) (string, error) {
-	for i := 1; i <= 1000; i++ {
-		path := base + ext
-		if i > 1 {
-			path = base + "_" + strconv.Itoa(i) + ext
-		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// writeAt writes data to path, which must not exist yet: never over a
+// file, never through a link (openNew refuses one).
+func writeAt(path string, data []byte) error {
+	f, err := openNew(path)
+	if err != nil {
 		if errors.Is(err, os.ErrExist) {
-			continue
+			return out.Errf(out.ExitPolicy, "CONFIRM_REQUIRED", "look at the file; a person publishes the post again with --resume --yes",
+				"%s is already there", out.Quote(path))
 		}
-		if err != nil {
-			return "", err
-		}
-		if _, err := f.Write(data); err != nil {
-			f.Close()
-			return "", err
-		}
-		return path, f.Close()
+		return err
 	}
-	return "", out.Errorf("%s%s and 1000 numbered names after it already exist", base, ext)
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

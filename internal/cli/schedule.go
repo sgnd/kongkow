@@ -113,7 +113,7 @@ func addItems(s *store.State, p *store.Post, chs []*store.Channel, noSignature, 
 		}
 		s.Items[id] = &store.Item{
 			ID: id, Post: p.Name, Channel: c.Name, At: when.UTC(), Status: store.Pending, HeldBy: store.HeldLocal,
-			NoSignature: noSignature, NoCard: noCard, Thread: k.Thread, NoCounter: k.NoCounter, Break: k.Break, CreatedAt: now, UpdatedAt: now,
+			NoSignature: noSignature, NoCard: noCard, Thread: k.Thread, NoCounter: k.NoCounter, Break: k.Break, Parts: freshParts(1), CreatedAt: now, UpdatedAt: now,
 		}
 		if c.Protected {
 			s.Items[id].Approved = itemApproval(p, c, s.Items[id]) // checkTargets let it through: a person's yes
@@ -496,6 +496,9 @@ func oneRound(ctx context.Context, always bool) error {
 		return err
 	}
 	ran, err := runDue(ctx)
+	if err == nil {
+		err = checkLost(ctx)
+	}
 	_ = store.WriteFileAtomic(store.Path(lastRoundFile), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
 	if err != nil {
 		return err
@@ -617,11 +620,18 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 			return runChainItem(ctx, id, p, c, ch)
 		}
 	}
-	content := sendContent(p, c, it.NoSignature, it.NoCard)
-	if keepsContainer(c.Provider) {
-		content.Prepared = keepRef(id, approval(p, c, it.NoSignature, it.NoCard))
+	if err := store.Update(func(s *store.State) error {
+		if cur := s.Items[id]; cur != nil {
+			if len(cur.Parts) != 1 {
+				cur.Parts = freshParts(1)
+			}
+			cur.Parts[0].SentDigest = approval(p, c, cur.NoSignature, cur.NoCard)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	res, pubErr := publish(ctx, c, content)
+	res, pubErr := sendItem(ctx, id, c, sendContent(p, c, it.NoSignature, it.NoCard))
 	keepMember(c.Name, c.Credential, res)
 	err = store.Update(func(s *store.State) error {
 		if cur := s.Items[id]; cur != nil {

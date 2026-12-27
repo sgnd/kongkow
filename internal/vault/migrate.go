@@ -24,7 +24,9 @@ import (
 //     to its host when that is certain;
 //   - migrate_tree.go (kongkow v0.4.0, format 2 to 3) moves destinations,
 //     secrets, collections and jobs to channels, credentials, groups and
-//     scheduled items.
+//     scheduled items;
+//   - migrate_parts.go (kongkow v1.2.0, format 3 to 4) keeps the sends of
+//     every scheduled item as parts, with the handle each send carries.
 //
 // Before a step changes anything it copies the store through SQLite to a
 // temporary file and compares the copy record by record; after its changes
@@ -50,6 +52,9 @@ func upgradeStore(d *sealdb.DB, master []byte) error {
 	if err := moveTree(d, master); err != nil {
 		return err
 	}
+	if err := moveParts(d, master); err != nil {
+		return err
+	}
 	if len(unbound) > 0 {
 		out.P.Warnf("kongkow now sends each credential only to the host it was added for. It could not be sure of the host of %s, so it sends %s nowhere%s. A person who knows each value adds it again with `kongkow credential token edit NAME --provider telegram`, `kongkow credential token edit NAME --provider mastodon --server https://INSTANCE`, or `kongkow credential password edit NAME --user HANDLE`. `kongkow credential list` and `kongkow doctor` show the credentials tied to no host until then.",
 			countOf(len(unbound), "credential"), plural(len(unbound), "it", "them"), listed(unbound))
@@ -61,11 +66,16 @@ func upgradeStore(d *sealdb.DB, master []byte) error {
 // changes nothing, and the commands of this kongkow read only an up to date
 // store. It says what the first run without --dry-run moves.
 func pending(d *sealdb.DB) error {
-	var n int
+	var n, items int
 	var counts map[string]int
 	err := d.View(context.Background(), func(tx *sealdb.Tx) error {
 		var err error
 		if n, err = tx.Format(); err != nil || n >= sealdb.Format {
+			return err
+		}
+		if n >= 3 {
+			rows, err := tx.List(store.KindSchedule)
+			items = len(rows)
 			return err
 		}
 		counts, err = oldCounts(tx)
@@ -74,10 +84,14 @@ func pending(d *sealdb.DB) error {
 	if err != nil || n >= sealdb.Format {
 		return err
 	}
+	kept, moves := out.Sayf("%s/%s", backupDir, keptTree), movedCounts(counts)
+	if n >= 3 {
+		kept, moves = out.Sayf("%s/%s", backupParts, keptTree), out.Sayf("the sends of %s move to parts", countOf(items, "scheduled item"))
+	}
 	return out.Errf(out.ExitConflict, "MIGRATION_PENDING",
-		out.Sayf("run `kongkow doctor` once without --dry-run: it moves the store and keeps the old one in %s in the data folder", out.Said(backupDir+"/"+keptTree)),
+		out.Sayf("run `kongkow doctor` once without --dry-run: it moves the store and keeps the old one in %s in the data folder", kept),
 		"this store was made by an older kongkow; the first command without --dry-run moves it to this version (%s), so a dry run cannot show its result",
-		movedCounts(counts))
+		moves)
 }
 
 // copyError is a failure to write the kept copy of the store: the disk is

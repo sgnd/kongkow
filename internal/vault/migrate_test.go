@@ -329,7 +329,7 @@ func TestNewStoreNeedsNoCopy(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if f := formatOf(t, store.DBPath()); f != "3" {
+	if f := formatOf(t, store.DBPath()); f != "4" {
 		t.Fatalf("a new store is format %s", f)
 	}
 }
@@ -397,8 +397,8 @@ func TestUpgradeRaisesTheFormat(t *testing.T) {
 	if _, err := List(); err != nil {
 		t.Fatal(err)
 	}
-	if f := formatOf(t, path); f != "3" {
-		t.Fatalf("after the upgrade the format is %s, want 3", f)
+	if f := formatOf(t, path); f != "4" {
+		t.Fatalf("after the upgrade the format is %s, want 4", f)
 	}
 	if f := formatOf(t, filepath.Join(home, keptHosts)); f != "1" {
 		t.Fatalf("the kept copy is format %s, want 1", f)

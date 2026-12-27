@@ -51,6 +51,7 @@ type graph struct {
 	debug    string            // the body of /debug_token
 	refresh  string            // the body of /refresh_access_token; "" is a 400
 	fail     map[string]string // path -> error body, answered with 400
+	own      string            // the body of GET /{id}/threads: the user's own threads
 }
 
 func newGraph(t *testing.T) *graph {
@@ -114,6 +115,10 @@ func (g *graph) serve(w http.ResponseWriter, r *http.Request) {
 			g.quota[0], g.quota[1], g.replies[0], g.replies[1])
 	case p == "/"+thUser+"/threads_publishing_limit":
 		fmt.Fprintf(w, `{"data":[{"quota_usage":%d,"config":{"quota_total":%d,"quota_duration":86400}}]}`, g.quota[0], g.quota[1])
+	// Retrieve a list of all a user's threads: GET /{id}/threads with
+	// fields id, text, timestamp, permalink; data and paging
+	case p == "/"+thUser+"/threads" && r.Method == http.MethodGet:
+		_, _ = w.Write([]byte(g.own))
 	// Posts: POST /{id}/threads makes a container and answers its id
 	case p == "/"+thUser+"/threads" && r.Method == http.MethodPost:
 		g.mu.Lock()

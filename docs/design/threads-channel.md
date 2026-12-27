@@ -167,7 +167,9 @@ number with `json.Number`.
    `remote_ref`, with `remote_ref_at` (when it was made) and
    `remote_digest` (the digest of the text, signature and image bytes, as
    `approved` is built). A publish now is kept as an item too, so it
-   saves the same fields.
+   saves the same fields. Since [idempotent-publish.md](idempotent-publish.md)
+   these are the item part's `ref`, `handle_at` and `sent_digest`; the
+   item fields named here and below were moved there by the store step.
 4. Poll its status: after 2 seconds, then every 10 seconds, at most 3
    minutes. `FINISHED` goes on; `ERROR` and `EXPIRED` fail the send with
    `error_message`. Meta suggests about 30 seconds before publishing a

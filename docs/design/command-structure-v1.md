@@ -252,6 +252,18 @@ There is no `--target`, `--kind` or `--secret-ref`.
   sent. `CONFIRM_REQUIRED` when the post or the signature changed since the
   chain started, or when a part whose answer was lost cannot be sent again
   without risk of a second copy (`--yes` after a person looked).
+  `--resume` also works on a single post whose send is `unknown`: it
+  checks whether the post is live first, and sends only when it is
+  proven absent, or with a person's `--yes`.
+- A send whose answer was lost is never posted twice
+  ([idempotent-publish.md](idempotent-publish.md)). Each send keeps its
+  handle on its part before it goes out. A plain `post publish` of the
+  same post to the same channel within 24 hours checks first: a post
+  found live ends the earlier item `done` and nothing is sent (the row's
+  `check` is `found`); a handle that proves it absent sends it again with
+  the same handle; anything else is `CONFIRM_REQUIRED` for a person's
+  `--resume`. `post show` lists such sends under `lost_sends` with the
+  check's outcome.
 - `--dry-run` runs every check and prints what would be sent or scheduled,
   with the text each channel would get (`text`), signature included, and
   in `detail` the link a Bluesky card would be fetched for. A dry run
@@ -262,9 +274,9 @@ There is no `--target`, `--kind` or `--secret-ref`.
   of at most 8 MiB, fetched by Meta from the channel's `--media-base`,
   which Kongkow checks serves the same bytes first. `--at` and
   `--next-slot` read the channel's rolling 24-hour quota and count its
-  pending items in that window. A failed send keeps the container as
-  `remote_ref`, and a person's resend of the same post within 24 hours
-  publishes it instead of making a new one.
+  pending items in that window. A failed send keeps the container as its
+  part's `ref`, and a resend of the same post within 24 hours of the
+  container's creation publishes it instead of making a new one.
   [threads-channel.md](threads-channel.md).
 - On `linkedin`, text counts UTF-16 units, 3,000 in all, before Kongkow
   escapes LinkedIn's reserved characters (a `#` that starts a word stays a
@@ -274,7 +286,8 @@ There is no `--target`, `--kind` or `--secret-ref`.
   costs 1 call plus 2 per image, and one that would pass 150, with the
   pending items due that UTC day on every channel with the same
   credential, is `QUOTA_REACHED`. A post call that gets no answer in time
-  is `TIMEOUT` and is never sent again by Kongkow. A dry run makes no
+  is `TIMEOUT`; LinkedIn gives no read of a member's posts, so Kongkow
+  sends it again only after a person's `--resume --yes`. A dry run makes no
   call. [linkedin-member-channel.md](linkedin-member-channel.md).
 - A `--protected` channel in `--to` makes the command person only.
 - On `mastodon`, a scheduled item is handed to the server's own scheduler
@@ -464,7 +477,7 @@ Records in `data`:
 |---|---|
 | channel | `name`, `provider`, the provider's own field (`chat`, `server`, `dir`, `media_base` or `visibility`), `member` (linkedin), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
 | post | `name`, `title`, `body`, `media`, `alt`, `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
-| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `remote_ref`, `remote_ref_at`, `remote_digest` (threads only: the container of a send that may be published on a resend), `created_at`, `updated_at` |
+| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `parts` (each send: one for a single post, with `n`, `status`, `remote_id`, `url`, its handle `rkey`, `key`, `path` or `ref`, `sent_digest`, `tried_at`, `first_tried_at`, `handle_at`, `checked_at`, `check`), `created_at`, `updated_at` |
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |
 | bookmark | `name`, `url`, `title`, `tags`, `notes`, `created_at`, `updated_at` |

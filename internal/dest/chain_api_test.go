@@ -28,6 +28,9 @@ import (
 //     Idempotency-Key gives the first status again.
 //   - POST /api/v2/media: a MediaAttachment with its id
 //     (https://docs.joinmastodon.org/methods/media/).
+//   - GET /api/v1/accounts/verify_credentials: the account with its id;
+//     GET /api/v1/accounts/:id/statuses: the account's own statuses,
+//     newest first, an array of Status (https://docs.joinmastodon.org/methods/accounts/).
 type social struct {
 	t    *testing.T
 	srv  *httptest.Server
@@ -41,6 +44,7 @@ type social struct {
 	posts                         int
 	rkeys                         map[string]string // rkey -> cid
 	keys                          map[string]string // Idempotency-Key -> status id
+	own                           []string          // pages of the own statuses, in turn
 }
 
 type socialReq struct {
@@ -131,6 +135,16 @@ func (s *social) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Fprintf(w, `{"uri":"at://%s/app.bsky.feed.post/%s","cid":%q,"value":{}}`, s.did, rkey, cid)
+	case "/api/v1/accounts/verify_credentials":
+		_, _ = w.Write([]byte(`{"id":"42","acct":"me"}`))
+	case "/api/v1/accounts/42/statuses":
+		s.mu.Lock()
+		page := "[]"
+		if len(s.own) > 0 {
+			page, s.own = s.own[0], s.own[1:]
+		}
+		s.mu.Unlock()
+		_, _ = w.Write([]byte(page))
 	case "/xrpc/com.atproto.identity.resolveHandle":
 		_, _ = w.Write([]byte(`{"did":"did:plc:friend"}`))
 	case "/api/v1/statuses":
@@ -376,7 +390,7 @@ func TestChainImagesAndCardOnPartOneOnly(t *testing.T) {
 	}
 	// a Bluesky card would be built from part 2's link if it were asked:
 	// the parts after the first go with NoCard
-	l, _ := chainLink(skyChannel(), partsOf(2), 0, "", false)
+	l, _ := chainLink(skyChannel(), partsOf(2), 0, false)
 	if l.ParentURI != "" {
 		t.Fatal("part 1 has a parent")
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sgnd/kongkow/internal/dest"
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
 )
@@ -21,6 +22,9 @@ func setupJobs(t *testing.T) string {
 	t.Setenv("KONGKOW_HOME", home)
 	store.Close()
 	t.Cleanup(store.Close)
+	// no test reads a network: a check of a lost answer cannot tell,
+	// unless a test says otherwise
+	stubCheck(t, &dest.Checked{Outcome: dest.Unclear, Why: "the test stand-in reads nothing"})
 	outDir := filepath.Join(home, "out")
 	if err := os.MkdirAll(outDir, 0o700); err != nil {
 		t.Fatal(err)

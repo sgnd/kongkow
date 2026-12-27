@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/sgnd/kongkow/internal/store"
 )
@@ -64,15 +65,24 @@ func TestPublishFileNeverOverwrites(t *testing.T) {
 	}
 }
 
-func TestWriteNewNumbersTakenNames(t *testing.T) {
-	base := filepath.Join(t.TempDir(), "20261118T112616Z_hello")
-	p1, err1 := writeNew(base, ".md", []byte("one"))
-	p2, err2 := writeNew(base, ".md", []byte("two"))
-	if err1 != nil || err2 != nil {
-		t.Fatal(err1, err2)
+// FilePath numbers a taken name, and writeAt never writes over a file.
+func TestFilePathNumbersTakenNames(t *testing.T) {
+	dir := t.TempDir()
+	d := &store.Channel{Name: "f", Provider: store.File, Dir: dir}
+	now := time.Date(2026, 11, 18, 11, 26, 16, 0, time.UTC)
+	p1, err := FilePath(d, "hello", now)
+	if err != nil || writeAt(p1, []byte("one")) != nil {
+		t.Fatal(err)
 	}
-	if p1 != base+".md" || p2 != base+"_2.md" {
+	p2, err := FilePath(d, "hello", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1 != filepath.Join(dir, "20261118T112616Z_hello.md") || p2 != filepath.Join(dir, "20261118T112616Z_hello_2.md") {
 		t.Fatalf("paths %q %q", p1, p2)
+	}
+	if err := writeAt(p1, []byte("two")); err == nil {
+		t.Fatal("wrote over a file")
 	}
 	if b, _ := os.ReadFile(p1); string(b) != "one" {
 		t.Fatalf("first file was overwritten: %q", b)

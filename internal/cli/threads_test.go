@@ -260,7 +260,7 @@ func TestThreadsResendReusesTheContainer(t *testing.T) {
 	for _, it := range st.Items {
 		first = it
 	}
-	if first.RemoteRef != "90123" || first.RemoteRefAt.IsZero() || first.RemoteDigest == "" {
+	if len(first.Parts) != 1 || first.Parts[0].Ref != "90123" || first.Parts[0].HandleAt.IsZero() || first.Parts[0].SentDigest == "" {
 		t.Fatalf("item %+v", first)
 	}
 	run(t, out.ExitError, "post", "publish", "n1", "--to", "th")
@@ -271,8 +271,8 @@ func TestThreadsResendReusesTheContainer(t *testing.T) {
 	// older than 24 hours: a new container
 	if err := store.Update(func(s *store.State) error {
 		for _, it := range s.Items {
-			if it.RemoteRef != "" {
-				it.RemoteRefAt = time.Now().Add(-25 * time.Hour)
+			if len(it.Parts) == 1 && it.Parts[0].Ref != "" {
+				it.Parts[0].HandleAt = time.Now().Add(-25 * time.Hour)
 			}
 		}
 		return nil
