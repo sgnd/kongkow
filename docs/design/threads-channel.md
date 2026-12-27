@@ -190,6 +190,10 @@ but only while `remote_digest` still matches: a container holds the text
 and images it was made with, so a post edited since then gets a new one. A container is never older than
 24 hours when reused: after that Meta marks it `EXPIRED`.
 
+Before the first release, the repeated `threads_publish` with the same
+`creation_id` is checked once by hand against a tester profile: it must
+return the existing post and not post twice.
+
 `auto_publish_text` would publish a text post in one call, but leaves no
 container to retry with, so Kongkow does not use it.
 

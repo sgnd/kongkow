@@ -61,9 +61,10 @@ var (
 )
 
 // SaveRefreshed writes a refreshed token over the old one of credential
-// ref (provider and host as it was read with) and records it in the audit
+// ref (provider and host as it was read with, read the UpdatedAt of the
+// value that was refreshed) and records it in the audit
 // log, without the value. The CLI sets it; nil skips the refresh.
-var SaveRefreshed func(ref, provider, host, value string, expires time.Time) error
+var SaveRefreshed func(ref, provider, host, value string, read, expires time.Time) error
 
 // threadsID is what a Threads user, container or media ID holds.
 var threadsID = regexp.MustCompile(`^[0-9]{1,32}$`)
@@ -543,7 +544,7 @@ func threadsLogin(ctx context.Context, d *store.Channel, resolve ResolveToken) (
 	tok, exp, err := threadsRefresh(ctx, login.Value)
 	if err == nil {
 		host, _ := CredentialHost(d)
-		err = SaveRefreshed(d.Credential, d.Provider, host, tok, exp)
+		err = SaveRefreshed(d.Credential, d.Provider, host, tok, login.UpdatedAt, exp)
 	}
 	if err != nil {
 		return login, login.UpdatedAt, "the token refresh failed, the old token was used: " + out.Plain(err), nil

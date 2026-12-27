@@ -152,7 +152,11 @@ func TestThreadsRefreshIsAudited(t *testing.T) {
 	threadsHome(t)
 	host, _ := dest.CredentialHost(&store.Channel{Provider: store.Threads})
 	exp := time.Now().Add(60 * 24 * time.Hour)
-	if err := saveRefreshed("credential:th", store.Threads, host, "REFRESHED-TOKEN-VALUE", exp); err != nil {
+	read, err := vault.ResolveFor("credential:th", store.Threads, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveRefreshed("credential:th", store.Threads, host, "REFRESHED-TOKEN-VALUE", read.UpdatedAt, exp); err != nil {
 		t.Fatal(err)
 	}
 	c, err := vault.ResolveFor("credential:th", store.Threads, host)
@@ -396,5 +400,17 @@ func TestSplitExchange(t *testing.T) {
 	}
 	if _, _, err := splitExchange(strings.NewReader("a\nb\nc\n")); err == nil {
 		t.Fatal("three lines passed")
+	}
+}
+
+// edit checks a new media base, before the state lock, and keeps it as a
+// folder address; a refused one changes nothing.
+func TestThreadsEditMediaBase(t *testing.T) {
+	threadsHome(t)
+	run(t, 0, "channel", "threads", "edit", "th", "--media-base", "https://img.example.com/new", "--yes")
+	run(t, out.ExitUsage, "channel", "threads", "edit", "th", "--media-base", "http://img.example.com/x", "--yes")
+	st, _ := store.Load()
+	if c := st.Channels["th"]; c.MediaBase != "https://img.example.com/new/" {
+		t.Fatalf("media base %q", c.MediaBase)
 	}
 }
