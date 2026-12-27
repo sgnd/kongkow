@@ -84,12 +84,12 @@ func pending(d *sealdb.DB) error {
 	if err != nil || n >= sealdb.Format {
 		return err
 	}
-	kept, moves := backupDir+"/"+keptTree, movedCounts(counts)
+	kept, moves := out.Sayf("%s/%s", backupDir, keptTree), movedCounts(counts)
 	if n >= 3 {
-		kept, moves = backupParts+"/"+keptTree, out.Sayf("the sends of %s move to parts", countOf(items, "scheduled item"))
+		kept, moves = out.Sayf("%s/%s", backupParts, keptTree), out.Sayf("the sends of %s move to parts", countOf(items, "scheduled item"))
 	}
 	return out.Errf(out.ExitConflict, "MIGRATION_PENDING",
-		out.Sayf("run `kongkow doctor` once without --dry-run: it moves the store and keeps the old one in %s in the data folder", out.Said(kept)),
+		out.Sayf("run `kongkow doctor` once without --dry-run: it moves the store and keeps the old one in %s in the data folder", kept),
 		"this store was made by an older kongkow; the first command without --dry-run moves it to this version (%s), so a dry run cannot show its result",
 		moves)
 }

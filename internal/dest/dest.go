@@ -276,6 +276,11 @@ func FilePath(d *store.Channel, name string, now time.Time) (string, error) {
 	if dir == "" {
 		return "", out.Errorf("a file channel needs --dir DIR")
 	}
+	// the folder first: a folder that cannot be made says so, not every
+	// name tried in it
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
 	name = sanitizeFile(name)
 	if name == "" {
 		name = "post"
@@ -286,8 +291,12 @@ func FilePath(d *store.Channel, name string, now time.Time) (string, error) {
 		if i > 1 {
 			path = base + "_" + strconv.Itoa(i) + ".md"
 		}
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		_, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
 			return path, nil
+		case err != nil:
+			return "", err
 		}
 	}
 	return "", out.Errorf("%s.md and 1000 numbered names after it already exist", base)

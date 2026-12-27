@@ -297,7 +297,7 @@ func checkLost(ctx context.Context) error {
 		}
 		chk, err := checkSend(ctx, c, content, *p)
 		if err != nil {
-			chk = &dest.Checked{Outcome: dest.Unclear, Why: out.Said(dest.Redact(out.Plain(err)))}
+			chk = &dest.Checked{Outcome: dest.Unclear, Why: out.Sayf("%s", dest.Redact(out.Plain(err)))}
 		}
 		if err := noteCheck(it.ID, p.N, chk); err != nil {
 			return err
