@@ -42,7 +42,7 @@ No new credential, permission or setting.
 ```
 kongkow post publish NAME --to CHANNEL     # a slow-down now leaves the item waiting
 kongkow schedule list --status waiting     # what waits, and until when
-kongkow schedule retry ID                      # send a waiting item again, once its time has come
+kongkow schedule retry ID                  # send a waiting item again, once its time has come
 kongkow schedule remove ID                 # give up on a waiting item
 kongkow schedule start                     # sends waiting items when their time comes
 ```
@@ -122,6 +122,7 @@ reading) is a lost answer and stays `unknown`, as today (`dialOrLost`,
 | Seconds | Digits only, no sign; parsed into an int64 with an overflow check |
 | A date | `Retry-After` as an HTTP date; `X-RateLimit-Reset` as RFC 3339 / ISO 8601; a date in the past counts as "now" |
 | `ratelimit-reset` | Digits only. A value of 1,000,000,000 or more is a Unix time in seconds; a smaller one is seconds from now (the unit is not stated; see "Not verified") |
+| Telegram `retry_after` | A JSON integer of seconds in `parameters`, read with the body (the 1 MiB cap of `tgCall`); 0 to 86,400 accepted, a negative, fractional, string or larger value is ignored and the backoff used |
 | Meta minutes | `estimated_time_to_regain_access` as a whole number of minutes, 0 to 1,440; the highest across entries counts |
 | Margin | 5 seconds are added to any time a network gives |
 | Floor | At least 30 seconds from now |
@@ -179,7 +180,9 @@ A slow-down is about the account or the app, not one post. While a
 part waits, other sends that would meet the same limit wait too:
 
 - the scheduler sends no due item to a channel, or to a channel with the
-  same credential, while one of its items waits; the due item stays
+  same credential (two channels whose `credential` field holds the same
+  `credential:NAME`; a channel with an empty `credential`, such as a
+  folder, shares with none), while one of its items waits; the due item stays
   `pending` and nothing in the store changes;
 - a new `post publish` to such a channel is `QUOTA_REACHED` before
   anything is sent, its hint naming the time; `--at` and `--next-slot`
@@ -192,11 +195,11 @@ The wait of a channel is read from its waiting items (the latest
 
 | Check | Rule | Error |
 |---|---|---|
-| Item state | `schedule retry` takes only a `waiting` item | `SCHEDULE_NOT_PENDING` for `pending`, `done`, `cancelled`, `running` |
-| A lost answer | An item whose part is `unknown` is never retried | `CONFIRM_REQUIRED`, hint `post publish NAME --to CHANNEL --resume` |
+| Item state | `schedule retry` takes a `waiting` item, and a `failed` item that ended on a slow-down at the cap: its last part (the first not `sent`) is `failed` with `waits` at 5 or more. `waits` is cleared by any other outcome, so it marks only a slow-down ending | `SCHEDULE_NOT_PENDING` for `pending`, `done`, `cancelled`, `running`, and for every other `failed` item (a refused token, a wrong text, a part `not_sent`) |
+| A lost answer | An item whose last part is `unknown` is never retried; this check runs before the item state check | `CONFIRM_REQUIRED`, hint `post publish NAME --to CHANNEL --resume` |
 | Too early | `wait_until` not yet passed | `QUOTA_REACHED`, hint with the time; the item stays waiting |
 | Changed post | The post's digest differs from `sent_digest` (single post) or `parts_digest` (chain) | `CONFIRM_REQUIRED`, as `--resume` |
-| Protected channel | The item's `approved` digest must still match, as the scheduler checks today (`unapproved`) | `PROTECTED_CHANNEL` |
+| Protected channel | The item's `approved` digest must still match, as the scheduler checks today (`unapproved`). A send-now to a protected channel (a person's `post publish --yes` with no time flag) records `approved` on its item too, as `addItems` does for `--at`; today only `addItems` and `schedule edit` set it, so a waiting send-now would fail the scheduler's check | `PROTECTED_CHANNEL` |
 | Quota pre-checks | The Threads quota read, the LinkedIn day count and the Facebook and Instagram usage run again before the retry, as before any send | `QUOTA_REACHED`, the item stays waiting with the new time |
 | Mastodon held by the server | An item with `held_by: server` never waits locally; the server schedules it | none |
 
@@ -258,7 +261,10 @@ answer and no `--resume`.
 Each round, after the due pending items:
 
 1. Pick `waiting` items whose `wait_until` has passed, oldest first, at
-   most one per channel (and per credential).
+   most one per channel (and per credential). These go before the due
+   pending items of the round: in the round where a channel's wait ends,
+   its waiting item is sent and that channel's (and its credential's)
+   pending items wait one more round.
 2. Claim each as `runItem` claims a pending one: `waiting` to `running`
    in one store write, so two schedulers cannot both send it
    (`SCHEDULER_RUNNING` keeps one per home anyway).
@@ -277,7 +283,8 @@ about parts that may be live, and a waiting part is known not to be.
 A chain with an `unknown` part still waits for a person.
 
 A pending item whose due time falls inside a channel's wait stays
-`pending` and goes on the first round after the wait.
+`pending`. It goes on the round after the one that sends the channel's
+waiting item, so the network sees one send at a time after a wait.
 
 ## Code shape for the builder
 
@@ -337,7 +344,10 @@ the doc it mimics in a comment.
 4. Time parsing: `Retry-After` as seconds and as an HTTP date; a date in
    the past; a negative, non-digit, 65-byte or overflowing value (ignored,
    backoff used); `ratelimit-reset` as a Unix time and as seconds;
-   `X-RateLimit-Reset` as ISO 8601; Meta minutes 0, 12, 5000 (clamped).
+   `X-RateLimit-Reset` as ISO 8601; Meta minutes 0, 12, 5000 (clamped);
+   Telegram `retry_after` 37 (37 seconds plus the margin) and 0 (the
+   30-second floor); 86,401, -5, 1.5 and "37" are ignored and the backoff
+   is used.
 5. Clamp: a time under 30 seconds becomes 30; over 24 hours becomes 24
    hours and the reason says so.
 6. Backoff: 5, 10, 20, 40, 80 minutes, within the 10% spread; the 1-hour
@@ -345,9 +355,12 @@ the doc it mimics in a comment.
 7. Cap: the 5th slow-down in a row ends `failed`; a person's `schedule retry`
    grants 5 more; an agent's gets `NEEDS_PERSON`.
 8. `schedule retry`: before `wait_until` gives `QUOTA_REACHED` and no
-   request; after it sends once; on `pending`, `done`, `cancelled` gives
-   `SCHEDULE_NOT_PENDING`; on an `unknown` part gives
-   `CONFIRM_REQUIRED` and no request.
+   request; after it sends once; a `failed` item whose last part is
+   `failed` with `waits` 5 is sent by a person; on `pending`, `done`,
+   `cancelled`, `running`, and on a `failed` item that ended otherwise (a
+   refused token, `POST_TOO_LONG`, a part `failed` with `waits` 0 to 4,
+   a part `not_sent`) gives `SCHEDULE_NOT_PENDING`; on an `unknown` last
+   part gives `CONFIRM_REQUIRED` and no request.
 9. `schedule retry` on a protected channel: an agent is refused; a person
    needs `--yes`; a changed post after approval is `PROTECTED_CHANNEL`.
 10. A changed post since the send gives `CONFIRM_REQUIRED`.
@@ -373,6 +386,14 @@ the doc it mimics in a comment.
     of them.
 18. Section 6: the person/agent table names `schedule retry` (the existing
     test that walks every command path).
+19. Protected send-now: a person's `post publish --yes` with no time flag
+    to a protected channel gets a 429; the item is `waiting` with
+    `approved` set; the scheduler sends it after `wait_until` without
+    `PROTECTED_CHANNEL`; a post changed in between is refused.
+20. Order after a wait: in the round where a channel's `wait_until`
+    passes, its waiting item is sent and its due pending item (and one on
+    a channel with the same `credential`) is sent the round after; a
+    channel with an empty `credential` is not held by another's wait.
 
 ## Left out, and why
 
