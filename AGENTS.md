@@ -71,6 +71,14 @@ flag on the command line.
 - `kongkow channel file rename`: Rename a file channel in every scheduled item and group
 - `kongkow channel file show`: Show one file channel
 - `kongkow channel file test`: Check that the folder is there and Kongkow may write in it
+- `kongkow channel linkedin add`: Add a linkedin channel
+- `kongkow channel linkedin edit`: Change some fields of a linkedin channel
+- `kongkow channel linkedin info`: Read the account and its limits from the linkedin network; changes nothing
+- `kongkow channel linkedin list`: List the linkedin channels
+- `kongkow channel linkedin remove`: Forget a linkedin channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel linkedin rename`: Rename a linkedin channel in every scheduled item and group
+- `kongkow channel linkedin show`: Show one linkedin channel; its credential by name, never a value
+- `kongkow channel linkedin test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel mastodon add`: Add a mastodon channel
 - `kongkow channel mastodon edit`: Change some fields of a mastodon channel
 - `kongkow channel mastodon feed`: Read the newest posts of the account's home timeline on mastodon; changes nothing
