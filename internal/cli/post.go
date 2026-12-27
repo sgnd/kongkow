@@ -619,7 +619,11 @@ LinkedIn makes no card from a link, and Kongkow counts its calls per
 token: a post that would pass LinkedIn's 150 calls of the UTC day, with the
 posts scheduled that day on channels of the same token, is refused with
 QUOTA_REACHED. A LinkedIn post that got no answer in time is never sent
-again by Kongkow: it may be on LinkedIn.`,
+again by Kongkow: it may be on LinkedIn. A Facebook text post sends its
+first link to Meta for a preview (--no-card keeps it in the text only); a
+post with images gets no preview. Kongkow sends no Facebook write while
+Meta reports 95% or more of the Page's call budget used, and never sends a
+Facebook post again after a timeout: it may be on the Page.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -685,7 +689,7 @@ again by Kongkow: it may be on LinkedIn.`,
 	c.Flags().StringVar(&at, "at", "", "send at this time (RFC 3339 or 2006-01-02 15:04, local)")
 	c.Flags().BoolVar(&nextSlot, "next-slot", false, "send at the next free slot of each channel")
 	c.Flags().BoolVar(&noSignature, "no-signature", false, "send without the channels' signatures")
-	c.Flags().BoolVar(&noCard, "no-card", false, "send a Bluesky post without a link card")
+	c.Flags().BoolVar(&noCard, "no-card", false, "send a Bluesky post without a link card, and a Facebook post without its link preview")
 	return depends(c)
 }
 
@@ -718,6 +722,10 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 				}
 			case store.LinkedIn:
 				if detail, err = dest.LinkedInPlan(c, content); err != nil {
+					return err
+				}
+			case store.Facebook:
+				if detail, err = dest.FacebookPlan(c, content); err != nil {
 					return err
 				}
 			}

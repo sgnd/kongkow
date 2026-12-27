@@ -350,38 +350,48 @@ type tokenFacts struct {
 	Scopes           []string
 }
 
-// threadsDebug asks Meta about tok. Meta's endpoint takes the token in the
-// query (input_token), so the address of this one request is never shown:
-// errors name the host and the path only.
-func threadsDebug(ctx context.Context, tok string) (*tokenFacts, error) {
-	var res struct {
-		Data struct {
-			IsValid             bool        `json:"is_valid"`
-			IssuedAt            json.Number `json:"issued_at"`
-			ExpiresAt           json.Number `json:"expires_at"`
-			DataAccessExpiresAt json.Number `json:"data_access_expires_at"`
-			Scopes              []string    `json:"scopes"`
-		} `json:"data"`
-	}
-	path := "/" + threadsVersion + "/debug_token"
-	u := threadsBase + path + "?" + url.Values{"input_token": {tok}}.Encode()
-	if _, err := threadsDo(ctx, http.MethodGet, u, threadsBase+path, nil, tok, &res, false); err != nil {
-		return nil, err
-	}
-	f := &tokenFacts{Valid: res.Data.IsValid}
+// debugAnswer is the answer of Meta's debug_token.
+// https://developers.facebook.com/docs/facebook-login/guides/access-tokens/debugging
+type debugAnswer struct {
+	Data struct {
+		IsValid             bool        `json:"is_valid"`
+		IssuedAt            json.Number `json:"issued_at"`
+		ExpiresAt           json.Number `json:"expires_at"`
+		DataAccessExpiresAt json.Number `json:"data_access_expires_at"`
+		Scopes              []string    `json:"scopes"`
+	} `json:"data"`
+}
+
+// facts is what the answer says: times as UTC, zero when absent, and at
+// most 64 cleaned scopes.
+func (a *debugAnswer) facts() *tokenFacts {
+	f := &tokenFacts{Valid: a.Data.IsValid}
 	stamp := func(n json.Number) time.Time {
 		if s, err := n.Int64(); err == nil && s > 0 {
 			return time.Unix(s, 0).UTC()
 		}
 		return time.Time{}
 	}
-	f.IssuedAt, f.ExpiresAt, f.DataAccessExpiry = stamp(res.Data.IssuedAt), stamp(res.Data.ExpiresAt), stamp(res.Data.DataAccessExpiresAt)
-	for _, s := range res.Data.Scopes {
+	f.IssuedAt, f.ExpiresAt, f.DataAccessExpiry = stamp(a.Data.IssuedAt), stamp(a.Data.ExpiresAt), stamp(a.Data.DataAccessExpiresAt)
+	for _, s := range a.Data.Scopes {
 		if s = cleanFeedText(s, true); s != "" && len(f.Scopes) < 64 {
 			f.Scopes = append(f.Scopes, s)
 		}
 	}
-	return f, nil
+	return f
+}
+
+// threadsDebug asks Meta about tok. Meta's endpoint takes the token in the
+// query (input_token), so the address of this one request is never shown:
+// errors name the host and the path only.
+func threadsDebug(ctx context.Context, tok string) (*tokenFacts, error) {
+	var res debugAnswer
+	path := "/" + threadsVersion + "/debug_token"
+	u := threadsBase + path + "?" + url.Values{"input_token": {tok}}.Encode()
+	if _, err := threadsDo(ctx, http.MethodGet, u, threadsBase+path, nil, tok, &res, false); err != nil {
+		return nil, err
+	}
+	return res.facts(), nil
 }
 
 // shortLived says whether facts describe a one-hour token.

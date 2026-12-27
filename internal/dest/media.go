@@ -39,7 +39,7 @@ type image struct {
 
 // uploadsMedia reports whether d's network gets real image uploads.
 func uploadsMedia(d *store.Channel) bool {
-	return d.Provider == store.Mastodon || d.Provider == store.Bluesky || d.Provider == store.LinkedIn
+	return d.Provider == store.Mastodon || d.Provider == store.Bluesky || d.Provider == store.LinkedIn || d.Provider == store.Facebook
 }
 
 // takesImages reports whether d's network shows a post's images: uploaded,
@@ -100,6 +100,9 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 		}
 		if d.Provider == store.LinkedIn && !linkedinTypes[typ] {
 			return nil, out.Errorf("media %s is %s; linkedin takes only JPEG, PNG and GIF images", p, typ)
+		}
+		if d.Provider == store.Facebook && !facebookTypes[typ] {
+			return nil, out.Errorf("media %s is %s; Kongkow sends only JPEG, PNG and GIF images to facebook", p, typ)
 		}
 		if !imageTypes[typ] {
 			return nil, out.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)

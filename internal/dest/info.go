@@ -34,6 +34,10 @@ type Info struct {
 	APIVersion  string `json:"api_version,omitempty"`
 	ImagePixels int    `json:"image_pixels,omitempty"`
 	Visibility  string `json:"visibility,omitempty"`
+	// Facebook: the share of the Page's call budget Meta reports used, and
+	// a warning when it is high.
+	Usage   *Usage `json:"usage,omitempty"`
+	Warning string `json:"warning,omitempty"`
 }
 
 // AccountInfo asks the network of d for its account and limits. It reads
@@ -65,6 +69,8 @@ func accountInfo(ctx context.Context, d *store.Channel, resolve ResolveToken) (*
 		return threadsInfo(ctx, d, resolve)
 	case store.LinkedIn:
 		return linkedinInfo(ctx, d, resolve)
+	case store.Facebook:
+		return facebookInfo(ctx, d, resolve)
 	case store.Bluesky:
 		s, err := bskyLogin(ctx, d, resolve)
 		if err != nil {

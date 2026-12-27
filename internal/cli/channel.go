@@ -37,6 +37,7 @@ var providers = []provider{
 		"the public https folder your images are already in, like https://media.example.com/k/; Threads fetches each image from there", true, threadsSetup},
 	{store.LinkedIn, "LinkedIn profiles, through your own LinkedIn app", "visibility",
 		"who sees each post: public or connections (public when absent)", true, linkedinSetup},
+	{store.Facebook, "Facebook Pages, through your own Meta app", "", "", false, facebookSetup},
 	{store.File, "folders on this computer: each post becomes a Markdown file", "dir", "the folder posts are written to; a relative one is kept as a full path", false, ""},
 }
 
@@ -84,6 +85,37 @@ kongkow credential token edit NAME. A token with other scopes ends the
 earlier ones. Kongkow never asks for the app's client secret. It counts
 its calls per token: LinkedIn takes 150 a day per member, reset at
 midnight UTC, and a post costs 1 call plus 2 per image.`
+
+// facebookSetup is what `channel facebook add --help` says a person does
+// in Meta first; Kongkow cannot do these steps.
+const facebookSetup = `Before you add a Facebook channel, do these steps in Meta once:
+
+  1. Create a Meta app of the Business type, or reuse your Threads app, and
+     add the permissions pages_show_list, pages_read_engagement,
+     pages_manage_posts and pages_read_user_content, and for messages
+     pages_manage_metadata and pages_messaging:
+     https://developers.facebook.com/docs/graph-api/reference/page/feed/
+     https://developers.facebook.com/docs/messenger-platform/conversations
+  2. Be an admin of the Page, or hold the tasks CREATE_CONTENT, MANAGE,
+     MODERATE and MESSAGING on it, and hold a role on the app:
+     https://developers.facebook.com/docs/pages-api/posts
+  3. Make a short-lived user access token for the app with those
+     permissions in the Graph API Explorer, then add it:
+       kongkow credential token add NAME --provider facebook --exchange --page PAGE_ID
+     The command asks for the token, the app ID and the app secret. It
+     swaps the token for a long-lived one, asks Meta for the Page's own
+     token and stores only that. The user tokens and the secret are never
+     stored. Leave "Require App Secret" off in the app's settings.
+  4. Add the channel: kongkow channel facebook add NAME --credential NAME
+
+A Page token has no expiry date, though Meta ends it when a password
+changes or a role or the app is removed. Without App Review the app has
+Standard Access: posting and reading the Page's feed work, and messages
+work only with people who hold a role on the app, Page or business.
+Reading and answering other people needs Advanced Access for
+pages_messaging, which you request in the App Dashboard (Business
+Verification; see https://developers.facebook.com/docs/graph-api/overview/access-levels).
+A reply is sent only within 24 hours of the person's last message.`
 
 func channelCmd() *cobra.Command {
 	c := &cobra.Command{
@@ -255,12 +287,24 @@ func findChannel(s *store.State, p, name string) (*store.Channel, error) {
 	return c, nil
 }
 
+// addDoes is the first line of `add --help`: what it checks and whether
+// it calls the network.
+func addDoes(provider string) string {
+	switch provider {
+	case store.LinkedIn:
+		return "Saves the channel after checking its flags. It asks LinkedIn once for the member of the token; `test` checks the rest."
+	case store.Facebook:
+		return "Saves the channel after checking its flags. It asks Meta once for the Page of the token; `test` checks the rest."
+	}
+	return "Saves the channel after checking its flags. It does not call the network: `test` does."
+}
+
 func channelAddCmd(p provider) *cobra.Command {
 	var f channelFlags
 	c := &cobra.Command{
 		Use:   "add NAME",
 		Short: "Add a " + p.name + " channel",
-		Long:  strings.TrimSpace("Saves the channel after checking its flags. It does not call the network: `test` does.\n\n" + p.long),
+		Long:  strings.TrimSpace(addDoes(p.name) + "\n\n" + p.long),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -311,6 +355,12 @@ func channelAddCmd(p provider) *cobra.Command {
 			// state lock is taken; a dry run calls nothing
 			if p.name == store.LinkedIn && !g.dryRun {
 				if ch.Member, err = linkedinMember(cmd.Context(), ch); err != nil {
+					return err
+				}
+			}
+			// Facebook: the Page of the token, read once, the same way
+			if p.name == store.Facebook && !g.dryRun {
+				if ch.Page, err = facebookPage(cmd.Context(), ch); err != nil {
 					return err
 				}
 			}
@@ -468,12 +518,14 @@ type testRow struct {
 	Scopes           []string    `json:"scopes,omitempty"`
 	Member           string      `json:"member,omitempty"`
 	CallsToday       *dest.Quota `json:"calls_today,omitempty"`
+	// Facebook: the share of the Page's call budget Meta reports used.
+	Usage *dest.Usage `json:"usage,omitempty"`
 }
 
 // fromResult copies what a test found into r.
 func (r *testRow) fromResult(res *dest.Result) {
 	r.OK, r.Detail, r.To, r.Warning, r.Scopes = true, res.Detail, res.To, res.Warning, res.Scopes
-	r.Member, r.CallsToday = res.Member, res.CallsToday
+	r.Member, r.CallsToday, r.Usage = res.Member, res.CallsToday, res.Usage
 	if !res.TokenExpiresAt.IsZero() {
 		t := res.TokenExpiresAt
 		r.TokenExpiresAt = &t
@@ -510,6 +562,9 @@ func (r testRow) Text(w *out.Lines) {
 		}
 		if q := r.CallsToday; q != nil {
 			w.Linef("  calls_today %d of %d (%s)", q.Used, q.Total, q.Window)
+		}
+		if u := r.Usage; u != nil {
+			w.Linef("  usage  %d%% of the Page's 24-hour call budget (from Meta's header)", u.Most())
 		}
 		if r.Warning != "" {
 			w.Linef("  warning: %s", r.Warning)
@@ -550,6 +605,12 @@ var linkedinMember = func(ctx context.Context, c *store.Channel) (string, error)
 	return dest.LinkedInMember(ctx, c, vault.ResolveFor)
 }
 
+// facebookPage reads the Page of a Facebook channel's token. Tests
+// replace it.
+var facebookPage = func(ctx context.Context, c *store.Channel) (*store.Page, error) {
+	return dest.FacebookPage(ctx, c, vault.ResolveFor)
+}
+
 // checkMediaBase checks a Threads --media-base. Tests replace it: it
 // resolves the host.
 var checkMediaBase = dest.CheckMediaBase
@@ -584,6 +645,21 @@ func channelEditCmd(p provider) *cobra.Command {
 					return err
 				}
 			}
+			// Facebook: the Page of the new token, read before the state
+			// lock is taken
+			var page *store.Page
+			if p.name == store.Facebook && changed("credential") && f.credential != "" && !g.dryRun {
+				if err := checkCredentialName(f.credential); err != nil {
+					return err
+				}
+				probe := &store.Channel{Name: name, Provider: p.name, Credential: vault.Ref(f.credential)}
+				if err := checkChannel(probe); err != nil {
+					return err
+				}
+				if page, err = facebookPage(cmd.Context(), probe); err != nil {
+					return err
+				}
+			}
 			err = store.Update(func(s *store.State) error {
 				ch, err := findChannel(s, p.name, name)
 				if err != nil {
@@ -605,7 +681,7 @@ func channelEditCmd(p provider) *cobra.Command {
 				if changed("credential") {
 					// the member belongs to the old token: the next send
 					// reads it again
-					ch.Credential, ch.Member = "", ""
+					ch.Credential, ch.Member, ch.Page = "", "", page
 					if f.credential != "" {
 						if err := checkCredentialName(f.credential); err != nil {
 							return err
@@ -800,7 +876,11 @@ type infoResult struct {
 
 func (r infoResult) Text(w *out.Lines) {
 	w.Linef("%s  %s", store.ShowName(r.Channel), r.Account)
-	w.Linef("text: at most %d characters", r.TextLimit)
+	if r.TextLimit == 0 {
+		w.Fixed("text: no limit documented\n")
+	} else {
+		w.Linef("text: at most %d characters", r.TextLimit)
+	}
 	if r.Images == 0 {
 		w.Fixed("images: listed by path in the text\n")
 	} else {
@@ -837,6 +917,12 @@ func (r infoResult) Text(w *out.Lines) {
 	}
 	if len(r.Scopes) > 0 {
 		w.Linef("scopes: %s", out.List(r.Scopes))
+	}
+	if u := r.Usage; u != nil {
+		w.Linef("usage: %d%% (call_count), %d%% (total_time), %d%% (total_cputime)", u.CallCount, u.TotalTime, u.TotalCPUTime)
+	}
+	if r.Warning != "" {
+		w.Linef("warning: %s", r.Warning)
 	}
 }
 
@@ -889,10 +975,17 @@ func (r feedResult) Text(w *out.Lines) {
 	w.Linef("%s  %s", store.ShowName(r.Channel), countOf(len(r.Posts), "post"))
 	for _, p := range r.Posts {
 		w.Fixed("\n")
+		who := p.Author
+		if p.ByPage != nil { // a Page's feed: authors by name
+			who = p.AuthorName
+			if *p.ByPage {
+				who += " (the Page)"
+			}
+		}
 		if p.SharedBy != "" {
-			w.Linef("%s  %s  shared by %s", p.Author, p.CreatedAt, p.SharedBy)
+			w.Linef("%s  %s  shared by %s", who, p.CreatedAt, p.SharedBy)
 		} else {
-			w.Linef("%s  %s", p.Author, p.CreatedAt)
+			w.Linef("%s  %s", who, p.CreatedAt)
 		}
 		if p.ContentWarning != "" {
 			w.Linef("content warning: %s", p.ContentWarning)
@@ -908,6 +1001,15 @@ func (r feedResult) Text(w *out.Lines) {
 	}
 }
 
+// feedShort is the help line of `feed`: a Page has a feed, not a home
+// timeline.
+func feedShort(provider string) string {
+	if provider == store.Facebook {
+		return "Read the newest posts of the Page's feed on facebook: its own, visitors' and those that tag it; changes nothing"
+	}
+	return "Read the newest posts of the account's home timeline on " + provider + "; changes nothing"
+}
+
 // readFeed reads a page of a channel's home timeline. Tests replace it.
 var readFeed = func(ctx context.Context, c *store.Channel, limit int, cursor string) (*dest.Feed, error) {
 	return dest.ReadFeed(ctx, c, vault.ResolveFor, limit, cursor)
@@ -918,7 +1020,7 @@ func channelFeedCmd(p provider) *cobra.Command {
 	var cursor string
 	c := &cobra.Command{
 		Use:   "feed NAME",
-		Short: "Read the newest posts of the account's home timeline on " + p.name + "; changes nothing",
+		Short: feedShort(p.name),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := dest.CheckFeedArgs(p.name, limit, cursor); err != nil {

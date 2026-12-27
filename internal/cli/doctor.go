@@ -104,8 +104,11 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 			continue
 		}
 		why := threadsExpiry(res.TokenExpiresAt, res.DataAccessExpiresAt, time.Now())
-		if c.Provider == store.LinkedIn {
+		switch c.Provider {
+		case store.LinkedIn:
 			why = linkedinExpiry(res.TokenExpiresAt, time.Now())
+		case store.Facebook:
+			why = facebookExpiry(res.DataAccessExpiresAt, time.Now())
 		}
 		if why != "" {
 			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: why, warn: true})
@@ -130,6 +133,16 @@ func threadsExpiry(token, grant, now time.Time) out.Said {
 		return out.Sayf("the Threads token expires %s; %s", out.Time(token, "2006-01-02"), fix)
 	case !grant.IsZero() && grant.Sub(now) < threadsWarnBefore:
 		return out.Sayf("Meta's permission grant for the Threads token ends %s; %s", out.Time(grant, "2006-01-02"), fix)
+	}
+	return ""
+}
+
+// facebookExpiry says why a Facebook Page token needs a person soon:
+// Meta's data access for it ends within 7 days; "" when not.
+func facebookExpiry(grant, now time.Time) out.Said {
+	if !grant.IsZero() && grant.Sub(now) < threadsWarnBefore {
+		return out.Sayf("Meta's data access for the Facebook token ends %s; a person makes a new user token in the Graph API Explorer and runs `kongkow credential token edit NAME --exchange --page PAGE_ID`",
+			out.Time(grant, "2006-01-02"))
 	}
 	return ""
 }

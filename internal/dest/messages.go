@@ -54,6 +54,7 @@ type Messages struct {
 	Conversation string    `json:"conversation"`
 	Messages     []Message `json:"messages"`
 	NextCursor   string    `json:"next_cursor"`
+	Warning      string    `json:"warning,omitempty"`
 }
 
 // Reply is what a sent reply left on the network.
@@ -77,7 +78,9 @@ var bskyChatProxy = http.Header{"Atproto-Proxy": {"did:web:api.bsky.chat#bsky_ch
 
 // HasMessages says whether provider p has direct messages kongkow can read
 // and answer. Telegram has none: docs/design/direct-messages.md.
-func HasMessages(p string) bool { return p == store.Mastodon || p == store.Bluesky }
+func HasMessages(p string) bool {
+	return p == store.Mastodon || p == store.Bluesky || p == store.Facebook
+}
 
 // CheckMessagesArgs checks the arguments of a read before any call.
 func CheckMessagesArgs(provider, conversation string, limit int, cursor string) error {
@@ -93,14 +96,10 @@ func CheckMessagesArgs(provider, conversation string, limit int, cursor string) 
 	if cursor == "" {
 		return nil
 	}
-	if provider == store.Mastodon && conversation != "" {
-		return out.Errorf("mastodon reads a conversation whole; --cursor pages the list of conversations")
+	if (provider == store.Mastodon || provider == store.Facebook) && conversation != "" {
+		return out.Errorf("%s reads a conversation whole; --cursor pages the list of conversations", provider)
 	}
-	re := mastodonCursor
-	if provider == store.Bluesky {
-		re = blueskyCursor
-	}
-	if !re.MatchString(cursor) {
+	if !cursorRe(provider).MatchString(cursor) {
 		return out.Errorf("--cursor must be the next_cursor of the page before")
 	}
 	return nil
@@ -114,8 +113,11 @@ func checkConversation(provider, id string, need bool) error {
 		return nil
 	}
 	re := mastodonStatusID
-	if provider == store.Bluesky {
+	switch provider {
+	case store.Bluesky:
 		re = blueskyConvoID
+	case store.Facebook:
+		re = fbConvID
 	}
 	if !re.MatchString(id) {
 		return out.Errorf("--conversation must be the id of a conversation from `messages`")
@@ -166,8 +168,11 @@ func ReadConversations(ctx context.Context, d *store.Channel, resolve ResolveTok
 	if err := CheckMessagesArgs(d.Provider, "", limit, cursor); err != nil {
 		return nil, err
 	}
-	if d.Provider == store.Mastodon {
+	switch d.Provider {
+	case store.Mastodon:
 		return mastodonConversations(ctx, d, resolve, limit, cursor)
+	case store.Facebook:
+		return facebookConversations(ctx, d, resolve, limit, cursor)
 	}
 	return blueskyConversations(ctx, d, resolve, limit, cursor)
 }
@@ -180,8 +185,11 @@ func ReadMessages(ctx context.Context, d *store.Channel, resolve ResolveToken, c
 	if err := checkConversation(d.Provider, conversation, true); err != nil {
 		return nil, err
 	}
-	if d.Provider == store.Mastodon {
+	switch d.Provider {
+	case store.Mastodon:
 		return mastodonMessages(ctx, d, resolve, conversation, limit)
+	case store.Facebook:
+		return facebookMessages(ctx, d, resolve, conversation, limit)
 	}
 	return blueskyMessages(ctx, d, resolve, conversation, limit, cursor)
 }
@@ -193,8 +201,11 @@ func SendReply(ctx context.Context, d *store.Channel, resolve ResolveToken, conv
 		return nil, err
 	}
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
-	if d.Provider == store.Mastodon {
+	switch d.Provider {
+	case store.Mastodon:
 		return mastodonReply(ctx, d, resolve, conversation, text)
+	case store.Facebook:
+		return facebookReply(ctx, d, resolve, conversation, text)
 	}
 	return blueskyReply(ctx, d, resolve, conversation, text)
 }

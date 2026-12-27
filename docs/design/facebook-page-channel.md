@@ -1,7 +1,8 @@
 # Facebook Page channel (design)
 
-Status: spec, not built. Live proof waits for the account holder's Page.
-Read against Meta's Graph API and Messenger Platform docs on 2026-12-27.
+Status: built (on main, not yet in a release). Live proof waits for the
+account holder's Page. Read against Meta's Graph API and Messenger
+Platform docs on 2026-12-27.
 Issue: #101.
 
 ## Problem and goal

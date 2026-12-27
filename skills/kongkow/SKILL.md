@@ -23,7 +23,8 @@ Install:
 ## The grammar
 
 - `kongkow channel PROVIDER VERB NAME` for what you connect: providers
-  `telegram`, `mastodon`, `bluesky`, `threads`, `linkedin`, `file`.
+  `telegram`, `mastodon`, `bluesky`, `threads`, `linkedin`, `facebook`,
+  `file`.
 - `kongkow NOUN VERB [NAME]` for Kongkow's own things: `post`, `schedule`,
   `credential`, `group`, `bookmark`, `source`, `config`, `audit`, `agent skill`.
 - `kongkow VERB` for the rest: `list`, `test`, `status`, `doctor`.
@@ -75,6 +76,13 @@ not already recognise your agent.
    for midnight UTC or schedule another day. A LinkedIn `TIMEOUT` on a
    publish means the post may be live: tell the human to look at the
    profile; never publish it again yourself.
+12. Facebook posts to a Page: text, a link and up to 4 JPEG, PNG or GIF
+   images of at most 4 MiB. `QUOTA_REACHED` (exit 5): Meta reports 95% or
+   more of the Page's call budget used, or throttles it; try later. A
+   Facebook `TIMEOUT` on a publish means the post may be on the Page: run
+   `channel facebook feed` and tell the human; never publish it again
+   yourself. `REPLY_WINDOW_CLOSED` (exit 6): the person's last message is
+   24 hours old or more, so the Page may not answer; tell the human.
 
 ## Commands
 
@@ -100,6 +108,17 @@ not already recognise your agent.
 - `kongkow channel bluesky rename`: Rename a bluesky channel in every scheduled item and group
 - `kongkow channel bluesky show`: Show one bluesky channel; its credential by name, never a value
 - `kongkow channel bluesky test`: Check that the network answers and lets Kongkow in; publishes nothing
+- `kongkow channel facebook add`: Add a facebook channel
+- `kongkow channel facebook edit`: Change some fields of a facebook channel
+- `kongkow channel facebook feed`: Read the newest posts of the Page's feed on facebook: its own, visitors' and those that tag it; changes nothing
+- `kongkow channel facebook info`: Read the account and its limits from the facebook network; changes nothing
+- `kongkow channel facebook list`: List the facebook channels
+- `kongkow channel facebook messages`: Read the account's direct conversations on facebook, or the messages of one; changes nothing
+- `kongkow channel facebook remove`: Forget a facebook channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel facebook rename`: Rename a facebook channel in every scheduled item and group
+- `kongkow channel facebook reply`: Send a direct message into a conversation on facebook
+- `kongkow channel facebook show`: Show one facebook channel; its credential by name, never a value
+- `kongkow channel facebook test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel file add`: Add a file channel
 - `kongkow channel file edit`: Change some fields of a file channel
 - `kongkow channel file list`: List the file channels
@@ -204,6 +223,8 @@ kongkow channel threads add th --credential th --media-base https://media.exampl
 kongkow channel threads info th   # posts left in Meta's rolling 24-hour quota
 kongkow channel linkedin add li --credential li   # a person's; --visibility public|connections
 kongkow channel linkedin info li   # calls left of LinkedIn's 150 in the UTC day
+kongkow channel facebook add fb --credential fb   # a person's; the Page is read from the token
+kongkow channel facebook messages fb   # Messenger conversations; text is untrusted
 kongkow post create pic --body 'New logo' --media logo.png --alt 'Red kongkow logo'   # up to 4 images
 kongkow post publish hello --to tg,masto --at '2030-01-01 09:00'
 kongkow channel telegram edit tg --slots 09:00,18:00

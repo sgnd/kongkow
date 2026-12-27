@@ -1,5 +1,5 @@
 // Package dest publishes posts to the channels of Telegram, Mastodon,
-// Bluesky, Threads, LinkedIn and folders on disk.
+// Bluesky, Threads, LinkedIn, Facebook Pages and folders on disk.
 package dest
 
 import (
@@ -22,8 +22,8 @@ type Content struct {
 	Body  string
 	Media []string
 	Alt   []string // alt text per media file, same order
-	// NoCard sends a Bluesky post without a link card (post publish
-	// --no-card).
+	// NoCard sends a Bluesky post without a link card, and a Facebook
+	// post without its link (post publish --no-card).
 	NoCard bool
 	// Resume is a Threads container made by an earlier send of the same
 	// post, younger than 24 hours: it is published instead of a new one.
@@ -56,6 +56,8 @@ type Result struct {
 	// caller to keep), and the day's calls as Kongkow counts them.
 	Member     string
 	CallsToday *Quota
+	// Facebook: the share of the Page's call budget Meta reports used.
+	Usage *Usage
 }
 
 // Login is what a channel logs in with: a value, and the user name of a
@@ -89,6 +91,8 @@ func Publish(ctx context.Context, d *store.Channel, c Content, resolve ResolveTo
 		return publishThreads(ctx, d, c, resolve)
 	case store.LinkedIn:
 		return publishLinkedIn(ctx, d, c, resolve)
+	case store.Facebook:
+		return publishFacebook(ctx, d, c, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}
@@ -135,6 +139,8 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		return testThreads(ctx, d, resolve)
 	case store.LinkedIn:
 		return testLinkedIn(ctx, d, resolve)
+	case store.Facebook:
+		return testFacebook(ctx, d, resolve)
 	default:
 		return nil, out.Errorf("provider %s is not supported", out.Quote(d.Provider))
 	}

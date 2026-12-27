@@ -64,6 +64,17 @@ flag on the command line.
 - `kongkow channel bluesky rename`: Rename a bluesky channel in every scheduled item and group
 - `kongkow channel bluesky show`: Show one bluesky channel; its credential by name, never a value
 - `kongkow channel bluesky test`: Check that the network answers and lets Kongkow in; publishes nothing
+- `kongkow channel facebook add`: Add a facebook channel
+- `kongkow channel facebook edit`: Change some fields of a facebook channel
+- `kongkow channel facebook feed`: Read the newest posts of the Page's feed on facebook: its own, visitors' and those that tag it; changes nothing
+- `kongkow channel facebook info`: Read the account and its limits from the facebook network; changes nothing
+- `kongkow channel facebook list`: List the facebook channels
+- `kongkow channel facebook messages`: Read the account's direct conversations on facebook, or the messages of one; changes nothing
+- `kongkow channel facebook remove`: Forget a facebook channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel facebook rename`: Rename a facebook channel in every scheduled item and group
+- `kongkow channel facebook reply`: Send a direct message into a conversation on facebook
+- `kongkow channel facebook show`: Show one facebook channel; its credential by name, never a value
+- `kongkow channel facebook test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow channel file add`: Add a file channel
 - `kongkow channel file edit`: Change some fields of a file channel
 - `kongkow channel file list`: List the file channels

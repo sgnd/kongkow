@@ -355,6 +355,12 @@ func setCred(t *testing.T, name, value, provider string, server ...string) {
 		run(t, 0, "credential", "token", "add", name, "--provider", "threads")
 	case store.LinkedIn:
 		run(t, 0, "credential", "token", "add", name, "--provider", "linkedin")
+	case store.Facebook:
+		oldR, oldX := readFacebookExchange, facebookExchange
+		readFacebookExchange = func() (string, string, string, error) { return "SHORT-USER-TOKEN", "1234", "APP-SECRET-VALUE", nil }
+		facebookExchange = func(context.Context, string, string, string, string) (string, error) { return value, nil }
+		defer func() { readFacebookExchange, facebookExchange = oldR, oldX }()
+		run(t, 0, "credential", "token", "add", name, "--provider", "facebook", "--exchange", "--page", "123456789012345")
 	default:
 		t.Fatalf("no credential for %s", provider)
 	}
