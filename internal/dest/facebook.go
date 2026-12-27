@@ -21,15 +21,17 @@ import (
 // The Graph API for a Facebook Page, as docs/design/facebook-page-channel.md
 // reads Meta's pages.
 const (
-	facebookVersion     = "v27.0" // changes only in a Kongkow release
-	facebookImageSize   = 4 << 20 // bytes per image
-	facebookMessageMost = 20      // Meta details only the newest 20 messages of a conversation
-	facebookUsageWarn   = 80      // percent of the Page's call budget: a warning
-	facebookUsageStop   = 95      // percent: no write is sent
-	facebookCallTime    = 30 * time.Second
-	facebookUploadTime  = 120 * time.Second
-	facebookWindow      = 24 * time.Hour // the standard messaging window
-	facebookTimeForm    = "2006-01-02T15:04:05-0700"
+	facebookVersion      = "v27.0" // changes only in a Kongkow release
+	facebookImageSize    = 4 << 20 // bytes per image
+	facebookMessageMost  = 20      // Meta details only the newest 20 messages of a conversation
+	facebookUsageWarn    = 80      // percent of the Page's call budget: a warning
+	facebookUsageStop    = 95      // percent: no write is sent
+	facebookCallTime     = 30 * time.Second
+	facebookUploadTime   = 120 * time.Second
+	facebookWindow       = 24 * time.Hour // the standard messaging window
+	facebookTimeForm     = "2006-01-02T15:04:05-0700"
+	facebookAccountLimit = 25 // Pages per /me/accounts answer
+	facebookAccountPages = 40 // answers read at most: 1,000 Pages
 )
 
 // facebookBase is the one host a Facebook token goes to. Only tests change
@@ -50,9 +52,10 @@ var (
 var facebookTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true}
 
 const (
-	fbHintInvalid = "the Page token is invalid; run kongkow credential token edit NAME --exchange --page PAGE_ID"
-	fbHintLost    = "the post may be on the Page; run kongkow channel facebook feed NAME before you publish again"
-	fbHintPerms   = "the Meta app and the token need pages_show_list, pages_read_engagement, pages_manage_posts and pages_read_user_content " +
+	fbHintInvalid   = "the Page token is invalid; run kongkow credential token edit NAME --exchange --page PAGE_ID"
+	fbHintLost      = "the post may be on the Page; run kongkow channel facebook feed NAME before you publish again"
+	fbHintReplyLost = "the message may be sent; run kongkow channel facebook messages NAME --conversation ID before you reply again"
+	fbHintPerms     = "the Meta app and the token need pages_show_list, pages_read_engagement, pages_manage_posts and pages_read_user_content " +
 		"(pages_manage_metadata and pages_messaging for messages); grant them, then run kongkow credential token edit NAME --exchange --page PAGE_ID"
 	fbHintAdvanced = "; reading or answering people who have no role on the app needs Advanced Access for pages_messaging, which a person requests in the App Dashboard"
 )
@@ -170,7 +173,8 @@ type fbCall struct {
 	contentType  string
 	body         []byte
 	timeout      time.Duration
-	post         bool // the feed post: never resent
+	post         bool     // the feed post or a reply: never resent
+	lostHint     out.Said // what a lost answer to a post means; fbHintLost when empty
 	dst          any
 }
 
@@ -184,8 +188,12 @@ func (s *fbSession) call(ctx context.Context, c fbCall) error {
 		c.timeout = facebookCallTime
 	}
 	var hdr http.Header
+	lost := c.lostHint
+	if lost == "" {
+		lost = fbHintLost
+	}
 	_, err := graphDo(ctx, graphReq{network: "facebook", method: c.method, url: u, shown: shown, contentType: c.contentType,
-		body: c.body, tok: s.tok, dst: c.dst, timeout: c.timeout, post: c.post, lostHint: fbHintLost, header: &hdr,
+		body: c.body, tok: s.tok, dst: c.dst, timeout: c.timeout, post: c.post, lostHint: lost, header: &hdr,
 		refuse: facebookError(s.messaging, false)})
 	if u := parseUsage(hdr.Get("X-Business-Use-Case-Usage")); u != nil {
 		s.usage = u
@@ -298,21 +306,34 @@ func FacebookExchange(ctx context.Context, short, appID, secret, page string) (s
 	if a.AccessToken == "" {
 		return "", &refused{out.Errorf("facebook: the exchange answer holds no token")}
 	}
-	var res struct {
-		Data []struct {
-			ID          string `json:"id"`
-			AccessToken string `json:"access_token"`
-		} `json:"data"`
-	}
+	// /me/accounts pages its list: small pages keep each answer under the
+	// 64 KiB cap, and the cursor is followed until the Page is found.
 	path = "/" + facebookVersion + "/me/accounts"
-	if _, err := graphDo(ctx, graphReq{network: "facebook", method: http.MethodGet, url: facebookBase + path + "?fields=id,name,access_token,tasks",
-		shown: facebookBase + path, tok: a.AccessToken, hidden: []string{short, secret}, dst: &res, timeout: facebookCallTime,
-		refuse: facebookError(false, false)}); err != nil {
-		return "", err
-	}
-	for _, p := range res.Data {
-		if p.ID == page && p.AccessToken != "" {
-			return p.AccessToken, nil
+	after := ""
+	for range facebookAccountPages {
+		q := url.Values{"fields": {"id,name,access_token,tasks"}, "limit": {strconv.Itoa(facebookAccountLimit)}}
+		if after != "" {
+			q.Set("after", after)
+		}
+		var res struct {
+			Data []struct {
+				ID          string `json:"id"`
+				AccessToken string `json:"access_token"`
+			} `json:"data"`
+			Paging fbPaging `json:"paging"`
+		}
+		if _, err := graphDo(ctx, graphReq{network: "facebook", method: http.MethodGet, url: facebookBase + path + "?" + q.Encode(),
+			shown: facebookBase + path, tok: a.AccessToken, hidden: []string{short, secret}, dst: &res, timeout: facebookCallTime,
+			refuse: facebookError(false, false)}); err != nil {
+			return "", err
+		}
+		for _, p := range res.Data {
+			if p.ID == page && p.AccessToken != "" {
+				return p.AccessToken, nil
+			}
+		}
+		if after = res.Paging.after(); after == "" {
+			break
 		}
 	}
 	return "", out.Usage("the token manages no Page with ID %s; give --page the ID of a Page you have a role on", page)
@@ -734,7 +755,8 @@ func facebookReply(ctx context.Context, d *store.Channel, resolve ResolveToken, 
 		RecipientID string `json:"recipient_id"`
 		MessageID   string `json:"message_id"`
 	}
-	if err := s.call(ctx, fbCall{method: http.MethodPost, path: "/" + page + "/messages", contentType: "application/json", body: body, dst: &res}); err != nil {
+	if err := s.call(ctx, fbCall{method: http.MethodPost, path: "/" + page + "/messages", contentType: "application/json", body: body,
+		post: true, lostHint: fbHintReplyLost, dst: &res}); err != nil {
 		return nil, err
 	}
 	return &Reply{Conversation: id, ID: cleanFeedText(res.MessageID, true), To: []string{psid}}, nil
