@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	stdimage "image"
 	_ "image/gif" // image.DecodeConfig reads the size of each kind LinkedIn takes
 	_ "image/jpeg"
@@ -372,8 +371,15 @@ func dialOrLost(err error, post bool) error {
 	if errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial" {
 		return err
 	}
-	return fmt.Errorf("%w: %w", errLost, err)
+	return &lostAnswer{err}
 }
+
+// lostAnswer is an error of the post call after the request may have
+// been written.
+type lostAnswer struct{ error }
+
+func (e *lostAnswer) Unwrap() error        { return e.error }
+func (e *lostAnswer) Is(target error) bool { return target == errLost }
 
 // linkedinError maps a refusal to Kongkow's codes
 // (docs/design/linkedin-member-channel.md, "Errors"). The message is
@@ -577,16 +583,20 @@ func LinkedInPlan(d *store.Channel, c Content) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	what := "a text post"
+	var what out.Said = "a text post"
 	switch len(imgs) {
 	case 0:
 	case 1:
 		what = "1 image"
 	default:
-		what = fmt.Sprintf("%d images (multi-image post)", len(imgs))
+		what = out.Sayf("%d images (multi-image post)", len(imgs))
 	}
-	return fmt.Sprintf("%s, visibility %s; costs %d of the %d calls left today; LinkedIn makes no link card from the text",
-		what, LinkedInVisibility(d), cost, linkedinDayCalls-used), nil
+	vis := out.Said("public")
+	if LinkedInVisibility(d) == "connections" {
+		vis = "connections"
+	}
+	return string(out.Sayf("%s, visibility %s; costs %d of the %d calls left today; LinkedIn makes no link card from the text",
+		what, vis, cost, linkedinDayCalls-used)), nil
 }
 
 func publishLinkedIn(ctx context.Context, d *store.Channel, c Content, resolve ResolveToken) (*Result, error) {
