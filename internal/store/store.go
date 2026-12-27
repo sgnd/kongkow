@@ -141,10 +141,48 @@ type Item struct {
 	RemoteRef    string    `json:"remote_ref,omitempty"`
 	RemoteRefAt  time.Time `json:"remote_ref_at,omitzero"`
 	RemoteDigest string    `json:"remote_digest,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	Rec          Rec       `json:"-"`
+	// Thread sends the post as a reply chain when it is longer than one
+	// part (post publish --thread), NoCounter leaves out the " 1/4", and
+	// Break is the line that ends a part ("" splits by the limit).
+	Thread    bool   `json:"thread,omitempty"`
+	NoCounter bool   `json:"no_counter,omitempty"`
+	Break     string `json:"break,omitempty"`
+	// Parts are the parts of a chain once it started, in order, and
+	// PartsDigest the digest of their texts and the images: a resume
+	// refuses a post that changed since.
+	Parts       []Part    `json:"parts,omitempty"`
+	PartsDigest string    `json:"parts_digest,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Rec         Rec       `json:"-"`
 }
+
+// Part is one part of a thread chain (docs/design/thread-chains.md).
+type Part struct {
+	N      int    `json:"n"`
+	Status string `json:"status"` // not_sent | sending | sent | failed | unknown
+	// RemoteID is the network's ID of the part: a Bluesky at:// URI, a
+	// Mastodon status ID, a Threads media ID. CID is the Bluesky record's.
+	RemoteID string `json:"remote_id,omitempty"`
+	CID      string `json:"cid,omitempty"`
+	// RKey is the Bluesky record key Kongkow set, saved before the part
+	// is sent; Ref the Threads container of the part.
+	RKey  string `json:"rkey,omitempty"`
+	Ref   string `json:"ref,omitempty"`
+	URL   string `json:"url,omitempty"`
+	Error string `json:"error,omitempty"`
+	// TriedAt is when the part was last sent.
+	TriedAt time.Time `json:"tried_at,omitzero"`
+}
+
+// The states of a part.
+const (
+	PartNotSent = "not_sent"
+	PartSending = "sending"
+	PartSent    = "sent"
+	PartFailed  = "failed"
+	PartUnknown = "unknown"
+)
 
 const (
 	Pending   = "pending"

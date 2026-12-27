@@ -45,6 +45,7 @@ type graph struct {
 	statuses []string          // answers of the status poll, in turn; FINISHED after
 	posts    map[string]string // creation_id -> media ID: what was published
 	quota    [2]int            // used, total
+	replies  [2]int            // reply_quota_usage, reply_config.quota_total
 	hangOnce bool              // the first threads_publish creates the post and never answers
 	me       string            // the body of /me
 	debug    string            // the body of /debug_token
@@ -54,7 +55,7 @@ type graph struct {
 
 func newGraph(t *testing.T) *graph {
 	t.Helper()
-	g := &graph{t: t, posts: map[string]string{}, quota: [2]int{4, 250}, fail: map[string]string{},
+	g := &graph{t: t, posts: map[string]string{}, quota: [2]int{4, 250}, replies: [2]int{0, 1000}, fail: map[string]string{},
 		me: `{"id":"` + thUser + `","username":"example_handle"}`,
 		debug: `{"data":{"is_valid":true,"issued_at":1766700000,"expires_at":1771884000,` +
 			`"data_access_expires_at":1774476000,"scopes":["threads_basic","threads_content_publish"],"user_id":17841400000000001}}`,
@@ -108,6 +109,9 @@ func (g *graph) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/debug_token":
 		_, _ = w.Write([]byte(g.debug))
 	// Overview, Rate limiting: threads_publishing_limit
+	case p == "/"+thUser+"/threads_publishing_limit" && strings.Contains(r.URL.Query().Get("fields"), "reply_quota_usage"):
+		fmt.Fprintf(w, `{"data":[{"quota_usage":%d,"config":{"quota_total":%d,"quota_duration":86400},"reply_quota_usage":%d,"reply_config":{"quota_total":%d,"quota_duration":86400}}]}`,
+			g.quota[0], g.quota[1], g.replies[0], g.replies[1])
 	case p == "/"+thUser+"/threads_publishing_limit":
 		fmt.Fprintf(w, `{"data":[{"quota_usage":%d,"config":{"quota_total":%d,"quota_duration":86400}}]}`, g.quota[0], g.quota[1])
 	// Posts: POST /{id}/threads makes a container and answers its id

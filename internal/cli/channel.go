@@ -560,6 +560,9 @@ func (r testRow) Text(w *out.Lines) {
 		if len(r.Scopes) > 0 {
 			w.Linef("  scopes %s", out.List(r.Scopes))
 		}
+		if r.Provider == store.Threads && len(r.Scopes) > 0 && !slices.Contains(r.Scopes, "threads_manage_replies") {
+			w.Linef("  thread chains: need threads_manage_replies")
+		}
 		if q := r.CallsToday; q != nil {
 			w.Linef("  calls_today %d of %d (%s)", q.Used, q.Total, q.Window)
 		}

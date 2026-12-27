@@ -259,7 +259,7 @@ func threadsError(status int, raw []byte, exchange bool, secrets ...string) erro
 	case f.Code == 4 || f.Code == 17 || f.Code == 341:
 		return refuse("Meta throttles this app now; try again later")
 	case f.Code == 10 || f.Code >= 200 && f.Code <= 299:
-		return refuse("the token lacks a permission: the Meta app and the token need threads_basic and threads_content_publish; grant them, then run kongkow credential token edit NAME --exchange")
+		return refuse("the token lacks a permission: the Meta app and the token need threads_basic and threads_content_publish, and threads_manage_replies for a thread chain; grant them, then run kongkow credential token edit NAME --exchange")
 	case f.Type == "OAuthException" && f.Subcode == 0:
 		return refuse(expiredHint)
 	}
@@ -579,6 +579,21 @@ func ThreadsQuota(ctx context.Context, d *store.Channel, resolve ResolveToken) (
 	return threadsQuota(ctx, login.Value, me.ID)
 }
 
+// ThreadsReplyQuota reads d's reply quota, for scheduling a chain. Meta
+// needs threads_manage_replies for it.
+func ThreadsReplyQuota(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Quota, error) {
+	login, _, _, err := threadsLogin(ctx, d, resolve)
+	if err != nil {
+		return nil, err
+	}
+	me, err := threadsWho(ctx, login.Value)
+	if err != nil {
+		return nil, err
+	}
+	_, replies, err := threadsChainQuota(ctx, login.Value, me.ID)
+	return replies, err
+}
+
 // ThreadsPlan is what a dry run says about c on d: the quota is read and
 // each image URL checked against its file, and no container is made.
 func ThreadsPlan(ctx context.Context, d *store.Channel, c Content, resolve ResolveToken) (string, error) {
@@ -625,16 +640,23 @@ func threadsContainer(ctx context.Context, tok, uid string, form url.Values) (st
 
 // threadsContainers makes the containers of a post and returns the one to
 // publish: a text post, one image, or a carousel of its items in order.
-func threadsContainers(ctx context.Context, tok, uid, text string, imgs []image, urls []string) (string, error) {
+func threadsContainers(ctx context.Context, tok, uid, text string, imgs []image, urls []string, replyTo string) (string, error) {
+	// a reply: reply_to_id on the container (Create replies)
+	withReply := func(f url.Values) url.Values {
+		if replyTo != "" {
+			f.Set("reply_to_id", replyTo)
+		}
+		return f
+	}
 	switch len(urls) {
 	case 0:
-		return threadsContainer(ctx, tok, uid, url.Values{"media_type": {"TEXT"}, "text": {text}})
+		return threadsContainer(ctx, tok, uid, withReply(url.Values{"media_type": {"TEXT"}, "text": {text}}))
 	case 1:
 		f := url.Values{"media_type": {"IMAGE"}, "image_url": {urls[0]}, "text": {text}}
 		if imgs[0].Alt != "" {
 			f.Set("alt_text", imgs[0].Alt)
 		}
-		return threadsContainer(ctx, tok, uid, f)
+		return threadsContainer(ctx, tok, uid, withReply(f))
 	}
 	var children []string
 	for i, u := range urls {
@@ -648,7 +670,7 @@ func threadsContainers(ctx context.Context, tok, uid, text string, imgs []image,
 		}
 		children = append(children, id)
 	}
-	return threadsContainer(ctx, tok, uid, url.Values{"media_type": {"CAROUSEL"}, "children": {strings.Join(children, ",")}, "text": {text}})
+	return threadsContainer(ctx, tok, uid, withReply(url.Values{"media_type": {"CAROUSEL"}, "children": {strings.Join(children, ",")}, "text": {text}}))
 }
 
 // errExpired is what errors.Is reports for a container Meta marked
@@ -752,19 +774,26 @@ func publishThreads(ctx context.Context, d *store.Channel, c Content, resolve Re
 	if err != nil {
 		return nil, err
 	}
-	tok := login.Value
-	me, err := threadsWho(ctx, tok)
+	me, err := threadsWho(ctx, login.Value)
 	if err != nil {
 		return nil, err
 	}
-	q, err := threadsQuota(ctx, tok, me.ID)
-	if err != nil {
-		return nil, err
-	}
-	if q.Used >= q.Total {
-		return nil, QuotaReached(d.Name, q, 0)
+	return threadsSend(ctx, d, c, login.Value, me, imgs, warning)
+}
+
+// threadsSend checks the quota, then makes, waits for and publishes the
+// container of c as account me. A part of a chain after the first is a
+// reply: its container carries reply_to_id, and it checks the reply quota
+// only when c.Chain.Replies asks.
+func threadsSend(ctx context.Context, d *store.Channel, c Content, tok string, me *threadsMe, imgs []image, warning string) (*Result, error) {
+	l := c.Chain
+	if l == nil || l.ParentID == "" || l.Replies > 0 {
+		if err := threadsCheckQuota(ctx, d, tok, me.ID, l); err != nil {
+			return nil, err
+		}
 	}
 	cid := c.Resume
+	var err error
 	if cid != "" {
 		if cid, err = threadsGetID("saved container ID", cid); err != nil {
 			return nil, err
@@ -774,7 +803,11 @@ func publishThreads(ctx context.Context, d *store.Channel, c Content, resolve Re
 		if err != nil {
 			return nil, err
 		}
-		if cid, err = threadsContainers(ctx, tok, me.ID, postText(d, c), imgs, urls); err != nil {
+		replyTo := ""
+		if l != nil {
+			replyTo = l.ParentID
+		}
+		if cid, err = threadsContainers(ctx, tok, me.ID, postText(d, c), imgs, urls, replyTo); err != nil {
 			return nil, err
 		}
 	}
@@ -799,7 +832,74 @@ func publishThreads(ctx context.Context, d *store.Channel, c Content, resolve Re
 	if link != "" {
 		detail = "posted " + link
 	}
-	return &Result{Channel: d.Name, Provider: d.Provider, To: "@" + me.Username, URL: link, Detail: detail, Warning: warning}, nil
+	return &Result{Channel: d.Name, Provider: d.Provider, To: "@" + me.Username, URL: link, Detail: detail, Warning: warning, RemoteID: mid}, nil
+}
+
+// threadsCheckQuota refuses a post past the posts quota and, for a chain,
+// replies past the reply quota (Overview, Rate limiting: 250 posts and
+// 1,000 replies in a rolling 24 hours). One post checks only posts, as
+// before chains.
+func threadsCheckQuota(ctx context.Context, d *store.Channel, tok, uid string, l *ChainLink) error {
+	if l == nil {
+		q, err := threadsQuota(ctx, tok, uid)
+		if err != nil {
+			return err
+		}
+		if q.Used >= q.Total {
+			return QuotaReached(d.Name, q, 0)
+		}
+		return nil
+	}
+	posts, replies, err := threadsChainQuota(ctx, tok, uid)
+	if err != nil {
+		return err
+	}
+	if l.ParentID == "" && posts.Used >= posts.Total {
+		return QuotaReached(d.Name, posts, 0)
+	}
+	if left := replies.Total - replies.Used; l.Replies > left {
+		return out.Errf(out.ExitRemote, "QUOTA_REACHED",
+			"wait until older replies leave the window, or split the post into fewer parts",
+			"channel %s: Threads' reply quota leaves %d replies in the %s, and the chain needs %d", store.ShowName(d.Name), max(left, 0), replies.Window, l.Replies)
+	}
+	return nil
+}
+
+// threadsChainQuota reads the posts and the replies quota. Meta needs
+// threads_manage_replies for the reply fields.
+func threadsChainQuota(ctx context.Context, tok, uid string) (posts, replies *Quota, err error) {
+	var res struct {
+		Data []struct {
+			QuotaUsage      json.Number `json:"quota_usage"`
+			ReplyQuotaUsage json.Number `json:"reply_quota_usage"`
+			Config          struct {
+				QuotaTotal json.Number `json:"quota_total"`
+			} `json:"config"`
+			ReplyConfig struct {
+				QuotaTotal json.Number `json:"quota_total"`
+			} `json:"reply_config"`
+		} `json:"data"`
+	}
+	if _, err := threadsCall(ctx, http.MethodGet, "/"+uid+"/threads_publishing_limit?fields=quota_usage,config,reply_quota_usage,reply_config", nil, tok, &res); err != nil {
+		return nil, nil, err
+	}
+	if len(res.Data) == 0 {
+		return nil, nil, &refused{out.Errorf("threads: the publishing limit answer is empty")}
+	}
+	d := res.Data[0]
+	num := func(n json.Number) int {
+		v, err := strconv.Atoi(n.String())
+		if err != nil {
+			return -1
+		}
+		return v
+	}
+	posts = &Quota{Used: num(d.QuotaUsage), Total: num(d.Config.QuotaTotal), Window: "rolling 24 hours"}
+	replies = &Quota{Used: num(d.ReplyQuotaUsage), Total: num(d.ReplyConfig.QuotaTotal), Window: "rolling 24 hours"}
+	if posts.Used < 0 || posts.Total <= 0 || replies.Used < 0 || replies.Total <= 0 {
+		return nil, nil, &refused{out.Errorf("threads: the publishing limit answer has no numbers Kongkow can read")}
+	}
+	return posts, replies, nil
 }
 
 func joinWarning(a, b string) string {

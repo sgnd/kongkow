@@ -1,7 +1,8 @@
 # Thread chains (design)
 
-Status: spec, not built. Read against the AT Protocol lexicons, the
-Mastodon API docs and Meta's Threads API docs on 2026-12-27.
+Status: built (on main, not yet in a release).
+Read against the AT Protocol lexicons, the Mastodon API docs and Meta's
+Threads API docs on 2026-12-27.
 Issue: #110.
 
 ## Problem and goal

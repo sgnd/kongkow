@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -168,8 +169,16 @@ func publishMastodon(ctx context.Context, d *store.Channel, c Content, resolve R
 	if err != nil {
 		return nil, err
 	}
-	tok := login.Value
+	return mastodonSend(ctx, d, c, base, login.Value, imgs)
+}
+
+// mastodonSend posts c to the server at base with token tok. A part of a
+// chain replies to the part before (in_reply_to_id) and carries its own
+// Idempotency-Key: the server posts no second status with the same key
+// for up to an hour (https://docs.joinmastodon.org/methods/statuses/).
+func mastodonSend(ctx context.Context, d *store.Channel, c Content, base, tok string, imgs []image) (*Result, error) {
 	var res struct {
+		ID  string `json:"id"`
 		URL string `json:"url"`
 	}
 	payload := map[string]any{"status": postText(d, c)}
@@ -184,7 +193,16 @@ func publishMastodon(ctx context.Context, d *store.Channel, c Content, resolve R
 	if len(ids) > 0 {
 		payload["media_ids"] = ids
 	}
-	if err := jsonCall(ctx, http.MethodPost, base+"/api/v1/statuses", tok, payload, &res); err != nil {
+	var hdr http.Header
+	if l := c.Chain; l != nil {
+		if l.ParentID != "" {
+			payload["in_reply_to_id"] = l.ParentID
+		}
+		if l.Key != "" {
+			hdr = http.Header{"Idempotency-Key": {l.Key}}
+		}
+	}
+	if err := headerCall(ctx, http.MethodPost, base+"/api/v1/statuses", tok, hdr, payload, &res); err != nil {
 		return nil, out.Errorf("mastodon: %w", err)
 	}
 	link := sameHostHTTPS(base, res.URL)
@@ -192,7 +210,11 @@ func publishMastodon(ctx context.Context, d *store.Channel, c Content, resolve R
 	if link != "" {
 		detail += " " + link
 	}
-	return &Result{Channel: d.Name, Provider: d.Provider, To: base, URL: link, Detail: detail}, nil
+	r := &Result{Channel: d.Name, Provider: d.Provider, To: base, URL: link, Detail: detail}
+	if threadsID.MatchString(res.ID) { // digits only, as Mastodon's IDs
+		r.RemoteID = res.ID
+	}
+	return r, nil
 }
 
 func testMastodon(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result, error) {
@@ -249,8 +271,19 @@ func publishBluesky(ctx context.Context, d *store.Channel, c Content, resolve Re
 	if err != nil {
 		return nil, err
 	}
+	return bskySend(ctx, d, c, s, imgs)
+}
+
+// bskyCIDRe is what a CID in an answer may hold: base32 letters and digits.
+var bskyCIDRe = regexp.MustCompile(`^[a-z2-7]{8,128}$`)
+
+// bskySend posts c in session s. A part of a chain carries its record key
+// and its reply refs (app.bsky.feed.post#replyRef: root and parent, both
+// com.atproto.repo.strongRef).
+func bskySend(ctx context.Context, d *store.Channel, c Content, s *bskySession, imgs []image) (*Result, error) {
 	var res struct {
 		URI string `json:"uri"`
+		CID string `json:"cid"`
 	}
 	text := postText(d, c)
 	record := map[string]any{
@@ -260,6 +293,13 @@ func publishBluesky(ctx context.Context, d *store.Channel, c Content, resolve Re
 	}
 	if fs := bskyFacets(text, func(h string) (string, error) { return bskyResolveHandle(ctx, h) }); len(fs) > 0 {
 		record["facets"] = fs
+	}
+	l := c.Chain
+	if l != nil && l.ParentURI != "" {
+		record["reply"] = map[string]any{
+			"root":   map[string]any{"uri": l.RootURI, "cid": l.RootCID},
+			"parent": map[string]any{"uri": l.ParentURI, "cid": l.ParentCID},
+		}
 	}
 	var warning string
 	if len(imgs) == 0 {
@@ -294,10 +334,28 @@ func publishBluesky(ctx context.Context, d *store.Channel, c Content, resolve Re
 		record["embed"] = map[string]any{"$type": "app.bsky.embed.images", "images": embeds}
 	}
 	body := map[string]any{"repo": s.DID, "collection": "app.bsky.feed.post", "record": record}
-	if err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.createRecord", s.AccessJwt, body, &res); err != nil {
+	if l != nil && l.RKey != "" {
+		body["rkey"] = l.RKey
+	}
+	err := jsonCall(ctx, http.MethodPost, bskyService+"/xrpc/com.atproto.repo.createRecord", s.AccessJwt, body, &res)
+	if err != nil && l != nil && l.Again && l.RKey != "" && errors.Is(err, ErrRefused) {
+		// the part may be live from the try before: a record with its key
+		// is read back instead (com.atproto.repo.getRecord)
+		q := url.Values{"repo": {s.DID}, "collection": {"app.bsky.feed.post"}, "rkey": {l.RKey}}
+		if jsonCall(ctx, http.MethodGet, bskyService+"/xrpc/com.atproto.repo.getRecord?"+q.Encode(), s.AccessJwt, nil, &res) == nil {
+			err = nil
+		}
+	}
+	if err != nil {
 		return nil, out.Errorf("bluesky: %w", err)
 	}
-	return &Result{Channel: d.Name, Provider: d.Provider, To: s.Handle, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI, Warning: warning}, nil
+	r := &Result{Channel: d.Name, Provider: d.Provider, To: s.Handle, URL: blueskyURL(res.URI, s.Handle), Detail: "posted " + res.URI, Warning: warning}
+	// a reply may only point at a record of this account
+	own := "at://" + s.DID + "/app.bsky.feed.post/"
+	if rkey, ok := strings.CutPrefix(res.URI, own); ok && bskyID.MatchString(rkey) && bskyID.MatchString(s.DID) && bskyCIDRe.MatchString(res.CID) {
+		r.RemoteID, r.CID = res.URI, res.CID
+	}
+	return r, nil
 }
 
 func testBluesky(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result, error) {
