@@ -213,8 +213,8 @@ Threads does not take an upload. It downloads each image from a URL that
 ([Posts](https://developers.facebook.com/docs/threads/posts/),
 [Get started](https://developers.facebook.com/docs/threads/get-started/)).
 Kongkow does not host files. So the person names a public folder where
-their images already are, and Kongkow proves that what Meta will fetch is
-the file the post holds.
+their images already are, and before sending Kongkow checks that each URL
+serves the post's file (what that check can and cannot prove is below).
 
 - `--media-base URL` on the channel: an https address of a folder, such
   as `https://media.example.com/k/`. The URL of an image is the base plus
