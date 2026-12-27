@@ -387,62 +387,6 @@ copies in a comment beside it. `facebookBase` points at them from
     `/`) are refused before they reach a path.
 15. Approval digest: an image changed after a person's yes holds the
     item, as on the other networks.
-
-## Left out, and why
-
-| Left out | Why |
-|---|---|
-| Video, reels, stories | Kongkow posts hold images only |
-| More than 4 images | The post model caps at 4 for every network |
-| Meta's `scheduled_publish_time` | The local scheduler covers it, and Meta's pages disagree on its range |
-| Comments on Page posts (read, reply, hide) | Needs `pages_manage_engagement` and a comments model Kongkow does not have; a later step |
-| Starting a conversation, message tags, the Human Agent tag | A Page may write only inside the window it was given; tags have approved uses only and misuse can restrict the Page ([Policy](https://developers.facebook.com/docs/messenger-platform/policy/policy-overview)) |
-| Instagram messages through the same endpoint | Needs an Instagram account and an app "owned by a verified business"; its own channel |
-| Personal profiles and Groups | No official API to post as a person or to a group on the pages read; not built |
-| Insights, call-to-action buttons, mentions, targeting | No counterpart in Kongkow's post today |
-| Pages the person does not manage | Need Page Public Content Access; not the job of a posting tool |
-| Editing or deleting posts | Kongkow does not edit or delete live posts on any network |
-| An automatic resend after a timeout | No idempotency key; a resend could post twice |
-| An OAuth redirect flow in Kongkow | Needs a registered redirect and a local web server; the Explorer token plus `--exchange` does the same for a person with a role on their own app |
-| `appsecret_proof` | Would need the app secret stored; Kongkow stores only the Page token. The app must leave "Require App Secret" off |
-| Advanced Access and Business Verification | Steps in the App Dashboard that only the account holder can take |
-
-## Not verified in Meta's docs
-
-- A length limit for a Page post's `message`: none in the pages read.
-- The upper number of `attached_media` items per post.
-- That `/debug_token` and `/me/accounts` accept the token in the
-  `Authorization` header, and the debug page's exact address: the
-  builder checks both once by hand before release, and falls back to the
-  exchange's URL rules if the query is needed.
-- That `/me` with a Page token returns the Page's `id` and `name`.
-- The `participants` and `unread_count` fields on a conversation, and
-  the `t_` form of conversation IDs.
-- The subcode Meta sends for a reply outside the window (2018278 is
-  used from memory of the Messenger error list, not from a page read
-  today).
-- The `is_published` field on feed items, used to leave out unpublished
-  posts; if Meta does not return it, every item is treated as published.
-- Whether `data_access_expires_at` applies to Page tokens.
-- An alt text parameter on photo upload.
-- The range of `scheduled_publish_time` (30 days in one page, 75 in
-  another); Kongkow does not use it.
-- Whether Standard Access reads feed comments and names of people
-  without a role on the app; the feed reference says "user info is
-  omitted" without a Page token, and Kongkow uses one.
-
-## Depends on
-
-`internal/dest/social.go` (`needLogin`, `CredentialHost`,
-`publishLimits`, `CheckLength`), `internal/dest/media.go`
-(`uploadsMedia`, `loadImages`, `maxImages`), `internal/dest/threads.go`
-(`threadsError`, `threadsDo`), `internal/dest/redact.go` (`scrubErr`),
-`internal/dest/feed.go`, `internal/dest/messages.go`,
-`internal/dest/info.go`, `internal/vault/vault.go` (`KindFor`),
-`internal/cli/credential.go` (`binding`), `internal/cli/channel.go`
-(`providers`), `internal/cli/common.go` (`protectChannel`),
-`internal/cli/doctor.go`, `internal/cli/schedule.go` (`approval`,
-`runItem`).
 16. A `permalink_url` on a host other than `facebook.com` or
     `www.facebook.com`, or on http, is dropped with a warning.
 17. `debug_token` answering `is_valid: false` fails `test` with
@@ -491,6 +435,8 @@ copies in a comment beside it. `facebookBase` points at them from
 - The subcode Meta sends for a reply outside the window (2018278 is
   used from memory of the Messenger error list, not from a page read
   today).
+- The `is_published` field on feed items, used to leave out unpublished
+  posts; if Meta does not return it, every item is treated as published.
 - Whether `data_access_expires_at` applies to Page tokens.
 - An alt text parameter on photo upload.
 - The range of `scheduled_publish_time` (30 days in one page, 75 in
