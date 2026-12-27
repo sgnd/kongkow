@@ -256,7 +256,11 @@ uses it when a hand check shows it does.
    the carousel, for 2 to 4 images.
 4. Save the final container ID on the item before step 5: in
    `remote_ref`, with `remote_ref_at` and `remote_digest`, as Threads
-   does. A publish now is kept as an item too.
+   does. A publish now is kept as an item too. Since
+   [idempotent-publish.md](idempotent-publish.md) these are the item
+   part's `ref`, `handle_at` and `sent_digest`, and a `PUBLISHED`
+   container found after a lost answer ends `done` by a lookup of the
+   account's media instead of `REMOTE_REFUSED`.
 5. Poll `status_code`: after 2 seconds, then every 10 seconds, at most 5
    minutes. `FINISHED` goes on; `ERROR` and `EXPIRED` fail the send.
    Meta recommends "querying a container's status once per minute, for

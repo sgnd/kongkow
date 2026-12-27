@@ -1,6 +1,6 @@
 # Idempotent publish (design)
 
-Status: spec, not built.
+Status: built (on main, not yet in a release).
 Read against the code on main and the official API docs of each network
 on 2026-12-28.
 Issue: #133.
@@ -289,15 +289,15 @@ this step.
 ## Store migration
 
 A new step of the existing sealed-store migration
-(`internal/vault/migrate.go`, beside `migrate_hosts.go` and
-`migrate_tree.go`), with the same guarantees: one write step under the
+(`internal/vault/migrate_parts.go`, beside `migrate_hosts.go` and
+`migrate_tree.go`; the copy is kept in `backup-before-v1-2-0/store.db`), with the same guarantees: one write step under the
 store's write lock, a copy compared record by record before and after,
 the copy kept under its name, then the commit. The step raises the store
 format by one.
 
 | Item as stored | After the step |
 |---|---|
-| No `parts`, no `remote_ref` | One part: status from the item (`done` to `sent`, `failed` to `failed`, `pending` and `cancelled` to `not_sent`, `running` to `unknown`; an older item that failed on a timeout stays `failed` and gets no check), `remote_id` and `url` from the item; `first_tried_at` and `handle_at` empty |
+| No `parts`, no `remote_ref` | One part: status from the item (`done` to `sent`, `failed` to `failed`, `pending` and `cancelled` to `not_sent`, `running` to `unknown`; an older item that failed on a timeout stays `failed` and gets no check), `url` from the item; `remote_id` only where the item's `result` holds the network's ID (`posted` and a numeric ID or a Bluesky `at://` post URI), else empty (`store.Item` has no ID field); `first_tried_at` and `handle_at` empty |
 | No `parts`, with `remote_ref` (a Threads or Instagram container) | One part with `ref` = `remote_ref`, `handle_at` = `remote_ref_at`, `sent_digest` = `remote_digest`, `first_tried_at` = `remote_ref_at` |
 | `parts` already (a chain) | Parts kept as they are; `first_tried_at` = `tried_at` where empty; `key` left empty, so the old key form holds (Mastodon above); `handle_at` = `tried_at` for a part with `rkey` or `ref` |
 | Both `parts` and `remote_ref` | Not written by any version today; the step keeps the parts, puts `remote_ref` on part 1 only where part 1 has no `ref`, and otherwise keeps the item unchanged and names it in the step's report for a person |

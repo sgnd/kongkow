@@ -115,7 +115,10 @@ Per network:
   with the same `rkey` cannot make a second post; it is refused as a
   record that exists.
 - **Mastodon.** Part N carries `in_reply_to_id` = the `id` of part N-1
-  from the answer, and the header `Idempotency-Key` = the item ID and
+  from the answer, and the header `Idempotency-Key`: 128 random bits,
+  saved on the part before it is sent
+  ([idempotent-publish.md](idempotent-publish.md)); a part saved before
+  keys were kept goes on with the key it went out with, the item ID and
   the part number. Mastodon keeps such keys "for up to 1 hour" and does
   not post a second status with the same key in that time
   ([Statuses](https://docs.joinmastodon.org/methods/statuses/)).
@@ -124,8 +127,8 @@ Per network:
 - **Threads.** Each part is a container, polled, then published, as one
   post is today; part N's container has `reply_to_id` = the media ID
   that `threads_publish` returned for part N-1. Each part's container ID
-  is kept as `remote_ref` is today, so a person's resume publishes the
-  same container. Meta states that `threads_publish` sent again with the
+  is kept as the part's `ref`, so a person's resume publishes the same
+  container. Meta states that `threads_publish` sent again with the
   same `creation_id` "doesn't publish it again" and "returns the ID of
   the existing post" ([Troubleshooting](https://developers.facebook.com/docs/threads/troubleshooting/)).
 
@@ -200,19 +203,26 @@ limits differ. `--dry-run` shows each channel's parts.
   `CONFIRM_REQUIRED` when the post or the channel's signature changed
   since the chain started (the digest of the parts is stored), because
   the parts already out would no longer match.
-- An `unknown` part is sent again only where the network makes the
-  repeat harmless: Bluesky with the same `rkey` (an existing record is
+- An `unknown` part is checked first
+  ([idempotent-publish.md](idempotent-publish.md)): a part found live is
+  kept as `sent` and the chain goes on after it. Otherwise it is sent
+  again only where the network makes the repeat harmless: Bluesky with the same `rkey` (an existing record is
   then read back with `getRecord` for its `cid`); Mastodon with the same
-  `Idempotency-Key` within 1 hour of the first try; Threads with the same
+  `Idempotency-Key` within 1 hour of the first send with that key
+  (`handle_at`); Threads with the same
   container within 24 hours, by Meta's statement cited under "API
   calls". The hand check that
   [threads-channel.md](threads-channel.md) names before the first
   release (a repeated `creation_id` returns the existing post) covers
   this too; until it has passed, an `unknown` Threads part needs the
-  person's `--yes` (`CONFIRM_REQUIRED` without it). Past those windows `--resume` refuses with
+  person's `--yes` (`CONFIRM_REQUIRED` without it). Past those windows a
+  lookup of the account's own posts that finds nothing lets the person's
+  `--resume` send it; when Kongkow cannot tell, `--resume` refuses with
   `CONFIRM_REQUIRED` and the hint to look at the chain first; a person's
   `--yes` then sends it as a new reply to the last `sent` part.
-- The scheduler never resumes. A failed chain waits for the person.
+- The scheduler never resumes. A failed chain waits for the person. The
+  scheduler checks an `unknown` part once, reading only, and marks it
+  `sent` when found.
 
 ## Errors
 
