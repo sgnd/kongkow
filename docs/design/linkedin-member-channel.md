@@ -145,7 +145,7 @@ step 4). It is never part of a URL.
 | Step | Request | Answer used | Source |
 |---|---|---|---|
 | Who am I | `GET https://api.linkedin.com/v2/userinfo` | `sub` (the member ID), `name` | [Sign In with OpenID Connect](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) |
-| Start an image upload | `POST /rest/images?action=initializeUpload` with the member URN `urn:li:person:SUB` as the image's holder, in the body shape of the Images API page | `value.uploadUrl`, `value.image` (`urn:li:image:...`), `value.uploadUrlExpiresAt` | [Images API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api) |
+| Start an image upload | `POST /rest/images?action=initializeUpload` `{"initializeUploadRequest":{"owner":"urn:li:person:SUB"}}` | `value.uploadUrl`, `value.image` (`urn:li:image:...`), `value.uploadUrlExpiresAt` | [Images API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api) |
 | Upload the bytes | `PUT` the file to `uploadUrl`, bearer the same token | HTTP 201 | [Vector Asset API, Upload the image](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/vector-asset-api) ("The upload call requires a valid OAuth token in the 'Authorization' header") |
 | Text post | `POST /rest/posts` with `author`, `commentary`, `visibility`, `distribution.feedDistribution: MAIN_FEED`, `lifecycleState: PUBLISHED`, `isReshareDisabledByAuthor: false` | 201, header `x-restli-id` (`urn:li:share:N` or `urn:li:ugcPost:N`) | [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api) |
 | One image | the same, plus `content.media: {id: IMAGE_URN, altText}` | same | [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api), [Post schema](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/post-api-schema) |
@@ -190,7 +190,7 @@ Every check runs for every channel in `--to` before anything is sent, as
 | Limit | Value | Kongkow checks | Error |
 |---|---|---|---|
 | Text | 3,000 characters. Not stated in the API pages read; the Posts API answers `FIELD_LENGTH_TOO_LONG` past "the allowed maximum" ([Posts API, errors](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api)) | The channel's own text (title, body or variant, signature) counted in UTF-16 code units, before escaping (see "Text format"); a count by code units is never lower than a count by characters | `POST_TOO_LONG`, names the channel and the signature as today |
-| Calls per day | 150 requests per member per app, 100,000 per app, UTC day ([Share on LinkedIn, Rate limits](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin)); limits "reset at midnight UTC" ([Rate limits](https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits)) | Kongkow counts every call it makes with a credential, per UTC day, in the store. A post costs 1 plus 2 per image (plus 1 when `member` is empty). When `calls_today + cost > 150`, nothing is sent. `--at` and `--next-slot` also add the cost of the channel's pending items due on the same UTC day and refuse the one that would pass 150 | `QUOTA_REACHED` |
+| Calls per day | 150 requests per member per app, 100,000 per app, UTC day ([Share on LinkedIn, Rate limits](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin)); limits "reset at midnight UTC" ([Rate limits](https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits)) | Kongkow counts every call it makes with a credential, per UTC day, in the store. A post costs 1 plus 2 per image (plus 1 when `member` is empty). When `calls_today + cost > 150`, nothing is sent. `--at` and `--next-slot` also add the cost of the pending items, on every channel that uses the same credential, due on the same UTC day, and refuse the one that would pass 150 | `QUOTA_REACHED` |
 | Images per post | Multi-image 2 to 20 ([MultiImage API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/multiimage-post-api)) | Kongkow's post holds at most 4 images (`maxImages`) | `MEDIA_NOT_ALLOWED` |
 | Image file | JPG, GIF or PNG, fewer than 36,152,320 pixels, GIF up to 250 frames ([Images API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api)) | Sniffed type `image/jpeg`, `image/png` or `image/gif`; width times height from `image.DecodeConfig` below 36,152,320; GIF frame count at most 250. WebP is refused for LinkedIn | `MEDIA_NOT_ALLOWED` |
 | Image bytes | Not stated by LinkedIn | Kongkow's own cap of 10 MiB, so one post cannot send an unbounded upload | `MEDIA_NOT_ALLOWED` |
@@ -213,9 +213,14 @@ are `| { } @ [ ] ( ) < > # \ * _ ~`
 ([Little text format](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format)).
 
 - Kongkow escapes every reserved character in the post text with one
-  function, `linkedinEscape(text)`, with one exception: a `#` directly
-  followed by a letter or digit is left as is, so `#release` stays a
-  hashtag (`HashtagElement ::= '#' SINGLE_WORD`).
+  function, `linkedinEscape(text)`, with one exception: a `#` at the
+  start of the text or right after whitespace, and directly followed by
+  a letter or digit, is left as is, so `#release` stays a hashtag
+  (`HashtagElement ::= '#' SINGLE_WORD`). Every other `#` is escaped, so
+  the `#section` of a URL and `C#x` stay plain text.
+- The fullwidth hashtag sign `＃` (U+FF03) is escaped too, wherever it
+  stands. LinkedIn names it only as a sign of `HashtagTemplate`, not in
+  the reserved list; escaping it keeps it plain text either way.
 - An `@` is always escaped. Kongkow makes no mentions: a mention needs
   the other member's URN, which this product cannot look up.
 - Links stay plain text in `commentary`. The Posts API "does not support
@@ -230,7 +235,7 @@ LinkedIn takes an upload, so Kongkow sends the post's own files; no
 public folder is needed (unlike Threads).
 
 - Before any call, each file passes the checks above.
-- `initializeUpload` names the member URN as the image's holder. The answer's
+- `initializeUpload` sends the body in the table above. The answer's
   `uploadUrl` must pass the upload URL rule in "Security", or the send
   stops with `REMOTE_REFUSED` before the token is sent there.
 - The `PUT` carries the file bytes with the sniffed `Content-Type`, the
@@ -354,7 +359,10 @@ because the post may exist.
   from `info`; `member`, `token_expires_at`, `calls_today` and `warning`
   from `test`) are added to `internal/cli/data-fields.json`, which the
   contract test reads.
-- Docs in the same pull request: section 5.2 provider table, 5.5 kinds
+- Docs in the same pull request: section 5.2 provider table and its
+  `channel P edit` row (add `--visibility` to the person-only flags),
+  the section 15 row on `CONFIRM_REQUIRED` for the guarded `channel
+  edit` flags (add `--visibility`), 5.5 kinds
   table, the section 8 `QUOTA_REACHED` row, the `channel linkedin add
   --help` setup steps, README channel list, the agent skill's channel
   list.
@@ -369,8 +377,8 @@ above; the LinkedIn base and the upload host list point at them from
    `X-Restli-Protocol-Version: 2.0.0`, `author` `urn:li:person:SUB`,
    `visibility` from the channel, the escaped text with signature; the
    result `url` is built from `x-restli-id`.
-2. One image and four images: `initializeUpload` with the member URN as
-   the image's holder, a `PUT` per image with the bytes, then one post with
+2. One image and four images: `initializeUpload` with the exact body
+   `{"initializeUploadRequest":{"owner":"urn:li:person:SUB"}}`, a `PUT` per image with the bytes, then one post with
    `content.media` (one) or `content.multiImage.images` in post order
    (four), each with `altText`.
 3. The token never appears in any request URL, in any error string, in
@@ -384,12 +392,13 @@ above; the LinkedIn base and the upload host list point at them from
    flags, CJK and many reserved characters; 3,001 gives `POST_TOO_LONG`
    and no request is sent; the length is counted before escaping.
 6. Escaping: every reserved character comes out with a backslash; `#tag`
-   stays a hashtag; `# tag`, `#` at the end and `C#` are escaped; `@name`
-   is escaped; a URL with `_` and `(` is escaped as text.
+   stays a hashtag at the start and after a space; `# tag`, `#` at the
+   end, `C#`, `C#x`, `a#b` inside a URL (`https://example.com/a#b`) and
+   `＃tag` are escaped; `@name` is escaped; a URL with `_` and `(` is escaped as text.
 7. Call count: 146 calls used and a post with 2 images (cost 5) gives
    `QUOTA_REACHED` with no request; the count resets at the UTC day
-   change on a fake clock; `--at` with pending items on the same UTC day
-   is refused when their sum passes 150; a `429` maps to
+   change on a fake clock; `--at` with pending items on two channels
+   that share the credential, on the same UTC day, is refused when their sum passes 150; a `429` maps to
    `QUOTA_REACHED`.
 8. Images: a WebP file, a PNG of 36,152,320 pixels, a GIF of 251 frames,
    a file of 10 MiB plus one byte and an alt text of 4,087 characters
