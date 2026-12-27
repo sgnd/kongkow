@@ -54,6 +54,8 @@ type meta struct {
 	hang    map[string]bool   // path -> never answer
 	debug   string
 	lastMsg time.Time // when the person's newest message was sent
+	// accounts answers /me/accounts for its query, over the default
+	accounts func(q url.Values) string
 }
 
 func newMeta(t *testing.T) *meta {
@@ -128,6 +130,8 @@ func (m *meta) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"access_token":"LONGUSERTOKEN987654","token_type":"bearer","expires_in":5183944}`))
 	// Get long-lived tokens, "Long-lived Page token": /me/accounts lists
 	// the Pages with their own access_token
+	case p == "/me/accounts" && m.accounts != nil:
+		_, _ = w.Write([]byte(m.accounts(r.URL.Query())))
 	case p == "/me/accounts":
 		_, _ = w.Write([]byte(`{"data":[{"id":"999","name":"Other","access_token":"OTHERPAGETOKEN111","tasks":["ANALYZE"]},` +
 			`{"id":"` + fbPage + `","name":"Example Page","access_token":"` + fbToken + `","tasks":["CREATE_CONTENT","MANAGE","MODERATE","MESSAGING"]}],` +
@@ -714,5 +718,102 @@ func TestFacebookHostAndPage(t *testing.T) {
 	p, err := FacebookPage(t.Context(), fbChannel(), fbResolve)
 	if err != nil || p.ID != fbPage || p.Name != "Example Page" {
 		t.Fatalf("page %+v %v", p, err)
+	}
+}
+
+// Send messages: a reply whose answer never comes is TIMEOUT with its own
+// hint, and is sent once.
+func TestFacebookReplyIsNeverResent(t *testing.T) {
+	m := newMeta(t)
+	m.hang["/v27.0/"+fbPage+"/messages"] = true
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	_, err := SendReply(ctx, fbChannel(), fbResolve, fbConv, "Thanks")
+	if codeOf(err) != "TIMEOUT" || !strings.Contains(errHint(err), "channel facebook messages") || !strings.Contains(errHint(err), "may be sent") {
+		t.Fatalf("timeout: %v (hint %q)", err, errHint(err))
+	}
+	if n := m.count(http.MethodPost, "/"+fbPage+"/messages"); n != 1 {
+		t.Fatalf("%d replies", n)
+	}
+}
+
+// Get long-lived tokens: /me/accounts is read in small pages, the cursor
+// followed until the Page is found.
+func TestFacebookExchangePagesTheAccounts(t *testing.T) {
+	m := newMeta(t)
+	m.accounts = func(q url.Values) string {
+		if q.Get("limit") != "25" {
+			t.Errorf("limit %q", q.Get("limit"))
+		}
+		var data []string
+		for i := range 25 {
+			data = append(data, fmt.Sprintf(`{"id":"%d","name":"%s","access_token":"OTHER%d"}`, 1000+i, strings.Repeat("n", 2000), i))
+		}
+		if q.Get("after") == "" {
+			return `{"data":[` + strings.Join(data, ",") + `],"paging":{"cursors":{"after":"QVFIpage2"},"next":"https://graph.facebook.com/x"}}`
+		}
+		if q.Get("after") != "QVFIpage2" {
+			t.Errorf("after %q", q.Get("after"))
+		}
+		return `{"data":[{"id":"` + fbPage + `","name":"Example Page","access_token":"` + fbToken + `"}],"paging":{"cursors":{"after":"QVFIend"}}}`
+	}
+	tok, err := FacebookExchange(t.Context(), "SHORTUSERTOKEN12345", "1234", "APPSECRET0987654321", fbPage)
+	if err != nil || tok != fbToken || m.count(http.MethodGet, "/me/accounts") != 2 {
+		t.Fatalf("exchange %q %v, %v", tok, err, m.steps())
+	}
+	// the last page without the Page ends the search: USAGE
+	if _, err := FacebookExchange(t.Context(), "SHORTUSERTOKEN12345", "1234", "APPSECRET0987654321", "77"); codeOf(err) != "USAGE" {
+		t.Fatalf("not found: %v", err)
+	}
+}
+
+// An upload refusal keeps its own code and hint through the upload's
+// wrap, and a timeout stays a timeout.
+func TestFacebookUploadKeepsItsCode(t *testing.T) {
+	img := []string{fbImage(t, "a.png", pngOf(t, 2, 2))}
+	for _, c := range []struct{ body, code, hint string }{
+		{`{"error":{"message":"bad file","code":324}}`, "MEDIA_NOT_ALLOWED", "refused the image"},
+		{`{"error":{"message":"slow down","code":4}}`, "QUOTA_REACHED", "throttles this Page"},
+	} {
+		m := newMeta(t)
+		m.fail["/v27.0/"+fbPage+"/photos"] = c.body
+		_, err := Publish(t.Context(), fbChannel(), Content{Body: "x", Media: img}, fbResolve)
+		if codeOf(err) != c.code || !strings.Contains(errHint(err), c.hint) || !strings.Contains(err.Error(), "upload ") {
+			t.Errorf("%s: %v (hint %q)", c.code, err, errHint(err))
+		}
+	}
+	m := newMeta(t)
+	m.hang["/v27.0/"+fbPage+"/photos"] = true
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	_, err := Publish(ctx, fbChannel(), Content{Body: "x", Media: img}, fbResolve)
+	if !errors.Is(err, ErrTimeout) || m.count(http.MethodPost, "/"+fbPage+"/feed") != 0 {
+		t.Fatalf("upload timeout: %v", err)
+	}
+}
+
+// facebookBase is set only in its declaration; tests change it from
+// _test.go.
+func TestFacebookBaseIsFixed(t *testing.T) {
+	if facebookBase != "https://graph.facebook.com" {
+		t.Fatalf("facebookBase %q", facebookBase)
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n += bytes.Count(b, []byte("facebookBase = "))
+	}
+	if n != 1 {
+		t.Fatalf("facebookBase is set %d times outside _test.go; only its declaration may", n)
 	}
 }
