@@ -103,9 +103,48 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s", res.Detail), warn: true})
 			continue
 		}
+		if why := threadsExpiry(res.TokenExpiresAt, res.DataAccessExpiresAt, time.Now()); why != "" {
+			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: why, warn: true})
+			continue
+		}
 		checks = append(checks, doctorCheck{Name: name, OK: true, Detail: out.Sayf("%s", res.Detail)})
 	}
 	return checks
+}
+
+// threadsWarnBefore is how long before a Threads token or its grant runs
+// out doctor warns.
+const threadsWarnBefore = 7 * 24 * time.Hour
+
+// threadsExpiry says why a Threads token needs a person soon: the token
+// or the 90-day permission grant of a private profile ends within 7 days.
+// Kongkow cannot fix either; "" when neither.
+func threadsExpiry(token, grant, now time.Time) out.Said {
+	const fix = "a person grants the app again in Meta and runs `kongkow credential token edit NAME --exchange`"
+	switch {
+	case !token.IsZero() && token.Sub(now) < threadsWarnBefore:
+		return out.Sayf("the Threads token expires %s; %s", out.Time(token, "2006-01-02"), fix)
+	case !grant.IsZero() && grant.Sub(now) < threadsWarnBefore:
+		return out.Sayf("Meta's permission grant for the Threads token ends %s; %s", out.Time(grant, "2006-01-02"), fix)
+	}
+	return ""
+}
+
+// threadsTokensCheck warns about Threads tokens in the vault that expire
+// within 7 days, without the network.
+func threadsTokensCheck(list []vault.Info, now time.Time) (doctorCheck, bool) {
+	var soon []string
+	for _, i := range list {
+		if i.Provider == store.Threads && !i.ExpiresAt.IsZero() && i.ExpiresAt.Sub(now) < threadsWarnBefore {
+			soon = append(soon, i.Name)
+		}
+	}
+	if len(soon) == 0 {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{Name: "threads tokens", OK: false, warn: true,
+		Detail: out.Sayf("%s expire within 7 days (%s); a person grants the app again in Meta and runs `kongkow credential token edit NAME --exchange`",
+			countOf(len(soon), "token"), out.List(soon))}, true
 }
 
 // credentialsCheck lists the credentials tied to no host (stored by kongkow
@@ -212,6 +251,12 @@ func doctorCmd() *cobra.Command {
 			}
 			cc := credentialsCheck()
 			add(cc.Name, cc.OK, cc.Detail)
+			if list, err := vault.List(); err == nil {
+				if tc, ok := threadsTokensCheck(list, time.Now()); ok {
+					r.optional[string(tc.Name)] = true
+					add(tc.Name, tc.OK, tc.Detail)
+				}
+			}
 			add("posts", true, emptyOrCount(len(st.Posts), "post"))
 			add("channels", true, emptyOrCount(len(st.Channels), "channel"))
 			add("groups", true, emptyOrCount(len(st.Groups), "group"))

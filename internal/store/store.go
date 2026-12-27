@@ -45,13 +45,15 @@ type Post struct {
 }
 
 // Channel is one place posts go: an account on a network, or a folder.
-// Exactly one of Chat, Server and Dir is the provider's own field.
+// Exactly one of Chat, Server, Dir and MediaBase is the provider's own
+// field.
 type Channel struct {
 	Name       string    `json:"name"`
-	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | file
+	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | file
 	Chat       string    `json:"chat,omitempty"`       // telegram: the chat ID
 	Server     string    `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
 	Dir        string    `json:"dir,omitempty"`        // file: the folder
+	MediaBase  string    `json:"media_base,omitempty"` // threads: the public https folder its images are fetched from
 	Credential string    `json:"credential,omitempty"` // credential:NAME
 	Protected  bool      `json:"protected"`
 	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
@@ -67,11 +69,12 @@ const (
 	Telegram = "telegram"
 	Mastodon = "mastodon"
 	Bluesky  = "bluesky"
+	Threads  = "threads"
 	File     = "file"
 )
 
 // Providers are the providers of a channel, in the order help lists them.
-var Providers = []string{Telegram, Mastodon, Bluesky, File}
+var Providers = []string{Telegram, Mastodon, Bluesky, Threads, File}
 
 // Group holds posts and channels by name.
 type Group struct {
@@ -116,10 +119,18 @@ type Item struct {
 	NoCard bool `json:"no_card,omitempty"`
 	// Approved is the digest of the post a person said yes to sending to a
 	// protected channel; empty for any other item.
-	Approved  string    `json:"approved,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Rec       Rec       `json:"-"`
+	Approved string `json:"approved,omitempty"`
+	// RemoteRef is the network's own handle of a post that was prepared
+	// but maybe not published: a Threads container ID. A person's resend
+	// of the same post to the same channel within 24 hours of RemoteRefAt,
+	// while RemoteDigest still matches, publishes that container instead
+	// of making a new one. Empty for other providers.
+	RemoteRef    string    `json:"remote_ref,omitempty"`
+	RemoteRefAt  time.Time `json:"remote_ref_at,omitzero"`
+	RemoteDigest string    `json:"remote_digest,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Rec          Rec       `json:"-"`
 }
 
 const (

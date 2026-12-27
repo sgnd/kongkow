@@ -37,7 +37,7 @@ Rules:
 kongkow
   list  test  config  update  version  schema          built-in
   channel
-    telegram | mastodon | bluesky | file               what you connect
+    telegram | mastodon | bluesky | threads | file     what you connect
       add  list  show  test  edit  rename  remove  info
       feed  messages  reply                            mastodon and bluesky only
   post        create  edit  list  show  rename  remove  publish
@@ -167,6 +167,7 @@ Provider flags of `add` (all also accepted by `edit`):
 | `telegram` | `--chat ID` (required), `--credential NAME` (required) | `token`: the bot token |
 | `mastodon` | `--server URL` (required, https), `--credential NAME` (required) | `token`: an access token |
 | `bluesky` | `--credential NAME` (required), `--server URL` (default `https://bsky.social`) | `password`: the handle as user, an app password as value |
+| `threads` | `--credential NAME` (required), `--media-base URL` (https folder the images are fetched from; needed only for posts with images) | `token`: a long-lived Threads user token. [threads-channel.md](threads-channel.md) |
 | `file` | `--dir PATH` (required) | none |
 
 There is no `--target`, `--kind` or `--secret-ref`.
@@ -177,7 +178,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `channel P list` | The channels of provider P. |
 | `channel P show NAME` | Every saved field. The credential is shown by name. |
 | `channel P test NAME` | Calls the network's own "who am I" request; for `file`, checks the folder exists and is writable. Publishes nothing. |
-| `channel P edit NAME <flags>` | Changes the given fields. Changing where posts go (`--chat`, `--server`, `--dir`) or `--credential` is person only, for every channel. |
+| `channel P edit NAME <flags>` | Changes the given fields. Changing where posts go (`--chat`, `--server`, `--dir`, `--media-base`) or `--credential` is person only, for every channel. |
 | `channel P rename NAME NEW` | Renames it in every scheduled item and group. |
 | `channel P remove NAME` | Forgets the channel. Pending scheduled items for it are cancelled and named in the output. The account is not touched. |
 | `channel P info NAME` | From the network: account name, text limit, image count and size limits. Read only. |
@@ -201,7 +202,8 @@ There is no `--target`, `--kind` or `--secret-ref`.
 
 - Each channel is checked before anything is sent: text length, media
   count and type, alt text. One failing channel stops the whole command and
-  nothing is sent (`POST_TOO_LONG`, `MEDIA_NOT_ALLOWED`).
+  nothing is sent (`POST_TOO_LONG`, `MEDIA_NOT_ALLOWED`, and on `threads`
+  `TOO_MANY_LINKS` and `QUOTA_REACHED`).
 - Without a time flag it sends now, one channel after another. The result
   lists per channel: `ok`, the link to the live post, or the error. Exit 0
   only when every channel succeeded; a partial result exits 5 and says which
@@ -227,7 +229,17 @@ There is no `--target`, `--kind` or `--secret-ref`.
 - `--dry-run` runs every check and prints what would be sent or scheduled,
   with the text each channel would get (`text`), signature included, and
   in `detail` the link a Bluesky card would be fetched for. A dry run
-  fetches nothing.
+  fetches no card. On `threads` a dry run reads the quota and checks each
+  image URL against its file, and makes no container.
+- On `threads`, text counts an ASCII character 1 and every other character
+  its UTF-8 bytes, 500 in all; at most 5 unique links; JPEG or PNG images
+  of at most 8 MiB, fetched by Meta from the channel's `--media-base`,
+  which Kongkow checks serves the same bytes first. `--at` and
+  `--next-slot` read the channel's rolling 24-hour quota and count its
+  pending items in that window. A failed send keeps the container as
+  `remote_ref`, and a person's resend of the same post within 24 hours
+  publishes it instead of making a new one.
+  [threads-channel.md](threads-channel.md).
 - A `--protected` channel in `--to` makes the command person only.
 - On `mastodon`, a scheduled item is handed to the server's own scheduler
   when the server supports it, so it goes out with this computer off. The
@@ -261,13 +273,13 @@ by name (`--credential NAME`); in files and JSON the reference is
 
 | Kind | Holds | Used by |
 |---|---|---|
-| `token` | one value | telegram, mastodon |
+| `token` | one value | telegram, mastodon, threads |
 | `password` | a user name and a value | bluesky |
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `credential KIND add NAME` | `password` only: `--user NAME` (required) | Reads the value hidden at a terminal, or from stdin when piped. Person only. |
-| `credential KIND edit NAME` | `password` only: `--user NAME` | Replaces the value the same way. Every channel using it follows. Person only. |
+| `credential KIND add NAME` | `token`: `--provider telegram\|mastodon\|threads`, `--server URL` (mastodon), `--exchange` (threads); `password` only: `--user NAME` (required) | Reads the value hidden at a terminal, or from stdin when piped. With `--exchange` it reads a short-lived Threads token and the app secret (two lines on stdin), swaps them for a long-lived token and stores only that; the secret is never stored. Person only. |
+| `credential KIND edit NAME` | the same flags as `add` | Replaces the value the same way. Every channel using it follows. Person only. |
 | `credential KIND list` | | Names, kind, when each changed, and the channels that use it. |
 | `credential list` | | The same for every kind. |
 | `credential KIND show NAME` | | The same for one. No value, no part of it. |
@@ -414,9 +426,9 @@ Records in `data`:
 
 | Record | Fields |
 |---|---|
-| channel | `name`, `provider`, the provider's own field (`chat`, `server` or `dir`), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
+| channel | `name`, `provider`, the provider's own field (`chat`, `server`, `dir` or `media_base`), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
 | post | `name`, `title`, `body`, `media`, `alt`, `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
-| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `created_at`, `updated_at` |
+| scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `remote_ref`, `remote_ref_at`, `remote_digest` (threads only: the container of a send that may be published on a resend), `created_at`, `updated_at` |
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |
 | bookmark | `name`, `url`, `title`, `tags`, `notes`, `created_at`, `updated_at` |
@@ -437,7 +449,9 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 |---|---|---|---|
 | `CHANNEL_NOT_FOUND` | 3 | no channel has the name | `DEST_NOT_FOUND` |
 | `CREDENTIAL_NOT_FOUND` | 3 | no credential has the name | `SECRET_NOT_FOUND` |
-| `CREDENTIAL_KIND` | 2 | the credential is not the kind the provider needs | new |
+| `CREDENTIAL_KIND` | 2 | the credential is not the kind the provider needs (also a one-hour Threads token) | new |
+| `TOO_MANY_LINKS` | 2 | a post has more unique links than the channel allows | new, with `threads` |
+| `QUOTA_REACHED` | 5 | the network's own publishing quota is used up for now | new, with `threads` |
 | `CREDENTIAL_IN_USE` | 8 | removing a credential a channel uses | new |
 | `GROUP_NOT_FOUND` | 3 | no group has the name | `COLLECTION_NOT_FOUND` |
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |

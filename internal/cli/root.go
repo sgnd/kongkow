@@ -217,6 +217,11 @@ func begin() (fromSetting bool, err error) {
 	out.P.Version = Version
 	out.P.DryRun = g.dryRun
 	store.DryRun = g.dryRun
+	// a dry run asks Meta for no new token: it could not keep it
+	dest.SaveRefreshed = saveRefreshed
+	if g.dryRun {
+		dest.SaveRefreshed = nil
+	}
 	out.P.Pretty = g.pretty
 	if g.output != "" {
 		f, ok := outputFormat(g.output)

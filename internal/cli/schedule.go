@@ -591,6 +591,9 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 			// the network
 			fail = checkLength(c, contentFor(p, c, cur.NoSignature), cur.NoSignature)
 		}
+		if fail == nil {
+			fail = dest.CheckLinks(c, contentFor(p, c, cur.NoSignature))
+		}
 		if fail != nil {
 			applyResult(cur, nil, fail, now)
 		} else {
@@ -606,7 +609,11 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 		audit("schedule start", false, map[string]any{"id": id, "error": it.Result})
 		return shown(&it), nil
 	}
-	res, pubErr := publish(ctx, c, sendContent(p, c, it.NoSignature, it.NoCard))
+	content := sendContent(p, c, it.NoSignature, it.NoCard)
+	if c.Provider == store.Threads {
+		content.Prepared = keepRef(id, approval(p, c, it.NoSignature, it.NoCard))
+	}
+	res, pubErr := publish(ctx, c, content)
 	err = store.Update(func(s *store.State) error {
 		if cur := s.Items[id]; cur != nil {
 			applyResult(cur, res, pubErr, time.Now().UTC())

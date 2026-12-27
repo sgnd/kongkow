@@ -35,6 +35,8 @@ var errorCodes = map[string]int{
 	"POST_SCHEDULED":          out.ExitConflict,
 	"POST_TOO_LONG":           out.ExitUsage,
 	"MEDIA_NOT_ALLOWED":       out.ExitUsage,
+	"TOO_MANY_LINKS":          out.ExitUsage,
+	"QUOTA_REACHED":           out.ExitRemote,
 	"NO_SLOTS":                out.ExitUsage,
 	"QUEUE_FULL":              out.ExitConflict,
 	"PROTECTED_CHANNEL":       out.ExitPolicy,

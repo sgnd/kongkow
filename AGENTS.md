@@ -90,6 +90,14 @@ flag on the command line.
 - `kongkow channel telegram rename`: Rename a telegram channel in every scheduled item and group
 - `kongkow channel telegram show`: Show one telegram channel; its credential by name, never a value
 - `kongkow channel telegram test`: Check that the network answers and lets Kongkow in; publishes nothing
+- `kongkow channel threads add`: Add a threads channel
+- `kongkow channel threads edit`: Change some fields of a threads channel
+- `kongkow channel threads info`: Read the account and its limits from the threads network; changes nothing
+- `kongkow channel threads list`: List the threads channels
+- `kongkow channel threads remove`: Forget a threads channel and cancel its pending scheduled items; the account is not touched
+- `kongkow channel threads rename`: Rename a threads channel in every scheduled item and group
+- `kongkow channel threads show`: Show one threads channel; its credential by name, never a value
+- `kongkow channel threads test`: Check that the network answers and lets Kongkow in; publishes nothing
 - `kongkow config get`: Print one setting
 - `kongkow config set`: Change one setting; a safety setting needs a person and --yes
 - `kongkow config show`: Every setting, its default, and where Kongkow keeps its files

@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -19,8 +21,8 @@ func credentialCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "credential",
 		Short: "Keep what channels log in with, sealed in the vault",
-		Long: `A credential is what a channel logs in with: a token (Telegram, Mastodon)
-or a password with a user name (Bluesky). Its value is sealed in the vault,
+		Long: `A credential is what a channel logs in with: a token (Telegram, Mastodon,
+Threads) or a password with a user name (Bluesky). Its value is sealed in the vault,
 never printed and never given on the command line; a person types it at a
 terminal or pipes it on stdin. Each credential is tied to the one provider
 and host it was added for, and Kongkow sends it nowhere else.`,
@@ -36,19 +38,22 @@ and host it was added for, and Kongkow sends it nowhere else.`,
 }
 
 var kindShort = map[string]string{
-	vault.Token:    "Tokens: one value, for Telegram and Mastodon",
+	vault.Token:    "Tokens: one value, for Telegram, Mastodon and Threads",
 	vault.Password: "Passwords: a user name and a value, for Bluesky",
 }
 
 // credentialFlags are the flags of `add` and `edit`.
 type credentialFlags struct {
 	provider, server, user string
+	exchange               bool
 }
 
 func (f *credentialFlags) bind(c *cobra.Command, kind string) {
 	if kind == vault.Token {
-		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram or mastodon")
+		c.Flags().StringVar(&f.provider, "provider", "", "the provider it is for: telegram, mastodon or threads")
 		c.Flags().StringVar(&f.server, "server", "", "mastodon: the instance it is for, like https://mastodon.social")
+		c.Flags().BoolVar(&f.exchange, "exchange", false, "threads: the value is a short-lived token; Kongkow also asks for the app secret, "+
+			"exchanges the token for a long-lived one and stores only that (the secret is never stored)")
 		return
 	}
 	c.Flags().StringVar(&f.user, "user", "", "the user name, for Bluesky the handle")
@@ -62,9 +67,9 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 	if kind == vault.Token {
 		provider = f.provider
 		switch provider {
-		case store.Telegram:
+		case store.Telegram, store.Threads:
 			if f.server != "" {
-				return "", "", out.Usage("--server is for mastodon only: a telegram token goes to telegram's own service")
+				return "", "", out.Usage("--server is for mastodon only: a %s token goes to %s's own service", provider, provider)
 			}
 		case store.Mastodon:
 			if f.server == "" {
@@ -74,10 +79,13 @@ func binding(kind string, f *credentialFlags) (provider, host string, err error)
 				return "", "", err
 			}
 		case "":
-			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, or --provider mastodon --server https://INSTANCE")
+			return "", "", out.Usage("a token needs the provider it is for: --provider telegram, --provider threads, or --provider mastodon --server https://INSTANCE")
 		default:
-			return "", "", out.Usage("provider %s takes no token; use telegram or mastodon", out.Quote(provider))
+			return "", "", out.Usage("provider %s takes no token; use telegram, mastodon or threads", out.Quote(provider))
 		}
+	}
+	if f.exchange && provider != store.Threads {
+		return "", "", out.Usage("--exchange is for threads tokens only")
 	}
 	host, err = dest.CredentialHost(&store.Channel{Provider: provider, Server: f.server})
 	if err != nil {
@@ -105,6 +113,94 @@ var readValue = func() (string, error) {
 	return strings.TrimRight(string(b), "\r\n"), nil
 }
 
+// readExchange reads a short-lived Threads token and the app secret:
+// two hidden prompts at a terminal, or two lines on stdin. Tests replace
+// it.
+var readExchange = func() (token, secret string, err error) {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		out.Prompt("Short-lived token: ")
+		t, err := term.ReadPassword(int(os.Stdin.Fd()))
+		out.Prompt("\nApp secret: ")
+		if err != nil {
+			return "", "", err
+		}
+		s, err := term.ReadPassword(int(os.Stdin.Fd()))
+		out.Prompt("\n")
+		return string(t), string(s), err
+	}
+	return splitExchange(os.Stdin)
+}
+
+// splitExchange reads the token from the first line of r and the app
+// secret from the second.
+func splitExchange(r io.Reader) (token, secret string, err error) {
+	b, err := io.ReadAll(io.LimitReader(r, 2*maxValue+2))
+	if err != nil {
+		return "", "", err
+	}
+	lines := strings.SplitN(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n", 3)
+	if len(lines) < 2 || len(lines[0]) > maxValue || len(lines[1]) > maxValue {
+		return "", "", out.Usage("--exchange reads two lines on stdin: the short-lived token, then the app secret")
+	}
+	if len(lines) == 3 && strings.TrimSpace(lines[2]) != "" {
+		return "", "", out.Usage("--exchange reads two lines on stdin, and there are more")
+	}
+	return lines[0], lines[1], nil
+}
+
+// exchangeToken swaps a short-lived Threads token for a long-lived one.
+// Tests replace it.
+var exchangeToken = dest.ThreadsExchange
+
+// threadsFacts asks Meta when a Threads token expires. Tests replace it.
+var threadsFacts = dest.ThreadsTokenFacts
+
+// threadsValue reads the value of a Threads token: exchanged when asked,
+// else as typed, with what Meta says of its lifetime. warning names a
+// lifetime Kongkow could not read.
+func threadsValue(ctx context.Context, exchange bool) (v string, expires time.Time, warning string, err error) {
+	if exchange {
+		short, secret, err := readExchange()
+		if err != nil {
+			return "", time.Time{}, "", err
+		}
+		if short == "" || secret == "" {
+			return "", time.Time{}, "", out.Usage("--exchange needs the short-lived token and the app secret")
+		}
+		v, expires, err = exchangeToken(ctx, short, secret)
+		return v, expires, "", err
+	}
+	if v, err = value(); err != nil {
+		return "", time.Time{}, "", err
+	}
+	facts, err := threadsFacts(ctx, v)
+	switch {
+	case err != nil:
+		return v, time.Time{}, "Kongkow could not ask Meta when the token expires: " + dest.Redact(out.Plain(err)), nil
+	case facts.ShortLived:
+		return "", time.Time{}, "", out.Errf(out.ExitUsage, "CREDENTIAL_KIND",
+			"this Threads token lasts one hour; add it with --exchange", "the token is a short-lived one, and a threads channel needs a long-lived token")
+	}
+	return v, facts.ExpiresAt, "", nil
+}
+
+// storeValue reads the value of a credential and writes it: a Threads
+// token through threadsValue, any other as typed.
+func storeValue(ctx context.Context, name, kind, user, provider, host string, exchange bool) (warning string, err error) {
+	if provider != store.Threads {
+		v, err := value()
+		if err != nil {
+			return "", err
+		}
+		return "", vault.Set(name, v, kind, user, provider, host)
+	}
+	v, exp, warning, err := threadsValue(ctx, exchange)
+	if err != nil {
+		return "", err
+	}
+	return warning, vault.SetExpiring(name, v, kind, user, provider, host, exp)
+}
+
 // maxValue is the longest value a credential takes.
 const maxValue = 64 << 10
 
@@ -126,7 +222,7 @@ func credentialAddCmd(kind string) *cobra.Command {
 		Use:   "add NAME",
 		Short: "Add a " + kind + ": typed hidden at a terminal, or piped on stdin",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			if err := store.CheckName("credential", name); err != nil {
 				return err
@@ -152,15 +248,12 @@ func credentialAddCmd(kind string) *cobra.Command {
 				out.P.Print("credential "+kind+" add", map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": "would_add"}, nil)
 				return nil
 			}
-			v, err := value()
+			warning, err := storeValue(cmd.Context(), name, kind, f.user, provider, host, f.exchange)
 			if err != nil {
 				return err
 			}
-			if err := vault.Set(name, v, kind, f.user, provider, host); err != nil {
-				return err
-			}
 			audit("credential "+kind+" add", true, map[string]any{"name": name, "provider": provider, "host": host})
-			out.P.Print("credential "+kind+" add", map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": "added"}, nil)
+			out.P.Print("credential "+kind+" add", credentialChange(name, kind, provider, host, "added", warning), nil)
 			return nil
 		},
 	}
@@ -208,20 +301,42 @@ func credentialEditCmd(kind string) *cobra.Command {
 				out.P.Print("credential "+kind+" edit", map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": "would_change"}, nil)
 				return nil
 			}
-			v, err := value()
+			warning, err := storeValue(cmd.Context(), name, kind, user, provider, host, f.exchange)
 			if err != nil {
 				return err
 			}
-			if err := vault.Set(name, v, kind, user, provider, host); err != nil {
-				return err
-			}
 			audit("credential "+kind+" edit", true, map[string]any{"name": name, "provider": provider, "host": host})
-			out.P.Print("credential "+kind+" edit", map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": "changed"}, nil)
+			out.P.Print("credential "+kind+" edit", credentialChange(name, kind, provider, host, "changed", warning), nil)
 			return nil
 		},
 	}
 	f.bind(c, kind)
 	return personOnly(c)
+}
+
+// saveRefreshed writes a Threads token that Meta refreshed over the old
+// one and records it in the audit log, without the value. It keeps the
+// credential, its provider and its host, so it is no edit by a person: an
+// agent's publish or the scheduler may cause it.
+func saveRefreshed(ref, provider, host, value string, expires time.Time) error {
+	name, ok := vault.RefName(ref)
+	if !ok {
+		return out.Errorf("the channel names no credential")
+	}
+	if err := vault.Refresh(name, provider, host, value, expires); err != nil {
+		return err
+	}
+	audit("credential refreshed", true, map[string]any{"name": name, "provider": provider, "host": host, "expires_at": expires.UTC()})
+	return nil
+}
+
+// credentialChange is the result of an add or an edit.
+func credentialChange(name, kind, provider, host, action, warning string) map[string]any {
+	r := map[string]any{"name": name, "kind": kind, "provider": provider, "host": host, "action": action}
+	if warning != "" {
+		r["warning"] = warning
+	}
+	return r
 }
 
 // findCredential is the credential name of kind.
@@ -267,6 +382,9 @@ func credentialLine(r credentialRow) out.Said {
 	}
 	if !r.UpdatedAt.IsZero() {
 		line = out.Sayf("%s  changed %s", line, out.Time(r.UpdatedAt, "2006-01-02 15:04"))
+	}
+	if !r.ExpiresAt.IsZero() {
+		line = out.Sayf("%s  expires %s", line, out.Time(r.ExpiresAt, "2006-01-02"))
 	}
 	if len(r.UsedBy) > 0 {
 		line = out.Sayf("%s  used by %s", line, out.List(r.UsedBy))
