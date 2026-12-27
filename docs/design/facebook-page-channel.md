@@ -22,7 +22,7 @@ the other networks.
 Version one:
 
 - publish a Page post (text, a link, up to 4 images) now or scheduled;
-- `feed`: read the Page's own posts;
+- `feed`: read the Page's feed (its own posts, visitor posts and public posts that tag it);
 - `messages` and `reply`: read the Page's Messenger conversations and
   answer one inside Meta's 24-hour window;
 - `test`, `info`, and the checks and guards every channel already has.
@@ -60,7 +60,7 @@ What Standard Access covers, and the step that is the account holder's:
 So `messages` and `reply` work with Standard Access only for test
 conversations with role holders. Reading real visitors' messages needs
 the account holder to request Advanced Access for `pages_messaging` in
-the App Dashboard. Meta's pages read give no fee for either access level.
+the App Dashboard. The pages read name no fee for either access level.
 Kongkow does not do or automate that request.
 
 ### The commands
@@ -94,8 +94,17 @@ kongkow post publish NAME --to CHANNEL [--at TIME | --next-slot] [--dry-run]
 - `feed`, `messages` and `reply` follow [read-feed.md](read-feed.md) and
   [direct-messages.md](direct-messages.md): same `--limit` (1 to 40,
   default 20), same `--cursor` rule, same output fields, same cleaning of
-  text, same `untrusted: true`. `feed` here means the Page's own posts,
-  not a home timeline: a Page has none in the API.
+  text, same `untrusted: true`. `feed` here means the Page's feed edge,
+  not a home timeline: a Page has none in the API. Meta documents that
+  `/{page-id}/feed` returns posts "published by this Page, visitors to
+  this Page, and public posts that tagged the Page"
+  ([Page feed reference](https://developers.facebook.com/docs/graph-api/reference/page/feed/)).
+  Kongkow keeps `/feed` because `/{page-id}/posts` (own posts only) has
+  no reference page that could be confirmed in v27.0. Each item gets
+  `by_page: true` when `from.id` is the channel's Page ID, else `false`;
+  every item, the Page's own included, stays `untrusted: true`, and
+  visitor text is cleaned the same way. Unpublished posts are left out
+  by `is_published`.
 - `channel facebook remove`, `rename`, `list` and `show` work as for
   every provider. Nothing on Facebook changes.
 
@@ -145,9 +154,8 @@ pages show on 2026-12-27. The version is a constant in the code and
 changes only in a Kongkow release.
 
 The Page token goes in an `Authorization: Bearer TOKEN` header, not the
-`access_token` parameter; Meta's Posts guide recommends against passing
-the token as a parameter
-([Pages API, Posts](https://developers.facebook.com/docs/pages-api/posts)).
+`access_token` parameter, so it is never part of a URL (whether every
+call accepts the header is in "Not verified").
 The token exchange cannot avoid the query (see the table); that one
 request's URL is never printed and its transport errors are rewritten to
 the host and the error kind, as for Threads.
@@ -161,7 +169,7 @@ the host and the error kind, as for Threads.
 | Upload one image | `POST /{page-id}/photos`, `multipart/form-data` with the file as `source`, `published=false` | `id` (the photo) | [Page photos reference](https://developers.facebook.com/docs/graph-api/reference/page/photos/) |
 | Post | `POST /{page-id}/feed` with `message`, `link` (only without images), `attached_media[i]={"media_fbid":"ID"}` for each image | `id` (the post) | [Page feed reference](https://developers.facebook.com/docs/graph-api/reference/page/feed/), [Page photos reference](https://developers.facebook.com/docs/graph-api/reference/page/photos/) |
 | Live link | `GET /{post-id}?fields=permalink_url` | `permalink_url` | [Page feed reference](https://developers.facebook.com/docs/graph-api/reference/page/feed/) |
-| Feed | `GET /{page-id}/feed?fields=id,message,created_time,permalink_url,from&limit=N&after=CURSOR` | `data[]`, `paging.cursors.after` | same |
+| Feed | `GET /{page-id}/feed?fields=id,message,created_time,permalink_url,from,is_published&limit=N&after=CURSOR` | `data[]`, `paging.cursors.after` | same |
 | Conversations | `GET /{page-id}/conversations?platform=messenger&fields=id,updated_time,participants,unread_count&limit=N` | `data[]`, `paging.cursors.after` | [Conversations](https://developers.facebook.com/docs/messenger-platform/conversations) (`participants`, `unread_count` not confirmed) |
 | Messages | `GET /{conversation-id}?fields=messages{id,created_time,from,to,message}` | the 20 newest messages | same |
 | Reply | `POST /{page-id}/messages` JSON `{"recipient":{"id":PSID},"messaging_type":"RESPONSE","message":{"text":TEXT}}` | `recipient_id`, `message_id` | [Send messages](https://developers.facebook.com/docs/messenger-platform/send-messages) |
@@ -289,7 +297,7 @@ New code, added to section 8 of
 
 | Code | Exit | When |
 |---|---|---|
-| `REPLY_WINDOW_CLOSED` | 5 | the network allows a reply only within a time window, and it has passed |
+| `REPLY_WINDOW_CLOSED` | 6 | the network allows a reply only within a time window, and it has passed; a local policy check before any write, as `PROTECTED_CHANNEL` |
 
 `fbtrace_id` goes into `detail` of a failed result, never anything from
 the request.
@@ -329,7 +337,7 @@ and is not retried silently; a `TIMEOUT` after step 4 never is.
 - `feed`, `messages` and `reply` plug into the existing seams of
   `internal/dest/feed.go` and `messages.go` (`CheckReplyArgs`, `SendReply`); the
   closed verb list does not grow.
-- New output fields (`page` on the channel; `usage` from `test` and
+- New output fields (`page` on the channel; `by_page` on a feed item; `usage` from `test` and
   `info`; `warning` already exists) are added to
   `internal/cli/data-fields.json`, which the contract test reads.
 - Docs in the same pull request: section 5.2 provider table, 5.5 kinds
@@ -377,8 +385,14 @@ copies in a comment beside it. `facebookBase` points at them from
 13. Error mapping: each row of the table above, from a stand-in body.
 14. Non-matching IDs (a photo ID with a letter, a conversation ID with
     `/`) are refused before they reach a path.
-15. Approval digest: an image changed after a person's yes holds the
-    item, as on the other networks.
+. A `permalink_url` on a host other than `facebook.com` or
+    `www.facebook.com`, or on http, is dropped with a warning.
+17. `debug_token` answering `is_valid: false` fails `test` with
+    `REMOTE_REFUSED` and the `--exchange --page` hint, before any write.
+18. The permalink call fails after a good post: the send stays `ok`, with
+    a warning and `url` `https://www.facebook.com/POST_ID`.
+19. `feed` with a visitor post: it has `by_page: false`, cleaned text and
+    `untrusted: true`; an unpublished post is left out.
 
 ## Left out, and why
 
@@ -401,6 +415,12 @@ copies in a comment beside it. `facebookBase` points at them from
 
 ## Not verified in Meta's docs
 
+- That `POST /{page-id}/feed`, `POST /{page-id}/photos` and
+  `POST /{page-id}/messages` accept the token in an
+  `Authorization: Bearer` header: Meta's examples pass `access_token`;
+  the builder tries the header once by hand before release.
+- That `/{page-id}/posts` exists in v27.0 and returns only the Page's
+  own posts: its reference address shows only the feed edge.
 - A length limit for a Page post's `message`: none in the pages read.
 - The upper number of `attached_media` items per post.
 - That `/debug_token` and `/me/accounts` accept the token in the
