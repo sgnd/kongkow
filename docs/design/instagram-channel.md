@@ -195,12 +195,21 @@ The version is a constant in the code and changes only in a Kongkow
 release.
 
 The token goes in an `Authorization: Bearer TOKEN` header, not the
-`access_token` parameter, so it is never part of a URL. Meta's Instagram
-examples pass `access_token`; whether every call accepts the header is in
-"Not verified". The refresh call is documented with the token in the
-query; that one request's URL is never printed and its transport errors
-are rewritten to the host and the error kind, as for the Threads
-exchange. Parameters go as a form body.
+`access_token` parameter, so it is never part of a URL. Meta's own
+examples send `Authorization: Bearer` for the publishing calls
+(`/{ig-id}/media`, `media_publish`;
+[Content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/))
+and for sending a message
+([Messaging API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api)).
+For the reads (`/me`, `/{ig-id}/media`, conversations, the quota) the
+examples pass `access_token`; whether they accept the header is in "Not
+verified". The refresh call is documented with the token in the query.
+Kongkow sends it with the header first, as for the Threads refresh
+([threads-channel.md](threads-channel.md), "Not verified"), and falls
+back to the query only if Meta refuses the header; that one request's
+URL is then never printed and its transport errors are rewritten to the
+host and the error kind, as for the Threads exchange. Parameters go as a
+form body.
 
 | Step | Request | Answer used | Source |
 |---|---|---|---|
@@ -216,8 +225,8 @@ exchange. Parameters go as a form body.
 | Conversations | `GET /{ig-id}/conversations?platform=instagram` | `data[]`: `id`, `updated_time` | [Conversations API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/conversations-api) |
 | Messages of one | `GET /{conversation-id}?fields=messages` | message IDs with `created_time`, newest first | same |
 | One message | `GET /{message-id}?fields=id,created_time,from,to,message` | `from.id` (IGSID), `from.username`, `message` | same |
-| Reply | `POST /{ig-id}/messages` JSON `{"recipient":{"id":IGSID},"message":{"text":TEXT}}` | message ID (shape not confirmed) | [Messaging API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api) |
-| Refresh | `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=TOKEN` | `access_token`, `token_type`, `expires_in` | [Refresh access token](https://developers.facebook.com/docs/instagram-platform/reference/refresh_access_token) |
+| Reply | `POST /{ig-id}/messages` JSON `{"recipient":{"id":IGSID},"message":{"text":TEXT}}` | `recipient_id`, `message_id` | [Messaging API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api) |
+| Refresh | `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token`, bearer the token; the query `access_token=TOKEN` only when the header is refused | `access_token`, `token_type`, `expires_in` | [Refresh access token](https://developers.facebook.com/docs/instagram-platform/reference/refresh_access_token) |
 
 All calls go through the shared Graph call in `internal/dest/graph.go`
 (`graphDo`, `graphError`), with `network: "instagram"`. Every answer is
@@ -250,16 +259,20 @@ uses it when a hand check shows it does.
    no more than 5 minutes"
    ([Content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/));
    images are usually ready at once, and the poll stops at `FINISHED`,
-   so Kongkow polls sooner but never longer. Code 9007, subcode 2207027
-   ("not ready for publishing") on publish means the same as
-   `IN_PROGRESS`: poll again, within the same 5 minutes.
-6. `media_publish` with the container ID, once.
+   so Kongkow polls sooner but never longer.
+6. `media_publish` with the container ID. It is sent a second time in
+   one case only: Meta answered the first with error code 9007, subcode
+   2207027 ("not ready for publishing"). That answer says nothing was
+   published, so Kongkow polls `status_code` again and, on `FINISHED`,
+   sends `media_publish` once more, all within the same 5 minutes. After
+   a timeout, a lost connection or any other unclear answer it is never
+   sent again (below).
 7. `permalink` for the result's `url`. A failure here keeps the send
    `ok`, with a `warning` and no link.
 
 Meta documents no idempotency for `media_publish` with a repeated
 `creation_id` on Instagram (Threads documents one; Instagram does not).
-So step 6 is never resent by Kongkow: a timeout or a connection lost
+So step 6 is never resent after an unclear answer: a timeout or a connection lost
 after the request was written fails the item with `TIMEOUT` (`graphReq`
 with `post: true`) and the hint "the post may be on Instagram; run
 kongkow channel instagram feed NAME before you publish again". A person
@@ -392,7 +405,7 @@ then codes, then the type. The Instagram codes come from
 | 36001 / 2207005 (image format) | `MEDIA_NOT_ALLOWED` | "Meta refused the image format; Instagram takes JPEG only" |
 | 9004 / 2207052 (media could not be fetched) | `MEDIA_NOT_ALLOWED` | "Meta could not fetch the image from the media base; check that the host answers outside your network" |
 | -2 / 2207003 (download took too long) | `REMOTE_REFUSED` | "Meta's download of the image timed out; publish again" |
-| 9007 / 2207027 (not ready) | none: polled again | `REMOTE_REFUSED` only after the 5 minutes |
+| 9007 / 2207027 (not ready) | none: polled again, then one more `media_publish` on `FINISHED` (publish sequence, step 6) | `REMOTE_REFUSED` only after the 5 minutes |
 | 24 / 2207008, -2 / 2207020 (container gone or expired) | `REMOTE_REFUSED` | "the Instagram container expired; publish again"; `remote_ref` is cleared |
 | Container status `ERROR` | `REMOTE_REFUSED` | Meta's message, cleaned |
 | `code` 190 | `REMOTE_REFUSED` | "the Instagram token expired or was revoked; generate a new one and run kongkow credential token edit NAME" (190 is the Graph API's code; not on the Instagram page) |
@@ -415,8 +428,8 @@ the request.
 
 | Boundary | Rule |
 |---|---|
-| The token | Only in the vault, tied to provider `instagram` and host `graph.instagram.com`. Read through `needLogin` right before a call. Sent only in the `Authorization` header to that host, never in a URL (except the refresh request, by Meta's definition), an argument, a log line, an error, `--dry-run` output or an agent's view. `show` names the credential only |
-| The refresh URL | Holds the token by Meta's definition: never printed (`shown` without the query), transport errors rewritten to host and error kind, `scrubErr` given the old and the new value |
+| The token | Only in the vault, tied to provider `instagram` and host `graph.instagram.com`. Read through `needLogin` right before a call. Sent only in the `Authorization` header to that host, never in a URL (except the refresh request, if Meta refuses the header there), an argument, a log line, an error, `--dry-run` output or an agent's view. `show` names the credential only |
+| The refresh URL | Holds the token only in the fallback: never printed (`shown` without the query), transport errors rewritten to host and error kind, `scrubErr` given the old and the new value |
 | Hosts | Calls carrying the token go to `graph.instagram.com` only: the base is a constant (a variable for tests, set only from `_test.go`), `CredentialHost` returns it, and a redirect is not followed (`graphDo`). The image check goes to the `--media-base` host and its checked redirects only, with no token |
 | Answers | Typed structs, 64 KiB cap, IDs checked by pattern before they go into a path or a body, `permalink` must be https on `instagram.com` or `www.instagram.com` or it is dropped with a warning |
 | Text read back | Captions, messages and user names are untrusted: cleaned as feed text ([read-feed.md](read-feed.md), "Feed text is data"), `untrusted: true` |
@@ -498,10 +511,12 @@ copies in a comment beside it. `instagramBase` points at them from
 10. Quota `100 of 100` gives `QUOTA_REACHED` and no container; `--at`
     with 99 used and 1 pending in the window is refused.
 11. Status `IN_PROGRESS` twice then `FINISHED` publishes once; 9007/
-    2207027 on publish polls again; the 5-minute cap runs on a fake
-    clock.
+    2207027 on the first `media_publish`, then `FINISHED`, sends a
+    second `media_publish` and the stand-in saw exactly two; the
+    5-minute cap runs on a fake clock.
 12. `media_publish` times out: the item fails with `TIMEOUT`, the
-    stand-in saw exactly one publish request.
+    stand-in saw exactly one publish request; the same for a connection
+    closed after the request was written, and for a 5xx answer.
 13. Resume: `remote_ref` with status `FINISHED` makes no new container
     and publishes; `PUBLISHED` sends nothing and clears it; `EXPIRED` and
     a ref older than 24 hours start over.
@@ -553,10 +568,12 @@ copies in a comment beside it. `instagramBase` points at them from
 
 ## Not verified in Meta's docs
 
-- That calls on `graph.instagram.com` accept the token in an
-  `Authorization: Bearer` header: every example passes `access_token`.
-  The builder tries the header once by hand before release; a call that
-  needs the query gets the refresh URL's rules.
+- That the reads on `graph.instagram.com` (`/me`, `/{ig-id}/media`,
+  conversations and messages, `content_publishing_limit`) and the
+  refresh accept the token in an `Authorization: Bearer` header: their
+  examples pass `access_token`. The builder tries the header once by
+  hand before release; a call that needs the query gets the refresh
+  URL's rules.
 - Whether `media_publish` sent again with the same `creation_id` posts
   twice; Kongkow never resends, so it does not depend on the answer.
 - Whether a `PUBLISHED` container can be published again: Kongkow reads
@@ -579,8 +596,7 @@ copies in a comment beside it. `instagramBase` points at them from
   `next_cursor` carries the `until` of the oldest item.
 - The nested `fields=messages{...}` form on this host, and paging of
   conversations.
-- The answer shape of `POST /{ig-id}/messages`, and the error code Meta
-  sends for a reply outside the window.
+- The error code Meta sends for a reply outside the window.
 - Whether Standard Access lets `messages` and `reply` reach people with
   no role on the app, and whether the conversations API works without a
   webhooks subscription (the page lists webhooks among requirements).
