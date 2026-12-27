@@ -26,9 +26,9 @@ Goal:
 - A send refused with a clear "slow down" puts the item in a `waiting`
   state with the time it may go again (`wait_until`, per part).
 - The scheduler sends a waiting item when its time comes.
-- `kongkow post retry ID` sends a waiting item again on request.
+- `kongkow schedule retry ID` sends a waiting item again on request.
 - Each channel gives a plain reason: who asked to wait, and until when.
-- Nothing about a lost answer changes. `post retry` never sends an
+- Nothing about a lost answer changes. `schedule retry` never sends an
   `unknown` part.
 
 ## What the person does
@@ -42,12 +42,12 @@ No new credential, permission or setting.
 ```
 kongkow post publish NAME --to CHANNEL     # a slow-down now leaves the item waiting
 kongkow schedule list --status waiting     # what waits, and until when
-kongkow post retry ID                      # send a waiting item again, once its time has come
+kongkow schedule retry ID                      # send a waiting item again, once its time has come
 kongkow schedule remove ID                 # give up on a waiting item
 kongkow schedule start                     # sends waiting items when their time comes
 ```
 
-- `post retry ID` takes a scheduled item ID (as printed by `post
+- `schedule retry ID` takes a scheduled item ID (as printed by `post
   publish` and `schedule list`). It sends only a `waiting` item whose
   `wait_until` has passed, through the same send step as the scheduler.
 - `schedule remove ID` cancels a waiting item as it cancels a pending one.
@@ -61,17 +61,17 @@ kongkow schedule start                     # sends waiting items when their time
 ```
 channel  tg (telegram)
 status   waiting until 09:01:40 (Telegram asked to wait 37 seconds)
-next     the scheduler sends it then; or `kongkow post retry 7f3a` after that time
+next     the scheduler sends it then; or `kongkow schedule retry 7f3a` after that time
 ```
 
-`kongkow post retry 7f3a` too early:
+`kongkow schedule retry 7f3a` too early:
 
 ```
 QUOTA_REACHED: item 7f3a waits until 09:01:40 (Telegram asked to wait 37 seconds)
-hint: run `kongkow post retry 7f3a` after 09:01:40, or let the scheduler send it
+hint: run `kongkow schedule retry 7f3a` after 09:01:40, or let the scheduler send it
 ```
 
-`kongkow post retry 9b21` on a send whose answer was lost:
+`kongkow schedule retry 9b21` on a send whose answer was lost:
 
 ```
 CONFIRM_REQUIRED: the send of item 9b21 had no answer, so it may be live
@@ -142,9 +142,9 @@ reading) is a lost answer and stays `unknown`, as today (`dialOrLost`,
 - Each part counts its slow-downs in `waits`. A clear send that goes out
   (or a clear refusal of another kind) ends the count.
 - At the 5th slow-down in a row, the part and its item end `failed` with
-  `QUOTA_REACHED`, and the hint names `post retry ID` for a person. A
-  person's `post retry` then grants a fresh count of 5.
-- The count holds across the scheduler and `post retry`: retrying by hand
+  `QUOTA_REACHED`, and the hint names `schedule retry ID` for a person. A
+  person's `schedule retry` then grants a fresh count of 5.
+- The count holds across the scheduler and `schedule retry`: retrying by hand
   does not reset it before the cap.
 
 ### The send step
@@ -192,7 +192,7 @@ The wait of a channel is read from its waiting items (the latest
 
 | Check | Rule | Error |
 |---|---|---|
-| Item state | `post retry` takes only a `waiting` item | `SCHEDULE_NOT_PENDING` for `pending`, `done`, `cancelled`, `running` |
+| Item state | `schedule retry` takes only a `waiting` item | `SCHEDULE_NOT_PENDING` for `pending`, `done`, `cancelled`, `running` |
 | A lost answer | An item whose part is `unknown` is never retried | `CONFIRM_REQUIRED`, hint `post publish NAME --to CHANNEL --resume` |
 | Too early | `wait_until` not yet passed | `QUOTA_REACHED`, hint with the time; the item stays waiting |
 | Changed post | The post's digest differs from `sent_digest` (single post) or `parts_digest` (chain) | `CONFIRM_REQUIRED`, as `--resume` |
@@ -207,11 +207,11 @@ No new code.
 | Case | Code | Exit |
 |---|---|---|
 | A send refused with slow-down (the item waits) | `QUOTA_REACHED` | 5 |
-| `post retry` before `wait_until` | `QUOTA_REACHED` | 5 |
+| `schedule retry` before `wait_until` | `QUOTA_REACHED` | 5 |
 | The 5th slow-down in a row (the item fails) | `QUOTA_REACHED` | 5 |
-| `post retry` on an `unknown` send | `CONFIRM_REQUIRED` | 6 |
-| `post retry` on an item that is not waiting | `SCHEDULE_NOT_PENDING` | 8 |
-| `post retry` on a failed item after the cap, by an agent | `NEEDS_PERSON` | 6 |
+| `schedule retry` on an `unknown` send | `CONFIRM_REQUIRED` | 6 |
+| `schedule retry` on an item that is not waiting | `SCHEDULE_NOT_PENDING` | 8 |
+| `schedule retry` on a failed item after the cap, by an agent | `NEEDS_PERSON` | 6 |
 | No item has the ID | `SCHEDULE_NOT_FOUND` | 3 |
 
 Section 8 of [command-structure-v1.md](command-structure-v1.md): the
@@ -231,14 +231,14 @@ limit for 24 hours is reached; trying again in 1 hour".
 
 ## Who may run it
 
-`post retry` sends, so it follows the rows of `post publish` in section 6
+`schedule retry` sends, so it follows the rows of `post publish` in section 6
 of [command-structure-v1.md](command-structure-v1.md):
 
 | Command path | Agent | Person |
 |---|---|---|
-| `post retry` to a channel that is not protected | allowed | allowed |
-| `post retry` with a protected channel | refused | `--yes` (the `approved` digest must still match) |
-| `post retry` on a failed item after the cap | refused | allowed |
+| `schedule retry` to a channel that is not protected | allowed | allowed |
+| `schedule retry` with a protected channel | refused | `--yes` (the `approved` digest must still match) |
+| `schedule retry` on a failed item after the cap | refused | allowed |
 
 A retry never sends an `unknown` part, so it needs no check after a lost
 answer and no `--resume`.
@@ -250,7 +250,7 @@ answer and no `--resume`.
 | Network values | `Retry-After`, `X-RateLimit-Reset`, `ratelimit-reset`, `retry_after` and the usage header are untrusted: capped in size, parsed as digits or a date only, clamped between 30 seconds and 24 hours. A hostile or broken server can delay a post by at most a day per wait and five waits in all |
 | Reasons | The reason is written by Kongkow from the parsed numbers; the network's message goes through the existing cleaning (`graphError`, `hide`, `cleanFeedText`) and never carries a token |
 | Lost answers | Only a complete answer can make a wait; a timeout or a cut body stays `unknown` (test 2). This is the line that keeps a live post from going out twice |
-| Protected channels | The scheduler and `post retry` check the `approved` digest as today; an agent's `--yes` does not count |
+| Protected channels | The scheduler and `schedule retry` check the `approved` digest as today; an agent's `--yes` does not count |
 | Load | The scheduler sends at most one waiting item per channel per round, and none while a sibling waits, so a throttled account is not hit again in a loop |
 
 ## Scheduling
@@ -297,14 +297,14 @@ A pending item whose due time falls inside a channel's wait stays
 - `partFailure`: `*slowDown` first, to `store.PartWaiting`.
 - `internal/store/store.go`: the item status `waiting` and the part
   status `waiting`; on `Part` two fields, `wait_until` and `waits`.
-- `internal/cli/retry.go`: `post retry ID`, using `sendItem` (single post)
+- `internal/cli/retry.go`: `schedule retry ID`, using `sendItem` (single post)
   or `runChain` (chain) as the scheduler does; the person/agent rows in
   the section 6 table and its test.
 - `internal/cli/schedule.go`: the waiting step of each round, the channel
   wait in `runDue`, `--status waiting` in `schedule list`.
 - `applyResult`: a `*slowDown` makes the item `waiting`, not `failed`.
 - No new dependency.
-- Docs in the same pull request: section 5.3 (`post retry`), 5.4
+- Docs in the same pull request: section 5.3 (`schedule retry`), 5.4
   (`waiting`, and the sentence "it is never retried silently" becomes
   "a failure is never retried; a slow-down waits and is sent at its
   time"), 6, 7 (`status` gains `waiting`, `parts` gains `wait_until` and
@@ -319,10 +319,8 @@ no migration step runs.
 
 - Items that failed with `QUOTA_REACHED` before this change stay `failed`:
   their wait time was never kept.
-- An older kongkow (format 4) opening a store with a waiting item: its
-  scheduler picks only `pending` items, so it does not send it; its
-  `post publish` and `--resume` act only on `failed` items. The item sits
-  until the newer kongkow runs again. See "Open questions".
+- No released kongkow reads format 4 (see "Decisions"), so no older
+  binary meets a waiting item.
 
 ## Tests the builder writes
 
@@ -344,13 +342,13 @@ the doc it mimics in a comment.
    hours and the reason says so.
 6. Backoff: 5, 10, 20, 40, 80 minutes, within the 10% spread; the 1-hour
    floor for Instagram 2207042 and the Threads quota; the 6-hour cap.
-7. Cap: the 5th slow-down in a row ends `failed`; a person's `post retry`
+7. Cap: the 5th slow-down in a row ends `failed`; a person's `schedule retry`
    grants 5 more; an agent's gets `NEEDS_PERSON`.
-8. `post retry`: before `wait_until` gives `QUOTA_REACHED` and no
+8. `schedule retry`: before `wait_until` gives `QUOTA_REACHED` and no
    request; after it sends once; on `pending`, `done`, `cancelled` gives
    `SCHEDULE_NOT_PENDING`; on an `unknown` part gives
    `CONFIRM_REQUIRED` and no request.
-9. `post retry` on a protected channel: an agent is refused; a person
+9. `schedule retry` on a protected channel: an agent is refused; a person
    needs `--yes`; a changed post after approval is `PROTECTED_CHANNEL`.
 10. A changed post since the send gives `CONFIRM_REQUIRED`.
 11. Scheduler: a waiting item is sent at the first round after
@@ -373,35 +371,33 @@ the doc it mimics in a comment.
 17. Output: `schedule list --status waiting`, `post show`, the JSON
     error's `wait_until`, the reason text per network; no token in any
     of them.
-18. Section 6: the person/agent table names `post retry` (the existing
+18. Section 6: the person/agent table names `schedule retry` (the existing
     test that walks every command path).
 
 ## Left out, and why
 
 | Left out | Why |
 |---|---|
-| Waiting inside the command (sleep, then send) | A command that blocks for minutes surprises scripts and agents; the scheduler and `post retry` cover it |
+| Waiting inside the command (sleep, then send) | A command that blocks for minutes surprises scripts and agents; the scheduler and `schedule retry` cover it |
 | A retry of any `failed` item | A failed item may be a refused token or a wrong text; only a clear slow-down is known safe to send again unchanged |
 | `--now` to skip the wait | The network would refuse again and count it against the account |
 | Reading Instagram `content_publishing_limit` for an exact time | The window is a moving 24 hours with no reset time; the read costs a call and gives no date |
 | A separate per-channel wait record | The wait is read from waiting items, so no new store shape |
 | Retrying a lost answer | The idempotent publish design decides those; a retry would risk a second copy |
 
-## Open questions
+## Decisions
 
-- Command place: `post retry ID` takes an item ID, while every other
-  `post` verb takes a post NAME and `schedule` verbs take an ID. `schedule
-  retry ID` would match the grammar of section 1. This spec keeps `post
-  retry ID` as asked; the builder confirms before section 5 changes.
-- Older kongkow on a store with waiting items: a waiting item sits
-  unseen until a newer one runs. Raising the format with an empty step
-  would make the older one stop with `STORE_NEWER` instead. Recommended:
-  no step (the item is not lost and nothing is sent twice).
-- A new value `waiting` in `status` is new output inside contract 2.
-  Agents that list states may not know it; the release notes name it.
-- Should a now-publish that waits be sent by the scheduler later without
-  a new word from the person? This spec says yes, and the output says so
-  with the `schedule remove ID` way out.
+- Command place: `schedule retry ID`. It takes an item ID like the other
+  `schedule` verbs (section 1 of the command structure); `post` verbs
+  take a post NAME. Section 5 lists it under `schedule`.
+- No format step. Format 4 comes with the parts step in the same
+  release, so no released kongkow reads a format 4 store; a waiting item
+  is never seen by an older binary.
+- `waiting` is a new `status` value inside contract 2; the release notes
+  name it.
+- A publish-now item that waits is sent by the scheduler at its time
+  without a new word from the person; the output says so and names
+  `schedule remove ID` as the way out.
 
 ## Not verified
 
