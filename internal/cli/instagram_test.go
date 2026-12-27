@@ -295,7 +295,7 @@ func TestInstagramExpiryWarnings(t *testing.T) {
 		{Name: "fine", Provider: store.Instagram, ExpiresAt: now.Add(40 * 24 * time.Hour)},
 		{Name: "th", Provider: store.Threads, ExpiresAt: now.Add(2 * 24 * time.Hour)},
 	}, now)
-	if !ok || !strings.Contains(string(c.Detail), "soon") || strings.Contains(string(c.Detail), "fine") || strings.Contains(string(c.Detail), "th") {
+	if !ok || !strings.Contains(string(c.Detail), "1 token expire within 7 days (soon)") {
 		t.Fatalf("%+v %v", c, ok)
 	}
 }
