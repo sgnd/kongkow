@@ -85,7 +85,7 @@ hint: LinkedIn gives Kongkow no read of your posts; look at your profile,
 
 | Kind | Meaning | Who may act on it |
 |---|---|---|
-| Handle | Kongkow sends the post with a handle it chose and saved first; the network refuses or folds a second send with the same handle, or answers a read by that handle | The scheduler, an agent, a person |
+| Handle | Kongkow sends the post with a handle it chose and saved first; the network refuses or folds a second send with the same handle, or answers a read by that handle | A read by the handle: anyone. A repeat send with the handle: an agent or a person, never the scheduler |
 | Lookup | Kongkow reads the account's own recent posts and matches the text in a time window | Found: anyone. Absent: a person only (see below) |
 | None | The network offers neither | A person with `--yes` |
 
@@ -106,10 +106,18 @@ hint: LinkedIn gives Kongkow no read of your posts; look at your profile,
 Per channel, what changes:
 
 - **Folder.** `publishFile` picks the name from the clock today, so a
-  second try picks another name. The path is chosen first, saved on the
-  part as its handle, and then written with O_EXCL. The check: the file
-  at that path exists with the same bytes means found; missing means
-  absent (proof by handle). Other bytes at that path: `CONFIRM_REQUIRED`.
+  second try picks another name. The name (stamp plus post name) is
+  chosen once, saved on the part as its handle, and then written with
+  O_EXCL; a resend writes to that saved path and does not search for a
+  free `_2` name. The check: the file at that path exists with the same
+  bytes means found; missing means absent (proof by handle). Other bytes
+  at that path: `CONFIRM_REQUIRED`. Limit: "missing means absent" holds
+  only while nothing else moves or deletes files in the folder; a person
+  or a tool that moved the file away makes Kongkow write it again. The
+  folder is resolved with `filepath.EvalSymlinks` before the check that
+  the saved path lies inside it, and the write opens the file with
+  O_NOFOLLOW (on Windows: refuses a reparse point at that path), so it
+  never follows a symlink.
 - **Bluesky.** A single post now carries an `rkey` too, made and saved
   as for a chain part. The check is `getRecord` by that key: a record
   means found (its `uri` and `cid` are kept); `RecordNotFound` means
@@ -118,10 +126,19 @@ Per channel, what changes:
 - **Mastodon.** A single post now carries an `Idempotency-Key`, a random
   value saved on the part before the send (not made from the item ID, so
   a new item that takes over an old send keeps its key). Within 1 hour of
-  `TriedAt` the send repeats with the same key. After 1 hour: lookup.
+  `HandleAt` (the first send with that key) the send repeats with the
+  same key. After 1 hour: lookup. A chain part saved before this change
+  has no saved key: its repeat uses the old form, the item ID plus "-"
+  plus the part number, which is the key it went out with; a part
+  never gets a new key while it is `unknown`.
 - **Threads.** As today for one post (`RemoteRef`): within 24 hours the
   saved container is published again, and the answer is the existing
-  post's ID. After 24 hours: lookup of the account's own threads.
+  post's ID. After 24 hours: lookup of the account's own threads. The
+  gate of [thread-chains.md](thread-chains.md) holds for single posts
+  too: until the hand check named in [threads-channel.md](threads-channel.md)
+  has passed (a repeated `creation_id` returns the existing post), an
+  `unknown` Threads send is published again only with a person's
+  `--yes`; without it, `CONFIRM_REQUIRED`.
 - **Instagram.** As today: within 24 hours the container's status is
   read first (`igSession.resume`). `FINISHED` or `IN_PROGRESS`: publish
   it. `PUBLISHED`: found, and the media ID and link come from a lookup of
@@ -142,8 +159,9 @@ than the window.
 |---|---|
 | What is compared | The text Kongkow sent (`postText` as sent, saved as a digest on the part), against each post's text made plain: HTML to text for Mastodon (`plainFromHTML` in `feed.go`), as stored for the others. Blanks at the ends trimmed, line ends as "\n" |
 | Author | Only posts of the channel's own account (Facebook: `from.id` is the Page; others: the own-posts read is already one account) |
-| Window | From `TriedAt` minus 2 minutes to `TriedAt` plus 10 minutes, for clock skew and slow processing |
+| Window | From `FirstTriedAt` minus 2 minutes to `TriedAt` (the last try) plus 10 minutes, for clock skew and slow processing; so a resend never moves the start of the window past the first try |
 | Settle time | A lookup earlier than 2 minutes after `TriedAt` counts no "absent", only "found" |
+| Measured | The 2 minutes and 10 minutes are Kongkow's own; the builder measures them once per network on a test account before release |
 | Read size | At most 3 pages of the network's maximum page size; the read must reach a post older than the window start, or it is not complete |
 | Found | Exactly one post matches: the part becomes `sent` with its ID and link |
 | Several match | Two or more posts match: `CONFIRM_REQUIRED` (the person may have posted the same text by hand) |
@@ -157,8 +175,11 @@ characters. The limits that follow from matching text are listed under
 ### The send sequence (single post and every part)
 
 1. Before the send: save the part as `sending` with its handle (path,
-   `rkey`, key, container ID once made), `TriedAt` and the digest of
-   the text sent. Nothing goes out that the store does not know of
+   `rkey`, key, container ID once made), `TriedAt`, `FirstTriedAt` (set
+   on the first try only), `HandleAt` (set when the handle is first
+   used: the first send with a key or `rkey`, or the moment a container
+   is created, from the `Prepared` callback, never copied from
+   `TriedAt`) and the digest of the text sent. Nothing goes out that the store does not know of
    (as `PublishChain` does today).
 2. Send. A clear answer: `sent` or `failed`, as today. A lost answer:
    `unknown`, item `failed`, `TIMEOUT`, as today.
@@ -169,17 +190,18 @@ characters. The limits that follow from matching text are listed under
 
 | Network has | Outcome | Next step |
 |---|---|---|
-| Handle, inside its window | Repeat with the same handle, or read by it | `sent` (found or sent), or `failed` on a refusal |
+| Handle, inside its window (counted from `HandleAt`) | Read by it (Bluesky, folder, Instagram status), or repeat with the same handle (Mastodon, Threads with the gate above) by an agent or a person | `sent` (found or sent), or `failed` on a refusal |
 | Handle past its window, and a lookup | Lookup | as the lookup rows |
 | Lookup: found | Part `sent`, item `done`, nothing sent | |
-| Lookup: absent | A person's `--resume` sends it again; the scheduler and an agent stop with `CONFIRM_REQUIRED` | A text match can miss a post the network changed, so only a person accepts that risk |
+| Lookup: absent | A person's `--resume` sends it again; an agent stops with `CONFIRM_REQUIRED` | A text match can miss a post the network changed, so only a person accepts that risk |
 | Lookup: several match, incomplete, before settle time, or the read fails | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
 | No handle, no lookup (LinkedIn, Telegram) | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
 
-The scheduler runs the check (it only reads, or repeats a send the
-network folds by handle) and stops at every other row: it never sends a
-post whose state is unknown by lookup alone, the same rule as for
-chains. `post show` names the outcome and when it was checked.
+The scheduler only reads: it runs reads by handle and lookups, acts only
+on "found", and never sends again, by handle or otherwise. This is the
+rule of [thread-chains.md](thread-chains.md), "The scheduler never
+resumes", now for single posts too. `post show` names the outcome and
+when it was checked.
 
 ## Limits and the checks before sending
 
@@ -222,10 +244,12 @@ new row. Error text follows [message-style.md](message-style.md):
 ## Scheduling
 
 The scheduler meets an `unknown` item only when it is the item it sent
-(the scheduler does not pick failed items again). The new step: when a
-send ends `unknown` on a channel with a handle, the scheduler runs the
-check once, 2 minutes later, before it marks the round done. Found
-makes the item `done`. Anything else leaves it `failed` for a person.
+(the scheduler does not pick failed items again). The new step: about 2
+minutes after a send ends `unknown`, the scheduler runs the check once,
+reads only. Found makes the item `done` (or the part `sent`; a chain
+still stops there and waits for a person's `--resume`). Anything else,
+"absent" included, leaves it `failed` for a person. No send follows from
+this step.
 
 ## Code shape for the builder
 
@@ -245,10 +269,14 @@ makes the item `done`. Anything else leaves it `failed` for a person.
 - `store.Item` gets one part for a single post (`Parts` with n = 1),
   so `post show`, `--resume` and the check read one shape. `Part` gets,
   additively: `key` (the Mastodon key), `path` (folder), `sent_digest`,
-  `checked_at`, `check` (the outcome). `RemoteRef`, `RemoteRefAt` and
-  `RemoteDigest` on the item are replaced by `Part.Ref` and `TriedAt`;
-  the builder moves stored values over in the store migration (data on
-  disk is migrated, not dropped).
+  `first_tried_at`, `handle_at`, `checked_at`, `check` (the outcome).
+  `RemoteRef`, `RemoteRefAt` and `RemoteDigest` on the item move to
+  `Part.Ref`, `Part.HandleAt` and `Part.SentDigest` (see "Store
+  migration").
+- `keepRef` becomes "move the part": when a new item takes over an
+  `unknown` send, the part moves whole, with its key, `rkey`, path,
+  container, `FirstTriedAt` and `HandleAt`, and the old item keeps none
+  of them, so one handle lives on one item.
 - `internal/cli/post.go`: `reusable` becomes "find the unknown send of
   this post and channel"; `--resume` drops its chain-only check.
   `internal/cli/schedule.go`: the one check after an `unknown` send.
@@ -257,6 +285,33 @@ makes the item `done`. Anything else leaves it `failed` for a person.
   for single posts), `post show` output, the agent skill's publish
   notes, the README, and [thread-chains.md](thread-chains.md) where it
   says the Mastodon key is the item ID and the part number.
+
+## Store migration
+
+A new step of the existing sealed-store migration
+(`internal/vault/migrate.go`, beside `migrate_hosts.go` and
+`migrate_tree.go`), with the same guarantees: one write step under the
+store's write lock, a copy compared record by record before and after,
+the copy kept under its name, then the commit. The step raises the store
+format by one.
+
+| Item as stored | After the step |
+|---|---|
+| No `parts`, no `remote_ref` | One part: status from the item (`done` to `sent`, `failed` to `failed`, `pending` to `not_sent`), `remote_id` and `url` from the item; `first_tried_at` and `handle_at` empty |
+| No `parts`, with `remote_ref` (a Threads or Instagram container) | One part with `ref` = `remote_ref`, `handle_at` = `remote_ref_at`, `sent_digest` = `remote_digest`, `first_tried_at` = `remote_ref_at` |
+| `parts` already (a chain) | Parts kept as they are; `first_tried_at` = `tried_at` where empty; `key` left empty, so the old key form holds (Mastodon above); `handle_at` = `tried_at` for a part with `rkey` or `ref` |
+| Both `parts` and `remote_ref` | Not written by any version today; the step keeps the parts, puts `remote_ref` on part 1 only where part 1 has no `ref`, and otherwise keeps the item unchanged and names it in the step's report for a person |
+
+- Downgrade: the raised format makes the older kongkow stop with
+  `STORE_NEWER`, as every step does; the kept copy is the way back.
+- A dry run on an older store stops with `MIGRATION_PENDING`, as today.
+- Rehearsal: the builder runs the step on a copy of a real store
+  (chains, a Threads container, failed and done items) and compares
+  every item before and after, before the release.
+- The three item fields are removed from the code in the same release
+  only because the step moves every value on first open; the step itself
+  (the reader of the old fields) is removed only after every home that
+  runs Kongkow is known to be migrated.
 
 ## Tests the builder writes
 
@@ -301,8 +356,28 @@ the doc it mimics in a comment.
 14. The store migration: an item with `remote_ref` comes out with one
     part holding `ref` and `tried_at`, and a resend within 24 hours still
     reuses it.
-15. The scheduler: an `unknown` send with a handle is checked once and
-    ends `done` when found; it is never sent a second time.
+15. The scheduler: about 2 minutes after an `unknown` send it checks
+    once and ends `done` when found; on "absent" by handle or lookup it
+    sends nothing, on every network.
+16. Windows: a resend 50 minutes after the first Mastodon send, and a
+    check 20 minutes after that, uses a lookup (1 hour from `HandleAt`,
+    not from the last try); the lookup window starts at `FirstTriedAt`
+    minus 2 minutes and ends 10 minutes after the last try. A Threads
+    container's 24 hours count from its creation, not from the last try.
+17. Threads gate: an `unknown` Threads send inside 24 hours without
+    `--yes` gives `CONFIRM_REQUIRED` and no request.
+18. Mastodon old parts: a stored chain part without `key` repeats with
+    item ID plus "-" plus part number.
+19. Migration: each row of the table under "Store migration", on a
+    sealed store of the format before; the kept copy matches the old
+    store record by record; a stop before the commit leaves the store as
+    it was; the older kongkow on the new store gives `STORE_NEWER`; a dry
+    run gives `MIGRATION_PENDING`.
+20. Moving a part: a new item that takes over an `unknown` send holds its
+    key, `rkey`, path or container and both times; the old item holds
+    none.
+21. Folder: a symlink in place of the saved file, or a folder that
+    resolves elsewhere, gives `CONFIRM_REQUIRED` and no write.
 
 ## Left out, and why
 
@@ -312,7 +387,7 @@ the doc it mimics in a comment.
 | Asking LinkedIn for `r_member_social` | Restricted to approved partners; a member channel cannot count on it |
 | Reading Telegram updates to find a sent message | Bots do not get their own channel posts as history, and updates live at most 24 hours |
 | Deleting a duplicate that went out anyway | Kongkow does not delete live posts on any network |
-| Automatic resend by the scheduler after a lookup says absent | A text match can miss a post the network changed; a person accepts that risk |
+| Any resend by the scheduler | A post that may be live needs a person to look first, as for chains |
 
 ## Not verified
 
@@ -353,4 +428,4 @@ the doc it mimics in a comment.
 `lostHint`), `internal/dest/redact.go` (`ErrTimeout`, `errNotSent`,
 `errLost`), `internal/dest/feed.go`, `internal/store/store.go` (`Item`,
 `Part`), `internal/cli/post.go` (`sendNow`, `reusable`, `keepRef`),
-`internal/cli/schedule.go`, `docs/design/thread-chains.md`.
+`internal/cli/schedule.go`, `internal/vault/migrate.go`, `internal/store/sealed.go`, `docs/design/thread-chains.md`.
