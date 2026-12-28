@@ -308,7 +308,7 @@ func replyToComment(cmd *cobra.Command, p provider, name, comment, text string, 
 			if c == nil {
 				return channelNotFound(ch.Name)
 			}
-			c.ReplySends = keepAttempt(c.ReplySends, comment, digest, *part, time.Now())
+			c.ReplySends = keepAttempt(c.ReplySends, comment, digest, *part)
 			return nil
 		})
 	}
@@ -328,11 +328,12 @@ func replyToComment(cmd *cobra.Command, p provider, name, comment, text string, 
 
 // keepAttempt is list with the attempt of the reply to target with digest
 // set to p: kept while its answer is not clear (sending or unknown),
-// dropped once it is. Attempts tried more than 24 hours ago go.
-func keepAttempt(list []store.ReplySend, target, digest string, p store.Part, now time.Time) []store.ReplySend {
+// dropped once it is. A lost attempt is kept however old it is, so a
+// rerun days later still checks before it sends.
+func keepAttempt(list []store.ReplySend, target, digest string, p store.Part) []store.ReplySend {
 	var kept []store.ReplySend
 	for _, a := range list {
-		if a.Target == target && a.Digest == digest || now.Sub(a.Part.TriedAt) > 24*time.Hour {
+		if a.Target == target && a.Digest == digest {
 			continue
 		}
 		kept = append(kept, a)

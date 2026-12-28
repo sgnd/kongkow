@@ -317,6 +317,7 @@ func linkedinDo(ctx context.Context, d *store.Channel, tok string, c liCall) (er
 	if err != nil {
 		return errors.New("the request could not be made")
 	}
+	noReplay(req)
 	if c.contentType != "" {
 		req.Header.Set("Content-Type", c.contentType)
 	}

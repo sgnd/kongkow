@@ -292,14 +292,9 @@ func mastodonOwn(d *store.Channel, resolve ResolveToken) ownReader {
 				return nil, "", err
 			}
 			tok = login.Value
-			var me struct {
-				ID string `json:"id"`
-			}
-			if err := jsonCall(ctx, http.MethodGet, base+"/api/v1/accounts/verify_credentials", tok, nil, &me); err != nil {
-				return nil, "", out.Errorf("mastodon: %w", err)
-			}
-			if !threadsID.MatchString(me.ID) {
-				return nil, "", out.Errorf("mastodon: the account ID in the answer is not an ID")
+			me, err := mastodonWho(ctx, base, tok)
+			if err != nil {
+				return nil, "", err
 			}
 			id = me.ID
 		}

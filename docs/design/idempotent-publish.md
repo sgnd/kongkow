@@ -186,6 +186,39 @@ characters. The limits that follow from matching text are listed under
 3. A later `post publish` or `--resume` finds the `unknown` part and runs
    the check below before anything else.
 
+### No resend by the HTTP transport
+
+Go's `http.Transport` sends a request again by itself when a reused
+connection drops after the request was written, if it can rewind the
+body (`GetBody`) and the method is idempotent or the request carries an
+`Idempotency-Key` header. A post sent that way could be made twice, and
+Kongkow would not know. So every request that is not a GET or HEAD goes
+out without `GetBody` (`noReplay` in `internal/dest/telegram.go`, called
+by each of the four places that build a request). The transport then
+returns the error; a post call reads it as a lost answer (`unknown`,
+`TIMEOUT`), and only the check above decides whether to send again.
+
+| Channel and call | Honours an idempotency key | Resend by the transport off | Test |
+|---|---|---|---|
+| Telegram: `sendMessage`, `sendPhoto`, every Bot API write | No ([Bot API](https://core.telegram.org/bots/api)) | Yes, `tgCall` | `TestTelegramCallSendsOnceWhenTheReusedConnectionDrops` |
+| Mastodon: status (post, chain part, reply) | Yes, `Idempotency-Key` ([Statuses](https://docs.joinmastodon.org/methods/statuses/)) | Yes, `rawCall` through `headerCall` | `TestJSONCallSendsAKeyedPostOnceWhenTheReusedConnectionDrops` |
+| Mastodon: media upload | Not documented ([Media](https://docs.joinmastodon.org/methods/media/), link not checked); none sent | Yes, `rawCall` | `TestUploadCallSendsOnceWhenTheReusedConnectionDrops` |
+| Bluesky: `createRecord` (post, chain part, reply) | No key; the `rkey` is the handle ([createRecord.json](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/createRecord.json)) | Yes, `rawCall` through `headerCall` | `TestJSONCallSendsAKeyedPostOnceWhenTheReusedConnectionDrops` |
+| Bluesky: `uploadBlob` | No | Yes, `rawCall` | `TestUploadCallSendsOnceWhenTheReusedConnectionDrops` |
+| Threads: container create and publish | No key; a repeat publish of one container is not repeated ([Troubleshooting](https://developers.facebook.com/docs/threads/troubleshooting/)) | Yes, `graphDo` | `TestGraphCallSendsOnceWhenTheReusedConnectionDrops` |
+| Instagram: container create and publish | No ([Content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/)) | Yes, `graphDo` | `TestGraphCallSendsOnceWhenTheReusedConnectionDrops` |
+| Facebook Page: feed post, photo upload | No ([Page feed](https://developers.facebook.com/docs/graph-api/reference/page/feed/)) | Yes, `graphDo` | `TestGraphCallSendsOnceWhenTheReusedConnectionDrops` |
+| LinkedIn: post, image register and upload | No ([Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api)) | Yes, `linkedinDo` | `TestLinkedInCallSendsOnceWhenTheReusedConnectionDrops` |
+| Folder (`file`) | Not a network call | Not needed | none |
+
+Each test runs a stand-in server that answers one call, then reads the
+next request whole and closes the connection without an answer, so that
+request goes out on a reused connection. Each test proves the server got
+it once; the Graph and LinkedIn tests also prove the post ends as
+`TIMEOUT`. Before this change Go resent the two keyed calls (the server
+got them twice); the other calls carry no key header, so the transport
+did not resend them, and the tests pin that.
+
 ### The check after a lost answer
 
 | Network has | Outcome | Next step |

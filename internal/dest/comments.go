@@ -282,6 +282,12 @@ type mastodonAccount struct {
 	Acct string `json:"acct"`
 }
 
+// mastodonAccountID is the form of an account ID on Mastodon-compatible
+// servers: digits on Mastodon, a base62 flake ID on Pleroma and Akkoma, a
+// ULID on GoToSocial. Letters and digits only, at most 64, as the ID can
+// go into a path.
+var mastodonAccountID = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
+
 // mastodonWho reads the account of the token
 // (GET /api/v1/accounts/verify_credentials).
 // https://docs.joinmastodon.org/methods/accounts/#verify_credentials
@@ -290,7 +296,7 @@ func mastodonWho(ctx context.Context, base, tok string) (*mastodonAccount, error
 	if err := jsonCall(ctx, http.MethodGet, base+"/api/v1/accounts/verify_credentials", tok, nil, &me); err != nil {
 		return nil, out.Errorf("mastodon: %w", err)
 	}
-	if !threadsID.MatchString(me.ID) {
+	if !mastodonAccountID.MatchString(me.ID) {
 		return nil, out.Errorf("mastodon: the account ID in the answer is not an ID")
 	}
 	return &me, nil

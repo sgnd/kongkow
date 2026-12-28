@@ -179,8 +179,10 @@ there: Kongkow reads the comment on every run and refuses one under another
 account's post. On Mastodon the reply mentions the comment's author and
 takes the comment's visibility; on Bluesky it names the thread's true root.
 The channel's signature is not added. A reply whose answer was lost is
-checked on the next run and never sent twice; when Kongkow cannot tell,
-CONFIRM_REQUIRED, and a person's --resume checks again and sends. Comments
+checked on the next run, however much later, and is not sent a second
+time; when Kongkow cannot tell, CONFIRM_REQUIRED, and a person's --resume
+checks again and sends. This covers a lost answer only: running the same
+command again after a reply went out sends it again. Comments
 on Threads, Facebook and Instagram wait for a later build and a token with
 the comment permission; LinkedIn has none Kongkow can read.`,
 		Args: cobra.ExactArgs(1),

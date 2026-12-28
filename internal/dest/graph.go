@@ -63,6 +63,7 @@ func graphDo(ctx context.Context, r graphReq) (status int, err error) {
 	if err != nil {
 		return 0, errors.New("the request could not be made")
 	}
+	noReplay(req)
 	if r.contentType != "" {
 		req.Header.Set("Content-Type", r.contentType)
 	}

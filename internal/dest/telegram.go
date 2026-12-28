@@ -21,6 +21,18 @@ var httpClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+// noReplay makes a write unrewindable: Go's transport resends a request
+// whose body it can rewind when a reused connection drops after the
+// request was written, if the method is idempotent or the request carries
+// an Idempotency-Key. A post may then be made twice. Without GetBody the
+// transport cannot resend it; the error is a lost answer, and the saved
+// key or the lookup of the next run decides whether to send again.
+func noReplay(req *http.Request) {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		req.GetBody = nil
+	}
+}
+
 // redirected is the error for an answer that points elsewhere.
 func redirected(resp *http.Response) error {
 	if resp.StatusCode/100 != 3 {
@@ -100,6 +112,7 @@ func tgCall(ctx context.Context, token, method string, payload any, dst any) (er
 	if err != nil {
 		return err
 	}
+	noReplay(req)
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
