@@ -37,7 +37,7 @@ var printed = map[string][]any{
 	"channel PROVIDER feed":     {feedResult{}, fields{"channel", "provider", "action"}},
 	"channel PROVIDER info":     {infoResult{}, fields{"channel", "provider", "action"}},
 	"channel PROVIDER messages": {conversationsResult{}, messagesResult{}, fields{"channel", "provider", "action"}},
-	"channel PROVIDER reply":    {replyResult{}, fields{"channel", "provider", "conversation", "action"}},
+	"channel PROVIDER reply":    {replyResult{}, commentReplyResult{}, fields{"channel", "provider", "conversation", "action"}, fields{"channel", "provider", "comment", "action"}},
 	"channel PROVIDER list":     {channelListResult{}},
 	"channel PROVIDER remove":   {removedResult{}},
 	"channel PROVIDER rename":   {fields{"name", "new", "provider", "action"}},
@@ -82,6 +82,7 @@ var printed = map[string][]any{
 	"source remove":             {fields{"name", "action"}},
 	"source show":               {sourceView{}},
 	"status":                    {statusResult{}},
+	"comments":                  {commentsResult{}, fields{"channels", "action"}},
 	"test":                      {testResult{}},
 	"version":                   {versionInfo{}},
 }

@@ -173,6 +173,7 @@ func newRoot() *cobra.Command {
 		bookmarkCmd(),
 		sourceCmd(),
 		statusCmd(),
+		commentsCmd(),
 		agentCmd(),
 		auditCmd(),
 		doctorCmd(),

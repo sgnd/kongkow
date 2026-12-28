@@ -21,6 +21,7 @@ func specTree() []string {
 	tree := []string{
 		"list", "test", "config get", "config set", "config show", "config vault keychain", "config vault passphrase",
 		"update", "version", "schema", "status", "export", "import", "doctor",
+		"comments", // docs/design/comments.md
 		"credential list",
 		"agent skill install", "agent skill uninstall", "agent mcp start", "agent mcp stop",
 		"audit list", "audit check", "audit export",
@@ -235,9 +236,9 @@ func collectKeys(v any, keys map[string]bool) {
 // personTable is section 6 of the spec: who may run each command path.
 // P is any provider, KIND any kind of credential.
 var personTable = []struct{ pattern, rule string }{
-	{`^(list|test|status|doctor|version|schema|config get|config show|audit list|audit check|credential list)$`, agentAllowed},
+	{`^(list|test|status|comments|doctor|version|schema|config get|config show|audit list|audit check|credential list)$`, agentAllowed},
 	{`^channel \w+ (list|show|info|feed|messages|test)$`, agentAllowed},
-	{`^channel \w+ reply$`, agentDepends}, // a protected channel: refused
+	{`^channel \w+ reply$`, agentDepends}, // a protected channel, or --comment --resume: refused
 	{`^credential \w+ (list|show)$`, agentAllowed},
 	{`^post (create|edit|list|show|rename|remove)$`, agentAllowed},
 	{`^(group|bookmark) \w+$`, agentAllowed},

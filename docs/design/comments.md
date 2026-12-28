@@ -1,6 +1,6 @@
 # Comments in one list (design)
 
-Status: spec, not built.
+Status: built (on main, not yet in a release).
 Read against the code on main at `bdeb968` (after the media per channel
 design) and the networks' docs on 2026-12-28.
 Issue: #136.

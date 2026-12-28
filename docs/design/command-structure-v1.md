@@ -17,7 +17,7 @@ a person or an agent who knows one tool can guess the other.
 |---|---|---|
 | What you connect | `kongkow TYPE PROVIDER VERB NAME` | `kongkow channel telegram add tg --chat 123 --credential tg-bot` |
 | kongkow's own | `kongkow NOUN VERB [NAME]` | `kongkow post publish hello --to tg` |
-| Built-in and cross-type | `kongkow VERB` | `kongkow list`, `kongkow test tg`, `kongkow status` |
+| Built-in and cross-type | `kongkow VERB` | `kongkow list`, `kongkow test tg`, `kongkow status`, `kongkow comments` |
 
 Rules:
 
@@ -47,7 +47,7 @@ kongkow
   group       create  edit  list  show  rename  remove
   bookmark    add  edit  list  show  rename  remove
   source      add  list  show  pull  remove
-  status  export  import                                cross-type
+  status  comments  export  import                      cross-type
   agent
     skill   install  uninstall
     mcp     start  stop
@@ -90,7 +90,8 @@ komando's; kongkow adds only `publish`.
 | `info` | a summary read from the other side | channel providers with an account |
 | `feed` | the newest posts of the account's home timeline, read only | mastodon, bluesky |
 | `messages` | the account's direct conversations, or the messages of one, read only | mastodon, bluesky |
-| `reply` | send a direct message into a conversation | mastodon, bluesky |
+| `reply` | answer a direct message, or a comment under an own post | mastodon, bluesky |
+| `comments` | the comments and replies on the account's own recent posts, read only | top |
 | `publish` | send a post to channels, now or at a time | post |
 | `start` / `stop` | make something run / stop running | schedule, agent mcp |
 | `status` | the state of what runs | top |
@@ -187,7 +188,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | `channel P info NAME` | From the network: account name, text limit, image count and size limits. Read only. |
 | `channel P feed NAME` | `[--limit N] [--cursor CURSOR]`: one page of the home timeline as plain text, newest first, with `next_cursor` for older posts. Mastodon and Bluesky; on Facebook the Page's feed, each post with `by_page`; on Instagram the account's own media, each post with `media_type`. Read only. [read-feed.md](read-feed.md). |
 | `channel P messages NAME` | `[--conversation ID] [--limit N] [--cursor CURSOR]`: the direct conversations, newest first, each with its last message; with `--conversation`, the messages of one. Mastodon, Bluesky, Facebook (Messenger, the newest 20 messages) and Instagram (the newest 20 messages). Read only. [direct-messages.md](direct-messages.md). |
-| `channel P reply NAME` | `--conversation ID --text TEXT`: sends a direct message into the conversation. Mastodon, Bluesky, Facebook and Instagram (within 24 hours of the person's last message, else `REPLY_WINDOW_CLOSED`; Instagram: at most 1000 bytes). A protected channel needs a person's `--yes`; an agent is refused there, as for `post publish`. [direct-messages.md](direct-messages.md). |
+| `channel P reply NAME` | `--conversation ID --text TEXT`: sends a direct message into the conversation. Mastodon, Bluesky, Facebook and Instagram (within 24 hours of the person's last message, else `REPLY_WINDOW_CLOSED`; Instagram: at most 1000 bytes). A protected channel needs a person's `--yes`; an agent is refused there, as for `post publish`. [direct-messages.md](direct-messages.md). `--comment ID --text TEXT` instead of `--conversation`: answers the comment `ID` from `comments`, only when it hangs under a post of the channel's own account (read on every run before any write; on Bluesky the parent chain must end at an own post with no `reply` field). Mastodon and Bluesky; the reply mentions the comment's author on Mastodon and takes its visibility. A reply whose answer was lost is checked first and never sent twice; `CONFIRM_REQUIRED` when Kongkow cannot tell, then a person's `--resume` (with `--yes` when the check still cannot tell). Prints `channel`, `comment`, `id`, `url`, `status` (`sent` or `already_sent`). Threads, Facebook and Instagram wait for a later build and the comment permission (`USAGE`). [comments.md](comments.md). |
 
 ### 5.3 post
 
@@ -385,6 +386,7 @@ publish person only.
 | Command | Arguments and flags | Does |
 |---|---|---|
 | `status` | | Whether the scheduler runs and when its last round was, the next due items, failed items not yet looked at. From the step "Agents over MCP" on, also whether the MCP server runs. It only shows. |
+| `comments` | `[--from CHANNEL,CHANNEL\|@GROUP] [--since 7d] [--posts N] [--limit N]`, or `--from CHANNEL --post ID [--limit N] [--cursor ID]` | The comments and replies on the account's own recent posts (1h to 30d back, 1 to 20 posts per channel, at most 100 per post, 1 to 200 shown), newest first across channels, each with its post (`name` when Kongkow sent it), `parent`, `mine`; `skipped[]` names a channel left out with its reason and `wait_until`; `untrusted: true`. Mastodon and Bluesky; Threads, Facebook and Instagram are listed in `skipped[]` until a later build; a named LinkedIn, Telegram or folder channel is `USAGE`. Read only. [comments.md](comments.md). |
 | `export` | `--file PATH` (required) | Saves channels, credentials, posts, groups, bookmarks, scheduled items and settings to one file, sealed with a generated 256-bit key that is shown once. Person only. |
 | `import` | `--file PATH` (required) | Loads a file made by `export`; asks for its key hidden. Refuses when a name already exists, unless `--yes`. Person only. |
 
@@ -435,13 +437,14 @@ fails when a path has no row here.
 
 | Command path | Agent | Person |
 |---|---|---|
-| every `list`, `show`, `info`, `feed`, `test`, `status`, `doctor`, `version`, `schema`, `config get`, `config show`, `audit list`, `audit check` | allowed | allowed |
+| every `list`, `show`, `info`, `feed`, `test`, `status`, `comments`, `doctor`, `version`, `schema`, `config get`, `config show`, `audit list`, `audit check` | allowed | allowed |
 | `post create`, `post edit`, `post rename`, `post remove` | allowed | allowed |
 | `group *`, `bookmark *` | allowed | allowed |
 | `post publish` to channels that are not protected | allowed | allowed |
 | `post publish` with a protected channel | refused | `--yes` |
-| `channel P reply` to a channel that is not protected | allowed | allowed |
-| `channel P reply` with a protected channel | refused | `--yes` |
+| `channel P reply` (also `--comment`) to a channel that is not protected | allowed | allowed |
+| `channel P reply` (also `--comment`) with a protected channel | refused | `--yes` |
+| `channel P reply --comment --resume` | refused | allowed |
 | `schedule edit`, `schedule remove` | allowed, unless the channel is protected | allowed; protected needs `--yes` |
 | `schedule retry` to a channel that is not protected | allowed | allowed |
 | `schedule retry` with a protected channel | refused | `--yes` (the `approved` digest must still match) |
