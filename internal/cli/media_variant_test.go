@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -466,14 +467,39 @@ func TestMediaSetDryRun(t *testing.T) {
 	run(t, 0, "post", "edit", "n1", "--media", postImg)
 	run(t, 0, "post", "edit", "n1", "--for", "f1", "--media", ownImg)
 	got := dataOf(t, 0, "post", "publish", "n1", "--to", "f1,f2", "--dry-run")
-	if !strings.Contains(got, `"media":["`+ownImg+`"],"media_from":"channel"`) || !strings.Contains(got, `"media":["`+postImg+`"],"media_from":"post"`) {
+	// paths as JSON writes them (Windows paths have escaped backslashes)
+	jq := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	if !strings.Contains(got, `"media":[`+jq(ownImg)+`],"media_from":"channel"`) || !strings.Contains(got, `"media":[`+jq(postImg)+`],"media_from":"post"`) {
 		t.Fatalf("json: %s", got)
 	}
 	text := textOf(publishResult{Post: "n1", Results: []publishRow{{Channel: "f1", Status: "would_publish", Media: []string{ownImg}, MediaFrom: "channel"}}})
-	if !strings.Contains(text, "images: "+ownImg+" (own set for f1)") {
+	// a long path is shortened in the text (Windows temp paths are long), so check the parts that hold
+	if !strings.Contains(text, "images: ") || !strings.Contains(text, "own.jpg") || !strings.Contains(text, "(own set for f1)") {
 		t.Fatalf("text: %s", text)
 	}
 	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
 		t.Fatalf("%d files written", len(ents))
+	}
+}
+
+// The LinkedIn call budget counts the images the channel really gets: its
+// own set, an empty --no-media set, or the post's images.
+func TestLinkedInCostCountsTheChannelsSet(t *testing.T) {
+	c := &store.Channel{Name: "li", Provider: store.LinkedIn, Member: "m"}
+	p := &store.Post{Media: []string{"a.jpg"}}
+	if got := linkedinItemCost(p, c); got != 3 {
+		t.Fatalf("post's 1 image: %d calls, want 3", got)
+	}
+	p.MediaVariants = map[string]store.MediaSet{"li": {Media: []string{"a.jpg", "b.jpg", "c.jpg", "d.jpg"}}}
+	if got := linkedinItemCost(p, c); got != 9 {
+		t.Fatalf("own set of 4: %d calls, want 9", got)
+	}
+	p.MediaVariants = map[string]store.MediaSet{"li": {}}
+	if got := linkedinItemCost(p, c); got != 1 {
+		t.Fatalf("--no-media: %d calls, want 1", got)
+	}
+	p.MediaVariants = map[string]store.MediaSet{"other": {Media: []string{"x.jpg", "y.jpg"}}}
+	if got := linkedinItemCost(p, c); got != 3 {
+		t.Fatalf("another channel's set: %d calls, want 3", got)
 	}
 }
