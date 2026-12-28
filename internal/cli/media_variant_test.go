@@ -480,3 +480,25 @@ func TestMediaSetDryRun(t *testing.T) {
 		t.Fatalf("%d files written", len(ents))
 	}
 }
+
+// The LinkedIn call budget counts the images the channel really gets: its
+// own set, an empty --no-media set, or the post's images.
+func TestLinkedInCostCountsTheChannelsSet(t *testing.T) {
+	c := &store.Channel{Name: "li", Provider: store.LinkedIn, Member: "m"}
+	p := &store.Post{Media: []string{"a.jpg"}}
+	if got := linkedinItemCost(p, c); got != 3 {
+		t.Fatalf("post's 1 image: %d calls, want 3", got)
+	}
+	p.MediaVariants = map[string]store.MediaSet{"li": {Media: []string{"a.jpg", "b.jpg", "c.jpg", "d.jpg"}}}
+	if got := linkedinItemCost(p, c); got != 9 {
+		t.Fatalf("own set of 4: %d calls, want 9", got)
+	}
+	p.MediaVariants = map[string]store.MediaSet{"li": {}}
+	if got := linkedinItemCost(p, c); got != 1 {
+		t.Fatalf("--no-media: %d calls, want 1", got)
+	}
+	p.MediaVariants = map[string]store.MediaSet{"other": {Media: []string{"x.jpg", "y.jpg"}}}
+	if got := linkedinItemCost(p, c); got != 3 {
+		t.Fatalf("another channel's set: %d calls, want 3", got)
+	}
+}
