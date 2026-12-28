@@ -5,7 +5,7 @@ the release workflow takes its notes from that section.
 
 ## v1.2.0 - 2026-12-28
 
-Four new networks, posts as thread chains, a post that is never sent twice, waiting after a slow-down, images and text per channel, and one list of comments. The store moves from format 3 to 4 on the first command; nothing is renamed or removed from the output.
+Four new networks, posts as thread chains, a post that is never sent twice, waiting after a slow-down, images and text per channel, and one list of comments. The store moves from format 3 to 4 on the first command; nothing is renamed or removed from the output. One error code is corrected: a slow-down (HTTP 429) from Telegram, Mastodon or Bluesky was reported as `REMOTE_REFUSED` and is now `QUOTA_REACHED` (see Changed).
 
 Added:
 
