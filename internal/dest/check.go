@@ -195,11 +195,13 @@ func refusedRead(err error) *Checked {
 
 // ownPost is one post of the account's own posts, as a lookup reads it.
 // Other marks a post of another author: it counts for the window and
-// never matches.
+// never matches. BadID marks an own post whose ID does not read: it
+// could be the post, so in the window it makes the lookup unclear.
 type ownPost struct {
 	ID, Text, URL string
 	At            time.Time
 	Other         bool
+	BadID         bool
 }
 
 // ownReader reads one page of the account's own posts, newest first, and
@@ -244,6 +246,9 @@ func lookup(ctx context.Context, read ownReader, want string, p store.Part, now 
 			if op.At.Before(start) {
 				complete = true
 				continue
+			}
+			if op.BadID && !op.At.After(end) {
+				return &Checked{Outcome: Unclear, Why: "a post on the account has an ID Kongkow cannot read; look at the account"}, nil
 			}
 			if !op.Other && !op.At.After(end) && matchText(op.Text) == want {
 				hits = append(hits, op)
@@ -308,7 +313,11 @@ func mastodonOwn(d *store.Channel, resolve ResolveToken) ownReader {
 		}
 		var posts []ownPost
 		for _, s := range page {
-			if s.Reblog != nil || !threadsID.MatchString(s.ID) {
+			if s.Reblog != nil {
+				continue
+			}
+			if !threadsID.MatchString(s.ID) {
+				posts = append(posts, ownPost{At: parseTime(s.CreatedAt), BadID: true})
 				continue
 			}
 			posts = append(posts, ownPost{ID: s.ID, Text: plainFromHTML(s.Content), URL: sameHostHTTPS(base, s.URL), At: parseTime(s.CreatedAt)})
@@ -356,6 +365,7 @@ func threadsOwn(d *store.Channel, resolve ResolveToken) ownReader {
 		var posts []ownPost
 		for _, t := range res.Data {
 			if !threadsID.MatchString(t.ID) {
+				posts = append(posts, ownPost{At: parseTime(t.Timestamp), BadID: true})
 				continue
 			}
 			posts = append(posts, ownPost{ID: t.ID, Text: t.Text, URL: threadsLink(t.Permalink), At: parseTime(t.Timestamp)})
@@ -415,6 +425,7 @@ func instagramOwn(d *store.Channel, resolve ResolveToken) ownReader {
 		var posts []ownPost
 		for _, m := range res.Data {
 			if !threadsID.MatchString(m.ID) {
+				posts = append(posts, ownPost{At: parseTime(m.Timestamp), BadID: true})
 				continue
 			}
 			posts = append(posts, ownPost{ID: m.ID, Text: m.Caption, URL: instagramURL(m.Permalink), At: parseTime(m.Timestamp)})
@@ -454,10 +465,14 @@ func facebookOwn(d *store.Channel, resolve ResolveToken) ownReader {
 		var posts []ownPost
 		for _, p := range res.Data {
 			at := parseTime(p.CreatedTime)
-			if p.From.ID != page || p.IsPublished != nil && !*p.IsPublished || !fbPostID.MatchString(p.ID) {
+			if p.From.ID != page || p.IsPublished != nil && !*p.IsPublished {
 				// not the Page's own published post; it still counts for
 				// the window, so the read knows where it stands
 				posts = append(posts, ownPost{At: at, Other: true})
+				continue
+			}
+			if !fbPostID.MatchString(p.ID) {
+				posts = append(posts, ownPost{At: at, BadID: true})
 				continue
 			}
 			link := facebookURL(p.PermalinkURL)

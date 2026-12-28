@@ -703,7 +703,8 @@ func mastodonReplies(base, tok, comment, me string) ownReader {
 				continue
 			}
 			op := ownPost{ID: s.ID, Text: stripMentions(plainFromHTML(s.Content)), URL: sameHostHTTPS(base, s.URL), At: parseTime(s.CreatedAt)}
-			op.Other = s.Account.ID != me || !threadsID.MatchString(s.ID)
+			op.Other = s.Account.ID != me
+			op.BadID = !op.Other && !threadsID.MatchString(s.ID)
 			posts = append(posts, op)
 		}
 		return posts, "", nil

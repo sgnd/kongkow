@@ -228,7 +228,7 @@ did not resend them, and the tests pin that.
 | Handle past its window, and a lookup | Lookup | as the lookup rows |
 | Lookup: found | Part `sent`, item `done`, nothing sent | |
 | Lookup: absent | A person's `--resume` sends it again; an agent stops with `CONFIRM_REQUIRED` | A text match can miss a post the network changed, so only a person accepts that risk |
-| Lookup: several match, incomplete, before settle time, or the read fails | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
+| Lookup: several match, an own post in the window whose ID does not read, incomplete, before settle time, or the read fails | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
 | No handle, no lookup (LinkedIn, Telegram) | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
 
 The scheduler only reads: it runs reads by handle and lookups, acts only
