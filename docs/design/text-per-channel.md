@@ -18,9 +18,10 @@ kongkow post edit NAME --for CHANNEL --body-file FILE   # - reads stdin
 kongkow post edit NAME --for CHANNEL --body ''          # clears it
 ```
 
-- `--for` takes one channel and changes only that channel's text. It
-  needs `--body` or `--body-file`; with `--title`, `--media`, `--alt`,
-  `--tags` or `--group` it is a usage error. An empty text clears the
+- `--for` takes one channel and changes only that channel's text and
+  images. It needs `--body`, `--body-file`, `--media`, `--alt` or
+  `--no-media` ([media-per-channel.md](media-per-channel.md)); with
+  `--title`, `--tags` or `--group` it is a usage error. An empty text clears the
   variant, as an empty value clears a field on `post edit`.
 - `post show` prints the variants: in JSON the field `variants`, a map
   from channel name to text; in text one block per channel.

@@ -93,6 +93,9 @@ func retryItem(cmd *cobra.Command, id string) error {
 	if err := checkSendText(c, p, contentFor(p, c, it.NoSignature), it.NoSignature, choiceOf(it)); err != nil {
 		return err
 	}
+	if err := checkMedia(c, p, contentFor(p, c, it.NoSignature)); err != nil {
+		return err
+	}
 	row := publishRow{Channel: c.Name, Provider: c.Provider, ID: it.ID}
 	if g.dryRun {
 		row.Status, row.Detail = "would_publish", "would send the waiting item again"
@@ -163,6 +166,7 @@ func resendWaiting(ctx context.Context, id string, p *store.Post, c *store.Chann
 // what was sent: a changed post fails the item for a person), then sent
 // again. nil: another scheduler took it first.
 func runWaiting(ctx context.Context, id string, bad map[string]error) (*store.Item, error) {
+	mediaFail := dueMedia(id)
 	var it store.Item
 	var c *store.Channel
 	var p *store.Post
@@ -192,6 +196,9 @@ func runWaiting(ctx context.Context, id string, bad map[string]error) (*store.It
 		}
 		if fail == nil {
 			fail = checkSendText(c, p, contentFor(p, c, cur.NoSignature), cur.NoSignature, choiceOf(cur))
+		}
+		if fail == nil {
+			fail = mediaFail
 		}
 		if fail != nil {
 			applyResult(cur, nil, fail, now)

@@ -1,6 +1,6 @@
 # Media per channel (design)
 
-Status: spec, not built.
+Status: built (on main, not yet in a release).
 Read against the code on main at `825d038` (after the retry with a
 waiting state) and the networks' media docs on 2026-12-28.
 Issue: #135.
@@ -75,13 +75,14 @@ MEDIA_NOT_ALLOWED: channel ig (instagram): media /home/me/wide.jpg: it is 2000x8
 hint: change the images for this channel with `kongkow post edit NAME --for CHANNEL --media a.jpg,b.jpg`
 ```
 
-`kongkow post publish launch --to ig,li --dry-run`:
+`kongkow post publish launch --to ig,li --dry-run` (text; in JSON each
+row has `media` and `media_from`, `channel` or `post`):
 
 ```
-channel  ig (instagram)
-media    square.jpg (own set for ig)
-channel  li (linkedin)
-media    wide.jpg (the post's images)
+launch → ig  would_publish  ...
+  images: /home/me/square.jpg (own set for ig)
+launch → li  would_publish  ...
+  images: /home/me/wide.jpg (the post's images)
 ```
 
 ## What is sent
@@ -145,7 +146,17 @@ reads files, and this design reads no file while the store is held).
 There is no second digest compare inside the claim. The gap between the
 check and the claim is covered by the send itself: every send in `dest`
 runs `loadImages` again on the bytes it sends, so a set changed in
-between still fails before any upload. A protected item still goes
+between still fails before any upload. That failure carries `dest`'s
+own message (such as `media /x.png is text/plain; ...`) as the item's
+result, not `MEDIA_NOT_ALLOWED` with the channel's hint: the scheduler's
+check before the claim is what gives the code, and test 12 expects the
+code only for a set changed before that check.
+
+A waiting item (`schedule retry`, the scheduler's resend after a wait)
+whose channel set changed since its send is refused first as a changed
+post (`CONFIRM_REQUIRED`), because the set is in the digest of what was
+sent; its media check runs after that one and so catches only limits
+that changed, not a changed set. A protected item still goes
 through `unapproved` in the claim exactly as today; that existing check
 hashes files under the lock, and this design adds no such read.
 
@@ -280,8 +291,9 @@ Stand-in servers as today; no test calls a network.
 11. Lost send: a send `unknown`, then the channel's set changes; `--resume`
     gives `CONFIRM_REQUIRED`.
 12. Scheduler: a set edited after scheduling to break the limit fails the
-    item with `MEDIA_NOT_ALLOWED` and makes no upload; `schedule retry`
-    does the same.
+    item with `MEDIA_NOT_ALLOWED` and makes no upload; `schedule retry` of
+    a waiting item whose set changed is refused with `CONFIRM_REQUIRED`
+    before any send (see "The checks").
 13. Channel rename moves the set; channel remove drops it.
 14. Folder and Telegram list the channel's own paths in the text.
 15. Threads and Instagram: `mediaImages` fetches the channel's set, not

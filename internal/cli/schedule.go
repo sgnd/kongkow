@@ -611,6 +611,7 @@ func runDue(ctx context.Context) ([]*store.Item, error) {
 // runItem claims item id, sends it and records how it ended. nil: another
 // scheduler took it first.
 func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item, error) {
+	mediaFail := dueMedia(id)
 	var it store.Item
 	var c *store.Channel
 	var p *store.Post
@@ -636,6 +637,9 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 			// a signature made longer after scheduling fails here, not on
 			// the network
 			fail = checkSendText(c, p, contentFor(p, c, cur.NoSignature), cur.NoSignature, choiceOf(cur))
+		}
+		if fail == nil {
+			fail = mediaFail
 		}
 		if fail != nil {
 			applyResult(cur, nil, fail, now)
@@ -688,6 +692,27 @@ func runItem(ctx context.Context, id string, bad map[string]error) (*store.Item,
 	return shown(&it), nil
 }
 
+// dueMedia checks the images item id would send, before the store is held
+// to claim it: it reads the files. A set changed between this check and
+// the claim is refused by the send itself, which checks the bytes it
+// sends, with that check's own error. nil when the item, its post or its
+// channel is not there: the claim says so.
+func dueMedia(id string) error {
+	st, err := store.Load()
+	if err != nil {
+		return nil // the claim loads the store too, and reports it
+	}
+	it := st.Items[id]
+	if it == nil {
+		return nil
+	}
+	p, c := st.Posts[it.Post], st.Channels[it.Channel]
+	if p == nil || c == nil {
+		return nil
+	}
+	return checkMedia(c, p, contentFor(p, c, it.NoSignature))
+}
+
 // runChainItem sends a claimed item as a chain. The scheduler never
 // resumes one: a chain that stops stays failed for a person.
 func runChainItem(ctx context.Context, id string, p *store.Post, c *store.Channel, ch *dest.Chain) (*store.Item, error) {
@@ -728,20 +753,20 @@ func unapproved(it *store.Item, p *store.Post, c *store.Channel) error {
 	case it.Approved == "":
 		return out.Errorf("channel %s is protected, and no person said yes to this item; %s", store.ShowName(c.Name), again)
 	case it.Approved != itemApproval(p, c, it):
-		return out.Errorf("post %s, its text for channel %s or one of its image files changed, or the signature of channel %s did, after a person said yes to sending it to protected channel %s; %s",
-			store.ShowName(p.Name), store.ShowName(c.Name), store.ShowName(c.Name), store.ShowName(c.Name), again)
+		return out.Errorf("post %s, its text for channel %s, its images for channel %s or one of its image files changed, or the signature of channel %s did, after a person said yes to sending it to protected channel %s; %s",
+			store.ShowName(p.Name), store.ShowName(c.Name), store.ShowName(c.Name), store.ShowName(c.Name), store.ShowName(c.Name), again)
 	}
 	return nil
 }
 
 // approval is the digest of what post p sends to channel c: its name,
-// title, the text c gets (its variant for c, else the body), media list and
-// alt texts, the signature of c unless noSignature, noCard when set, and
-// the bytes of each
-// media file as they are now. A person's yes to a protected channel keeps
-// it with the item, and the item is sent only while the digest is the
-// same. Without a variant and a signature the digest is the one items
-// approved before both existed carry.
+// title, the text c gets (its variant for c, else the body), the post's
+// media list and alt texts, the signature of c unless noSignature, noCard
+// when set, c's own image set when it has one, and the bytes of each
+// media file as they are now, the post's then the set's. A person's yes
+// to a protected channel keeps it with the item, and the item is sent
+// only while the digest is the same. Without a variant, a signature and
+// an image set the digest is the one items approved before them carry.
 func approval(p *store.Post, c *store.Channel, noSignature, noCard bool) string {
 	sig := sentSignature(c, noSignature)
 	h := sha256.New()
@@ -756,11 +781,28 @@ func approval(p *store.Post, c *store.Channel, noSignature, noCard bool) string 
 	if noCard {
 		parts = append(parts, "no_card")
 	}
+	var own []string
+	if c != nil {
+		if set, ok := p.MediaVariants[c.Name]; ok {
+			own = set.Media
+			parts = append(parts, map[string]any{"media_for": []any{nonNil(set.Media), nonNil(set.Alt)}})
+		}
+	}
 	_ = json.NewEncoder(h).Encode(parts) // a hash never fails a write
-	for _, m := range p.Media {
-		h.Write([]byte(fileDigest(m) + "\n"))
+	for _, files := range [][]string{p.Media, own} {
+		for _, m := range files {
+			h.Write([]byte(fileDigest(m) + "\n"))
+		}
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// nonNil is list, or an empty list for none: both hash as [].
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }
 
 // sentSignature is the signature channel c adds to a post: none with

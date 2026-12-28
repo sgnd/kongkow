@@ -194,9 +194,9 @@ There is no `--target`, `--kind` or `--secret-ref`.
 | Command | Arguments and flags | Does |
 |---|---|---|
 | `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
-| `post edit NAME` | the same flags; an empty value clears a field. `--for CHANNEL` with `--body` or `--body-file` only: the text sent to that channel instead of the body; an empty text clears it | Changes the post. [text-per-channel.md](text-per-channel.md). |
+| `post edit NAME` | the same flags; an empty value clears a field. `--for CHANNEL` with `--body` or `--body-file`, `--media`, `--alt` or `--no-media` (not `--title`, `--tags`, `--group`): the text or the images and alt texts sent to that channel instead of the post's, in one write; an empty text or `--media ''` clears them; `--alt` alone needs the channel's own set; `--no-media` (only with `--for`, not with `--media` or `--alt`) sends that channel no images | Changes the post. [text-per-channel.md](text-per-channel.md), [media-per-channel.md](media-per-channel.md). |
 | `post list` | `--group NAME`, `--tags A,B` | Lists posts. |
-| `post show NAME` | | The post, its text per channel (`variants`), where it has gone (channel, time, link to the live post), what is still scheduled, and each thread chain with its parts (`chains`: per part its state, link and error). |
+| `post show NAME` | | The post, its text per channel (`variants`), its images per channel (`media_variants`: channel name to `{media, alt}`), where it has gone (channel, time, link to the live post), what is still scheduled, and each thread chain with its parts (`chains`: per part its state, link and error). |
 | `post rename NAME NEW` | | Renames it in every scheduled item and group. |
 | `post remove NAME` | | Forgets the post. Fails with `POST_SCHEDULED` while a scheduled item is pending. Live posts on networks stay. |
 | `post publish NAME` | `--to NAME,NAME\|@GROUP` (required), one of: nothing (now), `--at TIME`, `--next-slot`; `--no-signature`, `--no-card`; `--thread` with `--no-counter`, `--break TEXT`; or `--resume` alone | See below. |
@@ -221,6 +221,12 @@ There is no `--target`, `--kind` or `--secret-ref`.
 - `--at` and `--next-slot` exclude each other.
 - A channel with its own text (`post edit NAME --for CHANNEL`) gets that
   text instead of the body; the length check counts each channel's text.
+- A channel with its own images (`post edit NAME --for CHANNEL --media`)
+  gets that set and its alt texts instead of the post's; the media check
+  runs on the set each channel gets, and `MEDIA_NOT_ALLOWED` names the
+  channel. A dry run says per channel which images it would send
+  (`media`, `media_from`: `channel` or `post`). The scheduler and
+  `schedule retry` check the images again before a send.
 - Each channel's `--signature` goes at the end of the post, and the length
   check counts it. When the signature is what pushes a post over,
   `POST_TOO_LONG` names it. `--no-signature` sends the post without it; a
@@ -485,7 +491,7 @@ Records in `data`:
 | Record | Fields |
 |---|---|
 | channel | `name`, `provider`, the provider's own field (`chat`, `server`, `dir`, `media_base` or `visibility`), `member` (linkedin), `credential`, `protected`, `slots`, `tags`, `notes`, `created_at`, `updated_at` |
-| post | `name`, `title`, `body`, `media`, `alt`, `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
+| post | `name`, `title`, `body`, `media`, `alt`, `variants`, `media_variants` (channel name to `media`, `alt`; an empty one sends no images), `groups`, `tags`, `notes`, `created_at`, `updated_at`; in `show` also `published` (list of `channel`, `at`, `url`) and `scheduled` (list of item IDs) |
 | scheduled item | `id`, `post`, `channel`, `at`, `status` (`pending`, `running`, `waiting`, `done`, `failed`, `cancelled`), `held_by` (`local`, `server`), `result`, `url`, `approved` (protected channel only: a digest of the post, its image files included, that a person said yes to), `parts` (each send: one for a single post, with `n`, `status`, `remote_id`, `url`, its handle `rkey`, `key`, `path` or `ref`, `sent_digest`, `tried_at`, `first_tried_at`, `handle_at`, `checked_at`, `check`, `wait_until`, `waits`), `created_at`, `updated_at` |
 | credential | `name`, `kind`, `user` (password only), `used_by`, `created_at`, `updated_at`. Never a value. |
 | group | `name`, `title`, `posts`, `channels`, `tags`, `notes`, `created_at`, `updated_at` |

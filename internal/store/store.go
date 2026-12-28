@@ -39,10 +39,21 @@ type Post struct {
 	Notes string   `json:"notes,omitempty"`
 	// Variants is the text sent to a channel instead of Body, by channel
 	// name.
-	Variants  map[string]string `json:"variants,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
-	Rec       Rec               `json:"-"`
+	Variants map[string]string `json:"variants,omitempty"`
+	// MediaVariants are the images and alt texts sent to a channel
+	// instead of Media and Alt, by channel name. A present key with no
+	// images is a channel that gets none.
+	MediaVariants map[string]MediaSet `json:"media_variants,omitempty"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+	Rec           Rec                 `json:"-"`
+}
+
+// MediaSet is the images of one channel of a post, with their alt texts
+// in the same order.
+type MediaSet struct {
+	Media []string `json:"media,omitempty"` // local file paths
+	Alt   []string `json:"alt,omitempty"`
 }
 
 // Channel is one place posts go: an account on a network, or a folder.
