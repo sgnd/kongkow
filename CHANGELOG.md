@@ -29,6 +29,7 @@ Added:
 Changed:
 
 - Every scheduled item has `parts[]`, one entry per send, with its status, link and check.
+- A reply whose answer was lost is kept until a rerun settles it, instead of being dropped after 24 hours; the rerun checks first.
 - New status value `waiting` on items, on `post publish` rows and on parts, with the part fields `wait_until` and `waits`. A part's `check` can be `found`, `absent_by_handle`, `absent_by_lookup`, `unclear` or `superseded` (a person sent a changed post instead).
 - The JSON error of a slow-down carries `wait_until` beside `code` and `hint`.
 - A 429 "slow down" answer from Telegram, Mastodon or Bluesky was reported as a refusal, `REMOTE_REFUSED`. It is now `QUOTA_REACHED`, with `wait_until`.
@@ -43,7 +44,7 @@ Fixed:
 
 - A security fix shipped; see SECURITY.md for how to report.
 
-Not proven live yet: the Threads, LinkedIn, Facebook Page and Instagram channels are built against the networks' documented APIs and tested against fake servers; they have not yet posted to a real account. On Mastodon and Bluesky, posting was proven earlier; the new `feed`, `messages`, `comments` and `reply` have not yet run against a real account. Comments on Threads, Facebook and Instagram wait for a permission from Meta: `comments` lists those channels under `skipped[]`, and `reply --comment` there is a usage error.
+Not proven live yet: the Threads, LinkedIn, Facebook Page and Instagram channels are built against the networks' documented APIs and tested against fake servers; they have not yet posted to a real account. On Mastodon and Bluesky, posting was proven earlier; every new network call there has been tested only against fake servers: `feed`, `messages`, `comments` and `reply`, thread chains, the check after a lost send, waiting and `schedule retry` after a slow-down (also on Telegram), the Bluesky link card, and fetching posts from an RSS or Atom `source`. Comments on Threads, Facebook and Instagram wait for a permission from Meta: `comments` lists those channels under `skipped[]`, and `reply --comment` there is a usage error.
 
 Upgrade note: the store moves from format 3 to 4 on the first command without `--dry-run`. Before the move Kongkow keeps a copy of the old store in `backup-before-v1-2-0/store.db` in the data folder. A `--dry-run` on an unmoved store is `MIGRATION_PENDING` and says how many items move. An older kongkow refuses the moved store with `STORE_NEWER`.
 
