@@ -5,7 +5,7 @@ the release workflow takes its notes from that section.
 
 ## v1.2.0 - 2026-12-28
 
-Four new networks, posts as thread chains, a post that is never sent twice, waiting after a slow-down, images and text per channel, and one list of comments. The store moves from format 3 to 4 on the first command, and three item fields move under `parts[]`.
+Four new networks, posts as thread chains, a post that is never sent twice, waiting after a slow-down, images and text per channel, and one list of comments. The store moves from format 3 to 4 on the first command; nothing is renamed or removed from the output.
 
 Added:
 
@@ -24,22 +24,26 @@ Added:
 - `channel mastodon|bluesky messages NAME` lists direct conversations, and `reply NAME --conversation ID` answers one.
 - Bluesky link card: a post with an https link and no images gets a preview card of the first link. `post publish --no-card` turns it off.
 - Posts from a feed: `source add NAME --url URL --to CHANNELS` reads an RSS or Atom feed, and the scheduler turns each new item into a post. `source pull`, `source list`, `source show` and `source remove` manage it.
-- New error codes: `TOO_MANY_LINKS` (exit 2), `REPLY_WINDOW_CLOSED` (exit 6), `SOURCE_NOT_FOUND` (exit 3) and `SOURCE_TOO_SOON` (exit 8).
-- A new workflow checks each published release from every install channel: install.sh, Homebrew and Scoop.
+- New error codes: `TOO_MANY_LINKS` (exit 2), `REPLY_WINDOW_CLOSED` (exit 6), `QUOTA_REACHED` (exit 5), `SOURCE_NOT_FOUND` (exit 3) and `SOURCE_TOO_SOON` (exit 8).
 
 Changed:
 
-- The scheduled item fields `remote_ref`, `remote_ref_at` and `remote_digest` are gone from every command that prints items. Their values are now `parts[].ref`, `parts[].handle_at` and `parts[].sent_digest`. Every item has `parts[]`.
+- Every scheduled item has `parts[]`, one entry per send, with its status, link and check.
 - New status value `waiting` on items, on `post publish` rows and on parts, with the part fields `wait_until` and `waits`. A part's `check` can be `found`, `absent_by_handle`, `absent_by_lookup`, `unclear` or `superseded` (a person sent a changed post instead).
 - The JSON error of a slow-down carries `wait_until` beside `code` and `hint`.
-- A Threads throttle is now `QUOTA_REACHED`, not `REMOTE_REFUSED`. A 429 from Telegram, Mastodon or Bluesky is now `QUOTA_REACHED` too.
+- A 429 "slow down" answer from Telegram, Mastodon or Bluesky was reported as a refusal, `REMOTE_REFUSED`. It is now `QUOTA_REACHED`, with `wait_until`.
+- Maintainers: a new workflow, run by hand, checks a published release from install.sh, Homebrew and Scoop.
 - New output fields: `results[].text`, `results[].check`, `media` and `media_from` on `post publish`; `variants`, `media_variants`, `lost_sends` and `waiting_sends` on `post show`; `signature` and `reply_sends` on `channel PROVIDER show`; `sources` in `schedule start` data.
 - `POST_TOO_LONG` and `MEDIA_NOT_ALLOWED` now name the channel, and their hints point to `--for`, `--no-signature` or `--thread`.
 - `channel PROVIDER reply` now answers a direct message or a comment.
 - A post or a reply is sent once per call: a dropped connection is a lost answer, which the next run checks, and never a second send by the HTTP layer.
 - Mastodon account IDs of Pleroma, Akkoma and GoToSocial servers are read.
 
-Not proven live yet: the Threads, LinkedIn, Facebook Page and Instagram channels are built against the networks' documented APIs and tested against fake servers; they have not yet posted to a real account. Comments on Threads, Facebook and Instagram wait for a permission from Meta: `comments` lists those channels under `skipped[]`, and `reply --comment` there is a usage error.
+Fixed:
+
+- A security fix shipped; see SECURITY.md for how to report.
+
+Not proven live yet: the Threads, LinkedIn, Facebook Page and Instagram channels are built against the networks' documented APIs and tested against fake servers; they have not yet posted to a real account. On Mastodon and Bluesky, posting was proven earlier; the new `feed`, `messages`, `comments` and `reply` have not yet run against a real account. Comments on Threads, Facebook and Instagram wait for a permission from Meta: `comments` lists those channels under `skipped[]`, and `reply --comment` there is a usage error.
 
 Upgrade note: the store moves from format 3 to 4 on the first command without `--dry-run`. Before the move Kongkow keeps a copy of the old store in `backup-before-v1-2-0/store.db` in the data folder. A `--dry-run` on an unmoved store is `MIGRATION_PENDING` and says how many items move. An older kongkow refuses the moved store with `STORE_NEWER`.
 
