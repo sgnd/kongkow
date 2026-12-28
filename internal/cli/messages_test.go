@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -138,5 +139,23 @@ func TestChannelReplyProtectedAndAgent(t *testing.T) {
 	runJSON(t, 0, "channel", "mastodon", "messages", "safe")
 	if n.sends != 2 {
 		t.Errorf("an agent's reply where a post is allowed: %d sends", n.sends)
+	}
+}
+
+// Pins `reply --conversation` as it was before `--comment`: its fields,
+// and an audit entry with the conversation and never the text.
+func TestChannelReplyConversationIsPinned(t *testing.T) {
+	dmChannels(t)
+	n := fakeMessages(t)
+	data := runJSON(t, 0, "channel", "mastodon", "reply", "m", "--conversation", "103", "--text", "pinned words")["data"].(map[string]any)
+	if data["channel"] != "m" || data["provider"] != "mastodon" || data["action"] != "sent" || data["conversation"] != "103" || data["id"] != "105" || n.sends != 1 {
+		t.Errorf("%v", data)
+	}
+	if _, ok := data["comment"]; ok {
+		t.Errorf("a conversation reply names a comment: %v", data)
+	}
+	s, _ := json.Marshal(runJSON(t, 0, "audit", "list", "--limit", "5")["data"])
+	if !strings.Contains(string(s), `"conversation":"103"`) || strings.Contains(string(s), "pinned words") {
+		t.Errorf("audit: %s", s)
 	}
 }
