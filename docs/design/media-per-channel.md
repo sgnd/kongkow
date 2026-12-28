@@ -38,6 +38,7 @@ No new credential, permission or setting.
 kongkow post edit NAME --for CHANNEL --media a.jpg,b.jpg --alt "A" --alt "B"
 kongkow post edit NAME --for CHANNEL --alt "A" --alt "B"     # alt only, on the channel's own set
 kongkow post edit NAME --for CHANNEL --media ''              # clears the channel's set
+kongkow post edit NAME --for CHANNEL --no-media              # this channel gets no images
 kongkow post edit NAME --for CHANNEL --body TEXT --media a.jpg   # text and images in one write
 ```
 
@@ -53,6 +54,11 @@ kongkow post edit NAME --for CHANNEL --body TEXT --media a.jpg   # text and imag
   stop following later edits of the post's images.
 - An empty `--media ''` with `--for` clears the channel's set; the channel
   falls back to the post's set.
+- `--no-media` with `--for` stores an empty set that is present: that
+  channel sends no images while the post has some. It excludes `--media`
+  and `--alt` (`USAGE`); `--media ''` clears it like any set. Without
+  `--for` it is a usage error. On Instagram, which needs an image, a
+  `--no-media` set fails the publish check with `MEDIA_NOT_ALLOWED`.
 - `post show` prints the sets: in JSON the field `media_variants`, a map
   from channel name to `{media, alt}`; in text one block per channel,
   after the text variants.
@@ -125,7 +131,7 @@ a page allows more than Kongkow (Threads and Instagram carousels up to
 | Alt without a set | `post edit --for --alt` | The channel has its own set | `USAGE` |
 | Channel exists | `post edit --for` | `s.Channels[ch]` | `CHANNEL_NOT_FOUND` |
 | Count, type, size, pixels, ratio, frames, alt length | every `post publish` (now, `--at`, `--next-slot`, `--dry-run`), the scheduler, `schedule retry` | `dest.CheckMedia` on the content `contentFor` builds for that channel | `MEDIA_NOT_ALLOWED`, naming the channel and the file |
-| Instagram needs an image | as above | the channel's set, or the post's when it has none, holds at least one | `MEDIA_NOT_ALLOWED` |
+| Instagram needs an image | as above | the set the channel gets holds at least one; a `--no-media` set holds none | `MEDIA_NOT_ALLOWED` |
 | Image host serves the same bytes (Threads, Instagram) | send and `--dry-run` | `mediaImages` on the channel's set | `MEDIA_NOT_ALLOWED` |
 
 One failing channel stops the whole command and nothing is sent, as
@@ -141,7 +147,7 @@ No new code.
 |---|---|---|
 | A channel's set breaks its network's limit | `MEDIA_NOT_ALLOWED` | 2 |
 | Instagram with no image in either set | `MEDIA_NOT_ALLOWED` | 2 |
-| `--for` with `--title`, `--tags` or `--group`; `--alt` with no set; too many alt texts; a missing file | `USAGE` | 2 |
+| `--for` with `--title`, `--tags` or `--group`; `--alt` with no set; `--no-media` with `--media` or `--alt`, or without `--for`; too many alt texts; a missing file | `USAGE` | 2 |
 | `--for` names no channel | `CHANNEL_NOT_FOUND` | 3 |
 | A set changed after a person's yes to a protected channel | `PROTECTED_CHANNEL` (the item fails, as for a changed text) | 6 |
 | A set changed after a send whose answer was lost | `CONFIRM_REQUIRED` | 6 |
@@ -158,7 +164,9 @@ The hint of `MEDIA_NOT_ALLOWED` names `post edit NAME --for CHANNEL
 - To keep the digests of items approved before this change, the post's
   set stays in the same place in the hashed list. A channel with its own
   set adds one more entry, `{"media_for": [media, alt]}`, and its file
-  bytes are hashed in place of the post's. A channel without one hashes
+  bytes are hashed in place of the post's. A `--no-media` set adds the
+  entry with two empty lists and hashes no file, so it differs from both
+  the post's set and no override. A channel without one hashes
   exactly as today.
 - `partsDigest` and `itemApproval` call `approval`, so a chain's yes
   covers part 1's images too.
@@ -191,7 +199,8 @@ person says yes again, as for a changed text.
 - `internal/store/store.go`: on `Post`, `MediaVariants
   map[string]MediaSet` with `json:"media_variants,omitempty"`; `MediaSet`
   holds `Media []string` and `Alt []string` with the tags of the post's
-  fields.
+  fields. A present key with an empty `Media` is a `--no-media` set; the
+  map key, not the list, marks the override.
 - `internal/cli/post.go`: `editVariant` accepts `--media` and `--alt` and
   writes text and set in one `store.Update`; `mediaFor(p, c)` returns the
   set a channel gets; `contentFor` uses it; `post show` prints
@@ -257,13 +266,19 @@ Stand-in servers as today; no test calls a network.
 15. Threads and Instagram: `mediaImages` fetches the channel's set, not
     the post's (the stand-in image host logs the paths).
 16. `--dry-run` prints which set each channel gets and sends nothing.
+17. `--no-media`: stored as a present empty set (JSON `"ch": {}`); that
+    channel's stand-in gets no upload while another channel gets the
+    post's images; the approval digest differs from no override and from
+    the post's set, and a protected item approved before `--no-media` is
+    held; on Instagram the publish is `MEDIA_NOT_ALLOWED`; `--no-media`
+    with `--media`, with `--alt`, or without `--for` is `USAGE`;
+    `--media ''` clears it.
 
 ## Left out, and why
 
 | Left out | Why |
 |---|---|
 | A set per channel kind (all Mastodon channels) | A second key space beside channel names: an order of precedence to learn, and a kind has no rename or remove to follow. A person can give the same set to each channel |
-| "No images on this channel" while the post has some | `--media ''` already means "clear the override"; a second meaning needs its own flag. See "Open questions" |
 | Raising the cap of 4 to 20 for Threads and Instagram carousels | A change of limits, separate from where the set comes from |
 | Reading each Mastodon server's limits from `/api/v2/instance` | Kongkow checks the documented defaults; a server's own values are separate work |
 | Cropping or converting images | Kongkow sends the person's bytes; changing them is out of scope |
@@ -282,14 +297,11 @@ Stand-in servers as today; no test calls a network.
 - The approval digest covers the set a channel gets, and stays the same
   as before for a channel without one.
 - No new error code.
-
-## Open questions
-
-- Should a channel be able to send no images while the post has some?
-  If yes, the recommended form is `--for CHANNEL --no-media`, stored as
-  an empty set that is present.
-- Should `--for` with `--alt` alone on a channel with no set be allowed,
-  copying the post's paths? This design says no.
+- A channel can send no images while the post has some: `--no-media`,
+  stored as an empty set that is present, covered by the digest.
+- `--alt` alone on a channel with no set is `USAGE`; it does not copy the
+  post's paths, because a copy would stop following later edits of the
+  post's images.
 
 ## Not verified
 
