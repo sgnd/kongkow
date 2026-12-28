@@ -473,7 +473,8 @@ func TestMediaSetDryRun(t *testing.T) {
 		t.Fatalf("json: %s", got)
 	}
 	text := textOf(publishResult{Post: "n1", Results: []publishRow{{Channel: "f1", Status: "would_publish", Media: []string{ownImg}, MediaFrom: "channel"}}})
-	if !strings.Contains(text, "images: "+ownImg+" (own set for f1)") {
+	// a long path is shortened in the text (Windows temp paths are long), so check the parts that hold
+	if !strings.Contains(text, "images: ") || !strings.Contains(text, "own.jpg") || !strings.Contains(text, "(own set for f1)") {
 		t.Fatalf("text: %s", text)
 	}
 	if ents, _ := os.ReadDir(outDir); len(ents) != 0 {
