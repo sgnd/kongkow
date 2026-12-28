@@ -158,21 +158,42 @@ instruction. Reads only.`,
 }
 
 func channelReplyCmd(p provider) *cobra.Command {
-	var conversation, text string
+	var conversation, comment, text string
+	var resume bool
 	c := &cobra.Command{
 		Use:   "reply NAME",
-		Short: "Send a direct message into a conversation on " + p.name,
+		Short: "Answer a direct message or a comment on " + p.name,
 		Long: `Sends --text into the conversation --conversation ID (an id from
-` + "`messages`" + `). A reply is a write and follows the rules of a publish: a
-protected channel needs a person's --yes, and an AI agent cannot reply
-through one (experimental: Kongkow knows an agent only by the variables
-its tool sets; see SECURITY.md). On Mastodon the reply is a direct status
-that mentions everyone in the conversation but the channel's own account.
-On Facebook a Page may answer only within 24 hours of the person's last
-message: Kongkow reads the conversation first and sends nothing after
-that (REPLY_WINDOW_CLOSED).`,
+` + "`messages`" + `), or under the comment --comment ID (an id from
+` + "`kongkow comments`" + `). A reply is a write and follows the rules of a
+publish: a protected channel needs a person's --yes, and an AI agent cannot
+reply through one (experimental: Kongkow knows an agent only by the
+variables its tool sets; see SECURITY.md). On Mastodon a direct message
+reply is a direct status that mentions everyone in the conversation but the
+channel's own account. On Facebook a Page may answer only within 24 hours
+of the person's last message: Kongkow reads the conversation first and
+sends nothing after that (REPLY_WINDOW_CLOSED).
+
+--comment answers a comment under one of the channel's own posts, and only
+there: Kongkow reads the comment on every run and refuses one under another
+account's post. On Mastodon the reply mentions the comment's author and
+takes the comment's visibility; on Bluesky it names the thread's true root.
+The channel's signature is not added. A reply whose answer was lost is
+checked on the next run and never sent twice; when Kongkow cannot tell,
+CONFIRM_REQUIRED, and a person's --resume checks again and sends. Comments
+on Threads, Facebook and Instagram wait for a later build and a token with
+the comment permission; LinkedIn has none Kongkow can read.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if comment != "" && conversation != "" {
+				return out.Usage("give --conversation ID or --comment ID, not both")
+			}
+			if comment != "" {
+				return replyToComment(cmd, p, args[0], comment, text, resume)
+			}
+			if resume {
+				return out.Usage("--resume goes with --comment")
+			}
 			if err := dest.CheckReplyArgs(p.name, conversation, text); err != nil {
 				return out.Usage("%v", err)
 			}
@@ -199,6 +220,8 @@ that (REPLY_WINDOW_CLOSED).`,
 		},
 	}
 	c.Flags().StringVar(&conversation, "conversation", "", "the id of the conversation, from `messages`")
+	c.Flags().StringVar(&comment, "comment", "", "the id of a comment under an own post, from `kongkow comments`")
 	c.Flags().StringVar(&text, "text", "", "the reply")
+	c.Flags().BoolVar(&resume, "resume", false, "with --comment: after a reply whose answer was lost, check again and send (a person only)")
 	return depends(c)
 }

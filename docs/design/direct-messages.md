@@ -10,8 +10,9 @@ Issue: [#100](https://github.com/sgnd/kongkow/issues/100).
 A person, or their agent, wants to read the direct messages of an account
 Kongkow already holds a login for, and answer one, without opening the
 network. This adds a read (`messages`) and a write (`reply`) on Mastodon
-and Bluesky. Not in scope: starting a new conversation, comments on one's
-own posts, saved replies sent by themselves, and Telegram (below).
+and Bluesky. Not in scope: starting a new conversation, saved replies sent by
+themselves, and Telegram (below). Comments on one's own posts have their
+own design: [comments.md](comments.md).
 
 ## Commands
 

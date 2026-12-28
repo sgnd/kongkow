@@ -200,8 +200,8 @@ new commands.
 | Command | What it does |
 |---|---|
 | `channel telegram add / list / show / test / edit / rename / remove / info` | Telegram chats and channels, sent by a bot |
-| `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages (`feed`, `messages` and `reply` are on main, not yet in a release) |
-| `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages` and `reply` as for Mastodon (on main, not yet in a release) |
+| `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages, and `reply --comment ID` answers a comment under an own post (`feed`, `messages` and `reply` are on main, not yet in a release) |
+| `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages`, `reply` and `reply --comment` as for Mastodon (on main, not yet in a release) |
 | `channel threads add / list / show / test / edit / rename / remove / info` | Threads profiles through your own Meta app: text, links and up to 4 images fetched from `--media-base`; `info` shows the posts left in Meta's daily quota (on main, not yet in a release) |
 | `channel linkedin add / list / show / test / edit / rename / remove / info` | Your LinkedIn profile through your own LinkedIn app: text and up to 4 uploaded images, public or to connections only; `info` shows the calls left today (on main, not yet in a release) |
 | `channel facebook add / list / show / test / edit / rename / remove / info / feed / messages / reply` | A Facebook Page you manage, through your own Meta app: text, a link and up to 4 uploaded images; `feed` reads the Page's feed, `messages` and `reply` its Messenger conversations within Meta's 24-hour window; `info` shows Meta's call usage (on main, not yet in a release) |
@@ -221,6 +221,7 @@ new commands.
 | `list` | Everything, one line each |
 | `test` | Test every channel, or those named |
 | `status` | Whether the scheduler runs, what is next, what failed |
+| `comments` | The comments and replies on the account's own recent posts, from every Mastodon and Bluesky channel, newest first; reads only. Answer one with `channel PROVIDER reply NAME --comment ID --text TEXT`: only under the channel's own post, never sent twice after a lost answer. Threads, Facebook and Instagram wait for a later build and a token with the comment permission; LinkedIn has no comments Kongkow can read (on main, not yet in a release) |
 | `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
 | `config get / set / show` | Kongkow's own settings |
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
@@ -251,7 +252,7 @@ so a dead one shows up before the post is due.
 
 ## Privacy
 
-No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `channel PROVIDER messages`, the replies you send with `channel PROVIDER reply` (`feed`, `messages` and `reply` are on main, not yet in a release), `test`, the scheduler before each round, the web feeds of `source` (read by the scheduler at most every 15 minutes, and by `source pull`), and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
+No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `channel PROVIDER messages`, the replies you send with `channel PROVIDER reply`, `comments` (`feed`, `messages`, `reply` and `comments` are on main, not yet in a release), `test`, the scheduler before each round, the web feeds of `source` (read by the scheduler at most every 15 minutes, and by `source pull`), and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 

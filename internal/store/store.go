@@ -60,25 +60,30 @@ type MediaSet struct {
 // Exactly one of Chat, Server, Dir, MediaBase and Visibility is the
 // provider's own field; a Facebook channel has none, and keeps its Page.
 type Channel struct {
-	Name       string    `json:"name"`
-	Provider   string    `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | facebook | instagram | file
-	Chat       string    `json:"chat,omitempty"`       // telegram: the chat ID
-	Server     string    `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
-	Dir        string    `json:"dir,omitempty"`        // file: the folder
-	MediaBase  string    `json:"media_base,omitempty"` // threads, instagram: the public https folder its images are fetched from
-	Visibility string    `json:"visibility,omitempty"` // linkedin: public or connections; empty is public
-	Member     string    `json:"member,omitempty"`     // linkedin: the member ID (userinfo sub) of its token
-	Page       *Page     `json:"page,omitempty"`       // facebook: the Page its token posts as
-	Account    *Account  `json:"account,omitempty"`    // instagram: the account its token posts as
-	Credential string    `json:"credential,omitempty"` // credential:NAME
-	Protected  bool      `json:"protected"`
-	Slots      []string  `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
-	Tags       []string  `json:"tags,omitempty"`
-	Notes      string    `json:"notes,omitempty"`
-	Signature  string    `json:"signature,omitempty"` // added to the end of every post published here
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	Rec        Rec       `json:"-"`
+	Name       string   `json:"name"`
+	Provider   string   `json:"provider"`             // telegram | mastodon | bluesky | threads | linkedin | facebook | instagram | file
+	Chat       string   `json:"chat,omitempty"`       // telegram: the chat ID
+	Server     string   `json:"server,omitempty"`     // mastodon: the instance; bluesky: the service, empty is bsky.social
+	Dir        string   `json:"dir,omitempty"`        // file: the folder
+	MediaBase  string   `json:"media_base,omitempty"` // threads, instagram: the public https folder its images are fetched from
+	Visibility string   `json:"visibility,omitempty"` // linkedin: public or connections; empty is public
+	Member     string   `json:"member,omitempty"`     // linkedin: the member ID (userinfo sub) of its token
+	Page       *Page    `json:"page,omitempty"`       // facebook: the Page its token posts as
+	Account    *Account `json:"account,omitempty"`    // instagram: the account its token posts as
+	Credential string   `json:"credential,omitempty"` // credential:NAME
+	Protected  bool     `json:"protected"`
+	Slots      []string `json:"slots,omitempty"` // daily post times, HH:MM local, sorted
+	Tags       []string `json:"tags,omitempty"`
+	Notes      string   `json:"notes,omitempty"`
+	Signature  string   `json:"signature,omitempty"` // added to the end of every post published here
+	// ReplySends are the replies to comments sent through the channel
+	// whose answer is not clear yet, each with its handle saved before the
+	// send (docs/design/comments.md, "Store change"). They go with the
+	// channel when it is renamed or removed.
+	ReplySends []ReplySend `json:"reply_sends,omitempty"`
+	CreatedAt  time.Time   `json:"created_at"`
+	UpdatedAt  time.Time   `json:"updated_at"`
+	Rec        Rec         `json:"-"`
 }
 
 const (
@@ -210,6 +215,15 @@ type Part struct {
 	// (docs/design/retry-waiting.md). Any other outcome clears both.
 	WaitUntil time.Time `json:"wait_until,omitzero"`
 	Waits     int       `json:"waits,omitempty"`
+}
+
+// ReplySend is one attempt of a reply to a comment: the comment it
+// answers, the digest of its text (dest.ReplyDigest), and its send. It is
+// dropped once its answer is clear, and 24 hours after its last try.
+type ReplySend struct {
+	Target string `json:"target"`
+	Digest string `json:"digest"`
+	Part   Part   `json:"part"`
 }
 
 // The states of a part.
