@@ -130,14 +130,24 @@ a page allows more than Kongkow (Threads and Instagram carousels up to
 | Alt count | `post edit --for` | At most one alt per image of that set (`checkAlt`) | `USAGE` |
 | Alt without a set | `post edit --for --alt` | The channel has its own set | `USAGE` |
 | Channel exists | `post edit --for` | `s.Channels[ch]` | `CHANNEL_NOT_FOUND` |
-| Count, type, size, pixels, ratio, frames, alt length | every `post publish` (now, `--at`, `--next-slot`, `--dry-run`), the scheduler, `schedule retry` | `dest.CheckMedia` on the content `contentFor` builds for that channel | `MEDIA_NOT_ALLOWED`, naming the channel and the file |
+| Count, type, size, pixels, ratio, frames, alt length | every `post publish` (now, `--at`, `--next-slot`, `--dry-run`, `--resume`), the scheduler, `schedule retry` | `dest.CheckMedia` on the content `contentFor` builds for that channel | `MEDIA_NOT_ALLOWED`, naming the channel and the file |
 | Instagram needs an image | as above | the set the channel gets holds at least one; a `--no-media` set holds none | `MEDIA_NOT_ALLOWED` |
 | Image host serves the same bytes (Threads, Instagram) | send and `--dry-run` | `mediaImages` on the channel's set | `MEDIA_NOT_ALLOWED` |
 
 One failing channel stops the whole command and nothing is sent, as
 today. The scheduler today checks the text again before a send but not
 the media; it gains `checkMedia` next to `checkSendText`, so a set
-changed after scheduling fails its item before any upload.
+changed after scheduling fails its item before any upload. The builder
+runs `checkMedia` before the `store.Update` that claims the item (it
+reads files, and no file is read while the store is held), then compares
+the item's digest again inside the claim, so a set changed between the
+check and the claim is caught.
+
+`--resume` (`internal/cli/lost.go`, `sendItem` and the check around it)
+builds its content through `sendContent` too. A set changed since the
+lost send changes the digest, because the digest covers the file bytes,
+so `--resume` stops at `CONFIRM_REQUIRED` before any media check or
+upload.
 
 ## Errors
 
@@ -159,15 +169,19 @@ The hint of `MEDIA_NOT_ALLOWED` names `post edit NAME --for CHANNEL
 ## Approval and the digests
 
 - `approval` (`internal/cli/schedule.go`) hashes the post's `Media`,
-  `Alt` and the bytes of each file. It changes to hash the set the
-  channel gets: the channel's own set when there is one.
-- To keep the digests of items approved before this change, the post's
-  set stays in the same place in the hashed list. A channel with its own
-  set adds one more entry, `{"media_for": [media, alt]}`, and its file
-  bytes are hashed in place of the post's. A `--no-media` set adds the
-  entry with two empty lists and hashes no file, so it differs from both
-  the post's set and no override. A channel without one hashes
-  exactly as today.
+  `Alt` and the bytes of each file. That part stays as it is, so the
+  digests of items approved before this change still match.
+- A channel with its own set adds one more entry,
+  `{"media_for": [media, alt]}`, appended last to the hashed list, after
+  the signature and `no_card`; the bytes of each file of the channel's
+  set are hashed after the post's files. A `--no-media` set adds the
+  entry with two empty lists and hashes no file of its own, so it
+  differs from no override. A channel without its own set hashes exactly
+  as today.
+- Because the post's own images stay in every digest, editing them
+  holds a protected channel's yes even when that channel has its own set
+  and sends none of them. This holds more than it must; it never lets a
+  change through. A person says yes again with `--yes`.
 - `partsDigest` and `itemApproval` call `approval`, so a chain's yes
   covers part 1's images too.
 - `SentDigest` is `approval` (`lost.go`), so the lost-send check sees a
@@ -311,7 +325,9 @@ Stand-in servers as today; no test calls a network.
   1,000,000 bytes are Kongkow's current values, not a page read today.
   An alt text limit and an aspect ratio rule are not confirmed.
 - Mastodon: no alt text length is stated on the pages read; 1,500 is
-  Kongkow's current value. The posting guide is for the default server;
+  Kongkow's current value. The posting guide allows one animated GIF per
+  post; Kongkow's check allows a GIF anywhere within the 4 images and
+  does not count GIFs, and this design does not add that check. The posting guide is for the default server;
   a server may set other limits.
 - Threads: the 10:1 ratio and the 320 minimum width are stated but
   Kongkow checks neither today; this design does not add them.
