@@ -191,7 +191,8 @@ neither.
 - **Mastodon.** The reply starts with `@acct` of the comment's author
   (checked with the `mastodonAcct` pattern, as a DM reply) unless the
   text already mentions them, and is counted with it against 500. Its
-  visibility is the comment's (`public`, `unlisted`, `private`); a
+  visibility is the comment's (`public`, `unlisted`, `private`), never
+  more public; a
   `direct` status is refused: that is `--conversation`.
 - **Bluesky.** `root` is the thread's root post, `parent` the comment,
   both with the `cid` read from `getPostThread`; 300 graphemes, facets
@@ -401,8 +402,11 @@ a network.
 
 ## Decisions
 
-- One read, `kongkow comments`, at the top level, across channels; the
-  answer stays `channel P reply NAME` with `--comment ID`.
+- One read, `kongkow comments`, at the top level like `status`, because
+  it spans channels of several providers; the answer stays
+  `channel P reply NAME` with `--comment ID`.
+- A Mastodon reply takes the visibility of the comment it answers and is
+  never more public than that comment.
 - Posts read: the account's own recent posts from the network, not only
   Kongkow's sent items; Kongkow's post name is added when it knows it.
 - Paging: a time window and a post count; `--cursor` only for one post.
@@ -410,7 +414,9 @@ a network.
 - A reply follows `post publish`: protection, agent guard, `--yes`, the
   lost-answer model, the slow-down signals.
 - A reply is only to a comment under the channel's own post.
-- Store: one additive field for reply attempts; no format step.
+- Store: one additive field, `reply_sends`, for reply attempts. Never
+  sending a reply twice needs the handle saved before the send, and the
+  audit log cannot serve. No format step: format 4 is in no release.
 - No new error code.
 - First build Mastodon and Bluesky; second build Threads, Facebook Page,
   Instagram; LinkedIn waits.
