@@ -45,6 +45,7 @@ type social struct {
 	rkeys                         map[string]string // rkey -> cid
 	keys                          map[string]string // Idempotency-Key -> status id
 	own                           []string          // pages of the own statuses, in turn
+	accountID                     string            // the id verify_credentials answers; "" is 42
 }
 
 type socialReq struct {
@@ -136,8 +137,8 @@ func (s *social) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(w, `{"uri":"at://%s/app.bsky.feed.post/%s","cid":%q,"value":{}}`, s.did, rkey, cid)
 	case "/api/v1/accounts/verify_credentials":
-		_, _ = w.Write([]byte(`{"id":"42","acct":"me"}`))
-	case "/api/v1/accounts/42/statuses":
+		fmt.Fprintf(w, `{"id":%q,"acct":"me"}`, s.account())
+	case "/api/v1/accounts/" + s.account() + "/statuses":
 		s.mu.Lock()
 		page := "[]"
 		if len(s.own) > 0 {
@@ -511,4 +512,11 @@ func TestChainRefusesTelegram(t *testing.T) {
 	codeIs(t, err, "USAGE")
 	_, err = SplitChain(d, Content{Body: "x"}, ChainOptions{})
 	codeIs(t, err, "USAGE")
+}
+
+func (s *social) account() string {
+	if s.accountID == "" {
+		return "42"
+	}
+	return s.accountID
 }

@@ -402,6 +402,7 @@ func rawCall(ctx context.Context, method, u, bearer, contentType string, hdr htt
 	if err != nil {
 		return err
 	}
+	noReplay(req)
 	for k, v := range hdr {
 		req.Header[k] = v
 	}

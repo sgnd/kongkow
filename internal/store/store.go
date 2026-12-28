@@ -219,7 +219,8 @@ type Part struct {
 
 // ReplySend is one attempt of a reply to a comment: the comment it
 // answers, the digest of its text (dest.ReplyDigest), and its send. It is
-// dropped once its answer is clear, and 24 hours after its last try.
+// dropped once its answer is clear; a lost one is kept until a rerun
+// makes its answer clear, or the channel is removed.
 type ReplySend struct {
 	Target string `json:"target"`
 	Digest string `json:"digest"`

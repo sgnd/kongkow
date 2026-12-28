@@ -351,7 +351,10 @@ One additive field, no format step: `reply_sends`, a list of reply
 attempts, each `{channel, target, digest, part}` where `part` is a
 `store.Part` (status, handle, `tried_at`, `first_tried_at`,
 `handle_at`, `sent_digest`). An attempt is removed when its answer is
-clear (sent or refused) and pruned 24 hours after its last try.
+clear (sent or refused). A lost one is kept until a rerun makes its
+answer clear, however much later, so that rerun checks before it sends;
+removing the channel drops it. It was once pruned 24 hours after its
+last try, which let a later rerun send with no check.
 
 Why not none: the rule "never twice after a lost answer" needs the
 handle saved before the send and the knowledge that a send went
