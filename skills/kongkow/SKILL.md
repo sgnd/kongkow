@@ -269,6 +269,7 @@ kongkow post publish hello --to bsky --no-card   # Bluesky: no link card for the
 kongkow post publish essay --to bsky --thread --dry-run   # a long post as a reply chain; shows the parts
 kongkow post publish essay --to masto --thread --break '---'   # cut only at lines that are exactly ---
 kongkow post edit hello --for bsky --body 'Short text for Bluesky'   # this channel's own text; '' clears it
+kongkow post edit pic --for ig --media square.jpg --alt 'Red logo'   # this channel's own images; --media '' clears them, --no-media sends none
 kongkow post publish hello --to @launch --next-slot
 kongkow schedule list --status failed
 kongkow schedule edit ID --at '2030-01-02 09:00'

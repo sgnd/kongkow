@@ -35,6 +35,7 @@ type postFlags struct {
 	title, body, bodyFile, media, tags, group string
 	alt                                       []string
 	forChannel                                string // edit only
+	noMedia                                   bool   // edit only, with --for
 }
 
 func (f *postFlags) bind(c *cobra.Command, edit bool) {
@@ -50,7 +51,8 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	}
 	c.Flags().StringVar(&f.group, "group", "", group)
 	if edit {
-		c.Flags().StringVar(&f.forChannel, "for", "", "with --body or --body-file: the text sent to this channel instead of the body; an empty text clears it")
+		c.Flags().StringVar(&f.forChannel, "for", "", "with --body or --body-file, --media, --alt or --no-media: the text or images sent to this channel instead of the post's; an empty text or --media '' clears them")
+		c.Flags().BoolVar(&f.noMedia, "no-media", false, "with --for: this channel gets no images while the post has some")
 	}
 }
 
@@ -200,7 +202,10 @@ func postEditCmd() *cobra.Command {
 			}
 			name := args[0]
 			if changed("for") {
-				return editVariant(cmd, name, f.forChannel, text)
+				return editVariant(cmd, name, &f, text)
+			}
+			if changed("no-media") {
+				return out.Usage("--no-media needs --for CHANNEL: the post's own images are cleared with --media ''")
 			}
 			var media []string
 			if changed("media") {
@@ -262,19 +267,36 @@ func postEditCmd() *cobra.Command {
 	return c
 }
 
-// editVariant stores text as what post name sends to channel ch, or
-// clears it when text is empty. ch must be a channel now; a variant is
-// typed text with the checks of a body, and not only spaces.
-func editVariant(cmd *cobra.Command, name, ch, text string) error {
-	for _, fl := range []string{"title", "media", "alt", "tags", "group"} {
-		if cmd.Flags().Changed(fl) {
-			return out.Usage("--for changes only the text of one channel; give --%s in its own `kongkow post edit NAME`", fl)
+// editVariant changes what post name sends to channel f.forChannel: its
+// text (--body, --body-file) and its images (--media, --alt, --no-media),
+// in one write. An empty text clears the channel's text and an empty
+// --media its images; it then gets the post's. ch must be a channel now;
+// a variant is typed text with the checks of a body, and not only spaces.
+func editVariant(cmd *cobra.Command, name string, f *postFlags, text string) error {
+	changed := cmd.Flags().Changed
+	ch := f.forChannel
+	for _, fl := range []string{"title", "tags", "group"} {
+		if changed(fl) {
+			return out.Usage("--for changes only the text and images of one channel; give --%s in its own `kongkow post edit NAME`", fl)
 		}
 	}
-	if !cmd.Flags().Changed("body") && !cmd.Flags().Changed("body-file") {
-		return out.Usage("--for needs --body TEXT or --body-file FILE; an empty --body clears the channel's text")
+	setText := changed("body") || changed("body-file")
+	setMedia, setAlt := changed("media"), changed("alt")
+	if f.noMedia && (setMedia || setAlt) {
+		return out.Usage("--no-media excludes --media and --alt: the channel gets no images")
 	}
-	action := "changed"
+	if !setText && !setMedia && !setAlt && !f.noMedia {
+		return out.Usage("--for needs --body TEXT, --body-file FILE, --media FILES, --alt TEXT or --no-media; an empty --body or --media '' clears the channel's own")
+	}
+	paths := splitCSV(f.media)
+	var media []string
+	if setMedia {
+		var err error
+		if media, err = mediaFiles(paths); err != nil {
+			return err
+		}
+	}
+	var did []string // what each part of the write did: changed, cleared or unchanged
 	err := store.Update(func(s *store.State) error {
 		p := s.Posts[name]
 		if p == nil {
@@ -283,37 +305,115 @@ func editVariant(cmd *cobra.Command, name, ch, text string) error {
 		if s.Channels[ch] == nil {
 			return channelNotFound(ch)
 		}
-		if text == "" {
-			if _, ok := p.Variants[ch]; !ok {
-				action = "unchanged"
-				return nil
+		did = nil
+		if setText {
+			a, err := setVariantText(p, ch, text)
+			if err != nil {
+				return err
 			}
-			delete(p.Variants, ch)
-			if len(p.Variants) == 0 {
-				p.Variants = nil
-			}
-			action = "cleared"
-		} else {
-			if err := checkBody(text, p.Variants[ch]); err != nil {
-				return out.Usage("the text for channel %s holds a control character or one that reorders text; only line breaks and tabs are kept", store.ShowName(ch))
-			}
-			if strings.TrimSpace(text) == "" {
-				return out.Usage("the text for channel %s holds only spaces; give text, or an empty --body to clear it", store.ShowName(ch))
-			}
-			if p.Variants == nil {
-				p.Variants = map[string]string{}
-			}
-			p.Variants[ch] = text
+			did = append(did, a)
 		}
-		p.UpdatedAt = time.Now().UTC()
+		if setMedia || setAlt || f.noMedia {
+			a, err := setMediaSet(p, ch, paths, media, f, setMedia, setAlt)
+			if err != nil {
+				return err
+			}
+			did = append(did, a)
+		}
+		if slices.ContainsFunc(did, func(a string) bool { return a != "unchanged" }) {
+			p.UpdatedAt = time.Now().UTC()
+		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
+	action := "changed"
+	switch {
+	case !slices.ContainsFunc(did, func(a string) bool { return a != "unchanged" }):
+		action = "unchanged"
+	case !slices.ContainsFunc(did, func(a string) bool { return a == "changed" }):
+		action = "cleared"
+	}
 	audit("post edit", true, map[string]any{"name": name, "channel": ch})
 	out.P.Print("post edit", map[string]any{"name": name, "action": action}, nil)
 	return nil
+}
+
+// setVariantText stores text as what p sends to channel ch, or clears it
+// when text is empty; it says changed, cleared or unchanged.
+func setVariantText(p *store.Post, ch, text string) (string, error) {
+	if text == "" {
+		if _, ok := p.Variants[ch]; !ok {
+			return "unchanged", nil
+		}
+		delete(p.Variants, ch)
+		if len(p.Variants) == 0 {
+			p.Variants = nil
+		}
+		return "cleared", nil
+	}
+	if err := checkBody(text, p.Variants[ch]); err != nil {
+		return "", out.Usage("the text for channel %s holds a control character or one that reorders text; only line breaks and tabs are kept", store.ShowName(ch))
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", out.Usage("the text for channel %s holds only spaces; give text, or an empty --body to clear it", store.ShowName(ch))
+	}
+	if p.Variants == nil {
+		p.Variants = map[string]string{}
+	}
+	p.Variants[ch] = text
+	return "changed", nil
+}
+
+// setMediaSet changes the images p sends to channel ch: --media replaces
+// the set and its alt texts (empty clears it), --alt sets the alt texts of
+// the channel's own set, --no-media stores a set with no images. paths
+// are the files as typed, media the same as full paths. It says changed,
+// cleared or unchanged.
+func setMediaSet(p *store.Post, ch string, paths, media []string, f *postFlags, setMedia, setAlt bool) (string, error) {
+	old, has := p.MediaVariants[ch]
+	if setMedia && len(media) == 0 {
+		if len(f.alt) > 0 {
+			return "", checkAlt(&store.Post{Alt: f.alt})
+		}
+		if !has {
+			return "unchanged", nil
+		}
+		delete(p.MediaVariants, ch)
+		if len(p.MediaVariants) == 0 {
+			p.MediaVariants = nil
+		}
+		return "cleared", nil
+	}
+	if err := checkTexts("media", paths, old.Media); err != nil {
+		return "", err
+	}
+	if err := checkTexts("alt", f.alt, old.Alt); err != nil {
+		return "", err
+	}
+	var set store.MediaSet
+	switch {
+	case f.noMedia:
+	case setMedia:
+		set = store.MediaSet{Media: media}
+		if setAlt {
+			set.Alt = f.alt
+		}
+	default: // --alt alone
+		if !has || len(old.Media) == 0 {
+			return "", out.Usage("channel %s has no images of its own; give --media with --for first, then --alt", store.ShowName(ch))
+		}
+		set = store.MediaSet{Media: old.Media, Alt: f.alt}
+	}
+	if err := checkAlt(&store.Post{Media: set.Media, Alt: set.Alt}); err != nil {
+		return "", err
+	}
+	if p.MediaVariants == nil {
+		p.MediaVariants = map[string]store.MediaSet{}
+	}
+	p.MediaVariants[ch] = set
+	return "changed", nil
 }
 
 type postListResult struct {
@@ -418,7 +518,7 @@ type published struct {
 
 func (v postView) Text(w *out.Lines) {
 	p := *v.Post
-	p.Body, p.Variants = "", nil
+	p.Body, p.Variants, p.MediaVariants = "", nil, nil
 	w.Record(&p)
 	if len(v.Groups) > 0 {
 		w.Linef("groups: %s", out.List(v.Groups))
@@ -449,6 +549,15 @@ func (v postView) Text(w *out.Lines) {
 	for _, ch := range slices.Sorted(maps.Keys(v.Variants)) {
 		w.Linef("text for %s:", store.ShowName(ch))
 		w.Content(v.Variants[ch])
+	}
+	for _, ch := range slices.Sorted(maps.Keys(v.MediaVariants)) {
+		set := v.MediaVariants[ch]
+		if len(set.Media) == 0 {
+			w.Linef("images for %s: none", store.ShowName(ch))
+			continue
+		}
+		w.Linef("images for %s:", store.ShowName(ch))
+		w.Record(set)
 	}
 }
 
@@ -593,6 +702,10 @@ type publishRow struct {
 	Text string `json:"text,omitempty"`
 	// Parts are what a dry run of --thread would send, part by part.
 	Parts []string `json:"parts,omitempty"`
+	// Media are the images a dry run would send, and MediaFrom whose set
+	// they are: channel (the channel's own) or post.
+	Media     []string `json:"media,omitempty"`
+	MediaFrom string   `json:"media_from,omitempty"`
 	// Check is what Kongkow found of a send before whose answer was lost:
 	// found, absent_by_handle, absent_by_lookup or unclear.
 	Check string `json:"check,omitempty"`
@@ -623,6 +736,13 @@ func (r publishResult) Text(w *out.Lines) {
 		if row.Warning != "" {
 			w.Linef("  warning: %s", row.Warning)
 		}
+		if len(row.Media) > 0 {
+			from := out.Sayf("own set for %s", store.ShowName(row.Channel))
+			if row.MediaFrom != "channel" {
+				from = "the post's images"
+			}
+			w.Linef("  images: %s (%s)", out.List(row.Media), from)
+		}
 		if row.Text != "" {
 			w.Content(row.Text)
 		}
@@ -651,7 +771,10 @@ the variables its tool sets; see SECURITY.md). A channel's --signature is
 added to the end of the post and counted in its length check;
 --no-signature sends the post without it. A channel with its own text
 (post edit NAME --for CHANNEL --body TEXT) gets that text instead of the
-body, checked against that channel's limit. A Bluesky post with an https
+body, checked against that channel's limit; one with its own images
+(post edit NAME --for CHANNEL --media a.jpg) gets those and their alt
+texts instead of the post's, checked against that channel's network, and
+--dry-run says which images each channel gets. A Bluesky post with an https
 link gets a link card with the page's title, description and image;
 --no-card sends it without one. A card that cannot be built never stops
 the post: it is sent without the card, and the result has a warning.
@@ -837,8 +960,15 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 					return err
 				}
 			}
-			res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish",
-				Detail: detail, Text: dest.PostText(c, content)})
+			row := publishRow{Channel: c.Name, Provider: c.Provider, Status: "would_publish",
+				Detail: detail, Text: dest.PostText(c, content), Media: content.Media, MediaFrom: "post"}
+			if _, _, own := mediaFor(p, c); own {
+				row.MediaFrom = "channel"
+			}
+			if len(row.Media) == 0 {
+				row.MediaFrom = ""
+			}
+			res.Results = append(res.Results, row)
 		}
 		out.P.Print("post publish", res, nil)
 		return nil
@@ -1122,7 +1252,7 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.P
 		if err := checkSendText(ch, p, c, noSignature, k); err != nil {
 			return nil, err
 		}
-		if err := checkMedia(ch, c); err != nil {
+		if err := checkMedia(ch, p, c); err != nil {
 			return nil, err
 		}
 	}
@@ -1169,13 +1299,19 @@ func checkLength(c *store.Channel, content dest.Content, noSignature bool) error
 	return out.Errf(out.ExitUsage, "POST_TOO_LONG", hint, "%v (channel %s)", err, store.ShowName(c.Name))
 }
 
-// checkMedia refuses images c's network cannot take, before anything is sent.
-func checkMedia(c *store.Channel, content dest.Content) error {
-	if err := dest.CheckMedia(c, content); err != nil {
-		return out.Errf(out.ExitUsage, "MEDIA_NOT_ALLOWED",
-			"change the images with `kongkow post edit NAME --media a.jpg,b.png`", "%v", err)
+// checkMedia refuses images c's network cannot take, before anything is
+// sent: content is what post p sends to c. The hint names the set to
+// change, the channel's own or the post's.
+func checkMedia(c *store.Channel, p *store.Post, content dest.Content) error {
+	err := dest.CheckMedia(c, content)
+	if err == nil {
+		return nil
 	}
-	return nil
+	hint := out.Said("change the images with `kongkow post edit NAME --media a.jpg,b.png`, or give the channel its own with `kongkow post edit NAME --for CHANNEL --media a.jpg,b.jpg`")
+	if _, _, own := mediaFor(p, c); own {
+		hint = "change the images for this channel with `kongkow post edit NAME --for CHANNEL --media a.jpg,b.jpg`"
+	}
+	return out.Errf(out.ExitUsage, "MEDIA_NOT_ALLOWED", hint, "channel %s (%s): %v", store.ShowName(c.Name), c.Provider, err)
 }
 
 // contentOf is what a post sends to a channel.
@@ -1192,12 +1328,22 @@ func textFor(p *store.Post, c *store.Channel) string {
 	return p.Body
 }
 
+// mediaFor is the images and alt texts post p sends to channel c: its own
+// set for c (own), else the post's.
+func mediaFor(p *store.Post, c *store.Channel) (media, alt []string, own bool) {
+	if set, ok := p.MediaVariants[c.Name]; ok {
+		return set.Media, set.Alt, true
+	}
+	return p.Media, p.Alt, false
+}
+
 // contentFor is what post p sends to channel c: its variant for c or its
 // body, then c's signature at the end, after an empty line, unless
-// noSignature.
+// noSignature; and its image set for c or the post's images.
 func contentFor(p *store.Post, c *store.Channel, noSignature bool) dest.Content {
 	content := contentOf(p)
 	content.Body = textFor(p, c)
+	content.Media, content.Alt, _ = mediaFor(p, c)
 	if noSignature || c.Signature == "" {
 		return content
 	}

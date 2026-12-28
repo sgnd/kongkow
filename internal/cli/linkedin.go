@@ -48,9 +48,11 @@ func callsOn(s *store.State, credential, day string) int {
 }
 
 // linkedinItemCost is what post p costs on LinkedIn channel c: 1 call, 2
-// per image, 1 more when c has no member yet.
+// per image of the set c gets (its own set, or the post's), 1 more when c
+// has no member yet.
 func linkedinItemCost(p *store.Post, c *store.Channel) int {
-	return dest.LinkedInCost(len(p.Media), c.Member == "")
+	media, _, _ := mediaFor(p, c)
+	return dest.LinkedInCost(len(media), c.Member == "")
 }
 
 // checkCallBudget refuses one more LinkedIn send of post p to channel c at

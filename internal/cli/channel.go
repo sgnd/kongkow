@@ -841,6 +841,10 @@ func channelRenameCmd(p provider) *cobra.Command {
 						delete(post.Variants, name)
 						post.Variants[to] = v
 					}
+					if set, ok := post.MediaVariants[name]; ok {
+						delete(post.MediaVariants, name)
+						post.MediaVariants[to] = set
+					}
 				}
 				return nil
 			})
@@ -906,6 +910,10 @@ func channelRemoveCmd(p provider) *cobra.Command {
 					delete(post.Variants, name)
 					if len(post.Variants) == 0 {
 						post.Variants = nil
+					}
+					delete(post.MediaVariants, name)
+					if len(post.MediaVariants) == 0 {
+						post.MediaVariants = nil
 					}
 				}
 				return nil
