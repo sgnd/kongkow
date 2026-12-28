@@ -3,6 +3,48 @@
 All notable changes to Kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v1.2.0 - 2026-12-28
+
+Four new networks, posts as thread chains, a post that is never sent twice, waiting after a slow-down, images and text per channel, and one list of comments. The store moves from format 3 to 4 on the first command, and three item fields move under `parts[]`.
+
+Added:
+
+- Threads channel: `channel threads add` with your own Meta app and token, and `credential token add --provider threads [--exchange]`. Posts with text, one image or up to 4 images, now or scheduled. Images are read from the public https folder you name with `--media-base`. The token is refreshed before it ends.
+- LinkedIn channel: posts to your own LinkedIn profile through your own LinkedIn app, with `--visibility public|connections`, text and up to 4 images. Kongkow counts its calls per day and refuses a send that would pass the day's limit.
+- Facebook Page channel: posts to a Page you manage through your own Meta app (`credential token add --provider facebook --exchange --page PAGE_ID`), with images and a link preview (`--no-card` leaves it out). `feed`, `messages` and `reply` read the Page's posts and answer a Messenger conversation.
+- Instagram channel: posts to an Instagram professional account through your own Meta app, with one image or a carousel of 2 to 4, and `feed`, `messages` and `reply`.
+- Thread chains: `post publish --thread` sends a long post to Bluesky, Mastodon or Threads as a chain of replies, now or scheduled. `--no-counter` leaves out the "1/4" counter at the end of each part, `--break TEXT` marks where a part must end, and `--resume` (a person only) goes on from the first part not sent. `--dry-run` lists each part.
+- A post is never sent twice after a lost answer. When the answer to a send is lost, a later publish of the same post, `--resume` or the scheduler first checks whether the post is live, and sends again only when the network says it is not there. When it cannot tell, Kongkow asks a person (`CONFIRM_REQUIRED`). `post show` lists such sends under `lost_sends`.
+- Wait after a slow-down: when a network says "slow down", the item gets the status `waiting` and is sent again at the time the network gave. `schedule retry ID` sends a waiting or failed item again. `status` lists waiting items, and `schedule list --status waiting` shows them.
+- Images and alt text per channel: `post edit NAME --for CHANNEL --media PATHS --alt TEXT` gives one channel its own images, and `--no-media` sends that channel none. Other channels keep the post's images.
+- Text per channel: `post edit NAME --for CHANNEL --body TEXT` sends that channel its own text instead of the body.
+- Signature per channel: `channel PROVIDER add|edit --signature TEXT` adds a line to every post published there; `post publish --no-signature` leaves it out.
+- `kongkow comments` lists the comments on your own recent posts across Mastodon and Bluesky channels, newest first. `channel PROVIDER reply NAME --comment ID` answers one, only under a post of the channel's own account.
+- `channel mastodon|bluesky feed NAME` reads the home timeline.
+- `channel mastodon|bluesky messages NAME` lists direct conversations, and `reply NAME --conversation ID` answers one.
+- Bluesky link card: a post with an https link and no images gets a preview card of the first link. `post publish --no-card` turns it off.
+- Posts from a feed: `source add NAME --url URL --to CHANNELS` reads an RSS or Atom feed, and the scheduler turns each new item into a post. `source pull`, `source list`, `source show` and `source remove` manage it.
+- New error codes: `TOO_MANY_LINKS` (exit 2), `REPLY_WINDOW_CLOSED` (exit 6), `SOURCE_NOT_FOUND` (exit 3) and `SOURCE_TOO_SOON` (exit 8).
+- A new workflow checks each published release from every install channel: install.sh, Homebrew and Scoop.
+
+Changed:
+
+- The scheduled item fields `remote_ref`, `remote_ref_at` and `remote_digest` are gone from every command that prints items. Their values are now `parts[].ref`, `parts[].handle_at` and `parts[].sent_digest`. Every item has `parts[]`.
+- New status value `waiting` on items, on `post publish` rows and on parts, with the part fields `wait_until` and `waits`. A part's `check` can be `found`, `absent_by_handle`, `absent_by_lookup`, `unclear` or `superseded` (a person sent a changed post instead).
+- The JSON error of a slow-down carries `wait_until` beside `code` and `hint`.
+- A Threads throttle is now `QUOTA_REACHED`, not `REMOTE_REFUSED`. A 429 from Telegram, Mastodon or Bluesky is now `QUOTA_REACHED` too.
+- New output fields: `results[].text`, `results[].check`, `media` and `media_from` on `post publish`; `variants`, `media_variants`, `lost_sends` and `waiting_sends` on `post show`; `signature` and `reply_sends` on `channel PROVIDER show`; `sources` in `schedule start` data.
+- `POST_TOO_LONG` and `MEDIA_NOT_ALLOWED` now name the channel, and their hints point to `--for`, `--no-signature` or `--thread`.
+- `channel PROVIDER reply` now answers a direct message or a comment.
+- A post or a reply is sent once per call: a dropped connection is a lost answer, which the next run checks, and never a second send by the HTTP layer.
+- Mastodon account IDs of Pleroma, Akkoma and GoToSocial servers are read.
+
+Not proven live yet: the Threads, LinkedIn, Facebook Page and Instagram channels are built against the networks' documented APIs and tested against fake servers; they have not yet posted to a real account. Comments on Threads, Facebook and Instagram wait for a permission from Meta: `comments` lists those channels under `skipped[]`, and `reply --comment` there is a usage error.
+
+Upgrade note: the store moves from format 3 to 4 on the first command without `--dry-run`. Before the move Kongkow keeps a copy of the old store in `backup-before-v1-2-0/store.db` in the data folder. A `--dry-run` on an unmoved store is `MIGRATION_PENDING` and says how many items move. An older kongkow refuses the moved store with `STORE_NEWER`.
+
+Rollback: install v1.1.0 (`KONGKOW_VERSION=v1.1.0` with install.sh; with Homebrew or Scoop, uninstall that copy first), stop any scheduler, then put `backup-before-v1-2-0/store.db` back as `store.db` in the data folder. Posts, sends and channel changes made with v1.2.0 after the move are not in that copy.
+
 ## v1.1.0 - 2026-12-24
 
 More ways to install, clearer output, and a few fixes. Nothing is renamed or removed; three JSON fields are added.
