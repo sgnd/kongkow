@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -466,7 +467,9 @@ func TestMediaSetDryRun(t *testing.T) {
 	run(t, 0, "post", "edit", "n1", "--media", postImg)
 	run(t, 0, "post", "edit", "n1", "--for", "f1", "--media", ownImg)
 	got := dataOf(t, 0, "post", "publish", "n1", "--to", "f1,f2", "--dry-run")
-	if !strings.Contains(got, `"media":["`+ownImg+`"],"media_from":"channel"`) || !strings.Contains(got, `"media":["`+postImg+`"],"media_from":"post"`) {
+	// paths as JSON writes them (Windows paths have escaped backslashes)
+	jq := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	if !strings.Contains(got, `"media":[`+jq(ownImg)+`],"media_from":"channel"`) || !strings.Contains(got, `"media":[`+jq(postImg)+`],"media_from":"post"`) {
 		t.Fatalf("json: %s", got)
 	}
 	text := textOf(publishResult{Post: "n1", Results: []publishRow{{Channel: "f1", Status: "would_publish", Media: []string{ownImg}, MediaFrom: "channel"}}})
