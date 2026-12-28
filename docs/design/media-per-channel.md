@@ -25,6 +25,8 @@ Goal:
 
 This follows [text-per-channel.md](text-per-channel.md): same flag,
 same key (the channel name), same handling on channel rename and remove.
+A channel's set is stored on the post under `media_variants`, a map from
+channel name to the Go type `store.MediaSet`.
 
 ## What the person does
 
@@ -139,9 +141,13 @@ today. The scheduler today checks the text again before a send but not
 the media; it gains `checkMedia` next to `checkSendText`, so a set
 changed after scheduling fails its item before any upload. The builder
 runs `checkMedia` before the `store.Update` that claims the item (it
-reads files, and no file is read while the store is held), then compares
-the item's digest again inside the claim, so a set changed between the
-check and the claim is caught.
+reads files, and this design reads no file while the store is held).
+There is no second digest compare inside the claim. The gap between the
+check and the claim is covered by the send itself: every send in `dest`
+runs `loadImages` again on the bytes it sends, so a set changed in
+between still fails before any upload. A protected item still goes
+through `unapproved` in the claim exactly as today; that existing check
+hashes files under the lock, and this design adds no such read.
 
 `--resume` (`internal/cli/lost.go`, `sendItem` and the check around it)
 builds its content through `sendContent` too. A set changed since the
@@ -206,6 +212,7 @@ person says yes again, as for a changed text.
 | Alt text | Stored as typed, with the checks of a body; sent as a form field or JSON value, never built into a URL |
 | Approval | The digest covers the bytes of each file the channel gets. A file swapped on disk after a yes holds the item |
 | Image host fetch | Unchanged: the link card's fetch rules, no credential, same SHA-256 |
+| Local files | An agent with edit rights can point an unprotected channel's set at any local image file. The same exposure exists today through the post's own `--media`; type detection from the bytes refuses anything that is not an image, and this design does not widen it |
 | Abuse case | An agent with edit rights swaps a protected channel's images after a person's yes, to post other pictures: the digest differs and the item fails with `PROTECTED_CHANNEL` (test 9) |
 
 ## Code shape for the builder
@@ -327,8 +334,9 @@ Stand-in servers as today; no test calls a network.
 - Mastodon: no alt text length is stated on the pages read; 1,500 is
   Kongkow's current value. The posting guide allows one animated GIF per
   post; Kongkow's check allows a GIF anywhere within the 4 images and
-  does not count GIFs, and this design does not add that check. The posting guide is for the default server;
-  a server may set other limits.
+  does not count GIFs, and this design does not add that check. The
+  posting guide is for the default server; a server may set other
+  limits.
 - Threads: the 10:1 ratio and the 320 minimum width are stated but
   Kongkow checks neither today; this design does not add them.
 - Facebook Page: no count for a multi-photo post and no pixel limit on
