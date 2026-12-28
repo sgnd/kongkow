@@ -202,7 +202,7 @@ returns the error; a post call reads it as a lost answer (`unknown`,
 |---|---|---|---|
 | Telegram: `sendMessage`, `sendPhoto`, every Bot API write | No ([Bot API](https://core.telegram.org/bots/api)) | Yes, `tgCall` | `TestTelegramCallSendsOnceWhenTheReusedConnectionDrops` |
 | Mastodon: status (post, chain part, reply) | Yes, `Idempotency-Key` ([Statuses](https://docs.joinmastodon.org/methods/statuses/)) | Yes, `rawCall` through `headerCall` | `TestJSONCallSendsAKeyedPostOnceWhenTheReusedConnectionDrops` |
-| Mastodon: media upload | Not documented ([Media](https://docs.joinmastodon.org/methods/media/), link not checked); none sent | Yes, `rawCall` | `TestUploadCallSendsOnceWhenTheReusedConnectionDrops` |
+| Mastodon: media upload | Not documented: the [Media](https://docs.joinmastodon.org/methods/media/) page names no `Idempotency-Key` (read 2026-12-28), only Statuses does; none sent | Yes, `rawCall` | `TestUploadCallSendsOnceWhenTheReusedConnectionDrops` |
 | Bluesky: `createRecord` (post, chain part, reply) | No key; the `rkey` is the handle ([createRecord.json](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/createRecord.json)) | Yes, `rawCall` through `headerCall` | `TestJSONCallSendsAKeyedPostOnceWhenTheReusedConnectionDrops` |
 | Bluesky: `uploadBlob` | No | Yes, `rawCall` | `TestUploadCallSendsOnceWhenTheReusedConnectionDrops` |
 | Threads: container create and publish | No key; a repeat publish of one container is not repeated ([Troubleshooting](https://developers.facebook.com/docs/threads/troubleshooting/)) | Yes, `graphDo` | `TestGraphCallSendsOnceWhenTheReusedConnectionDrops` |
@@ -213,9 +213,10 @@ returns the error; a post call reads it as a lost answer (`unknown`,
 
 Each test runs a stand-in server that answers one call, then reads the
 next request whole and closes the connection without an answer, so that
-request goes out on a reused connection. Each test proves the server got
-it once; the Graph and LinkedIn tests also prove the post ends as
-`TIMEOUT`. Before this change Go resent the two keyed calls (the server
+request goes out on a reused connection. The upload test adds an `Idempotency-Key`, which the real upload never
+sends, so it pins the worst case. Each test proves the server got it
+once; the Graph and LinkedIn tests also prove the post ends as
+`TIMEOUT`. Before this change Go resent the keyed calls (the server
 got them twice); the other calls carry no key header, so the transport
 did not resend them, and the tests pin that.
 

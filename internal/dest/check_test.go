@@ -434,3 +434,26 @@ func TestLookupRules(t *testing.T) {
 		}
 	}
 }
+
+// A server that answers with IDs in another form than Mastodon's digits
+// (Pleroma, Akkoma, GoToSocial) cannot be looked up yet: the check ends
+// refused or unclear, never absent, so a rerun does not send again.
+func TestMastodonLookupWithLetterIDsIsNeverAbsent(t *testing.T) {
+	s := newSocial(t)
+	s.accountID = "AbC9xYz12QwErT"
+	s.own = []string{`[{"id":"AbC9xYz12QwErU","created_at":"2026-12-28T09:01:00.000Z","content":"<p>one post</p>"}]`}
+	d := tootChannel(s)
+	t0 := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	now := atClock(t, t0)
+	c := Content{Body: "one post"}
+	p := store.Part{N: 1, Status: store.PartNotSent}
+	if _, _, err := sendOne(t, d, c, &p, secretResolver); err != nil {
+		t.Fatal(err)
+	}
+	p.Status = store.PartUnknown
+	*now = t0.Add(2 * time.Hour)
+	chk, err := Check(t.Context(), d, c, p, secretResolver)
+	if err == nil && (chk == nil || chk.Outcome != Unclear) {
+		t.Fatalf("check %+v, want refused or unclear", chk)
+	}
+}
