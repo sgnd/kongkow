@@ -88,7 +88,7 @@ agent's shell. The walk needs `jq`.
 
 The workflow [`mutation.yml`](.github/workflows/mutation.yml) mutates the
 guard files' lines changed since v1.1.0, one file per job, and runs only
-that package's guard tests. It runs only when a maintainer starts it:
+the tests that reach that file's code (the job's `run` list in the matrix). It runs only when a maintainer starts it:
 
 ```bash
 gh workflow run mutation.yml -f ref=<sha>
