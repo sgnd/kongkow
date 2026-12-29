@@ -20,7 +20,7 @@ jobs:
   mutation:
     name: Mutation (${{ matrix.file }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +37,7 @@ jobs:
       FILE: ${{ matrix.file }}
       BASE_TAG: v1.1.0
       GREMLINS_WANT: "github.com/go-gremlins/gremlins\tv0.5.0\th1:fn1I5/Yj483PbPCvY3FvL530xHMQn8b1oDdP4FJ2gUw="
-      FLAGS: --timeout-coefficient 10 --workers 2
+      FLAGS: --timeout-coefficient 10 --workers 4
       DEST_RUN: '^(TestLookup|TestMastodon|TestThreads|TestInstagram|TestFacebook|TestLinkedIn|TestBluesky|TestTelegram|TestGraph|TestJSONCall|TestUploadCall|TestWait|TestBackoff|TestSlow|TestSendOnce|TestALostAnswer|TestCheck|TestMedia|TestComments|TestReply)'
       CLI_RUN: '^(TestPlainPublishChecksALostSendFirst|TestLookupAbsentNeedsAPersonsResume|TestTelegramLostAnswerNeedsYes|TestThreadsLostAnswerGate|TestANewItemTakesOverTheHandle|TestTheSchedulerChecksALostSendOnce|TestAChainGoesOnAfterAFoundPart|TestTheSchedulerSkipsAChangedPost|TestASupersededSendNoLongerBlocks|TestASlowDownLeavesTheItemWaiting|TestRetryWaitsForItsTime|TestRetryTakesAWaitingItemOnly|TestTheFifthSlowDownFailsTheItem|TestRetryRefusesAChangedPost|TestAWaitingItemOfAProtectedChannel|TestTheSchedulerSendsAWaitingItemAtItsTime|TestAWaitHoldsTheChannelAndItsCredential|TestAWaitingChainGoesOnAtItsPart|TestReplyComment[A-Za-z]*|TestProtectedNeedsYes|TestResumeRefusesAChangedPostAndAnAgent|TestAPersonsItemForAProtectedChannelIsSent|TestAnItemWithoutAPersonsYesIsNotSent|TestAnAgentsItemIsNotSentAfterTheChannelIsProtected|TestApprovalCovers[A-Za-z]*|TestFacebookAgentGuard|TestInstagramAgentGuard|TestLinkedInAgentGuard)$'
     steps:
