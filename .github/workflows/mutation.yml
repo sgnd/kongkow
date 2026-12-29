@@ -35,7 +35,6 @@ jobs:
           - internal/cli/common.go
     env:
       FILE: ${{ matrix.file }}
-      REF: ${{ inputs.ref }}
       BASE_TAG: v1.1.0
       GREMLINS_WANT: "github.com/go-gremlins/gremlins\tv0.5.0\th1:fn1I5/Yj483PbPCvY3FvL530xHMQn8b1oDdP4FJ2gUw="
       FLAGS: --timeout-coefficient 10 --workers 2
@@ -86,7 +85,7 @@ jobs:
           # The key, as tools/mutation-v1-2-0.sh builds it: file, package tests, tool and config.
           fh=$(sha256sum "$FILE" | cut -c1-16)
           th=$(cat "$pkg"/*_test.go | sha256sum | cut -c1-16)
-          ch=$(printf '%b|%s|%s' "$GREMLINS_WANT" "$run" "$FLAGS" | sha256sum | cut -c1-16)
+          ch=$(printf '%b|%s|%s' "$GREMLINS_WANT" "$run" "--timeout-coefficient 10" | sha256sum | cut -c1-16)
           {
             echo "PKG=$pkg"
             echo "RUN=$run"
@@ -108,7 +107,7 @@ jobs:
           fi
           base=$(basename "$FILE")
           # Counts the mutants of this file; "changed" keeps those on lines changed since v1.1.0,
-          # because --diff in v0.5.0 does not limit a run to changed lines.
+          # so the counts cover only changed lines even if --diff mutated more of the package.
           jq -n --arg file "$FILE" --arg key "$KEY" --arg base "$base" \
             --slurpfile ranges "$RUNNER_TEMP/ranges.json" --slurpfile r "$r" '
             def counts: {
