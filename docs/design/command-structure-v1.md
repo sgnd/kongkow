@@ -220,6 +220,13 @@ There is no `--target`, `--kind` or `--secret-ref`.
   next free slot. `NO_SLOTS` when a channel has none; `QUEUE_FULL` when no
   slot is free inside `schedule.horizon-days`.
 - `--at` and `--next-slot` exclude each other.
+- `--dry-run` runs each channel's own test, as `channel PROVIDER test`
+  does, and sends nothing. A channel that fails it is a row with status
+  `failed`, `error` and `code`, never `would_publish`; the dry run exits
+  as the publish would. Every provider has a test.
+- `--body` and `--body-file` exclude each other (`post create`, `post edit`).
+- `channel file add|edit` refuses a folder that cannot be made
+  (`FOLDER_UNUSABLE`); a publish to such a folder says the same.
 - A channel with its own text (`post edit NAME --for CHANNEL`) gets that
   text instead of the body; the length check counts each channel's text.
 - A channel with its own images (`post edit NAME --for CHANNEL --media`)
@@ -533,6 +540,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `CONNECT_FAILED` | 4 | a service gave no answer: no network, a refused connection, a name that does not resolve | new in v1.0.0 |
 | `REMOTE_REFUSED` | 5 | a service answered with a refusal (an HTTP status that is not 2xx) | new in v1.0.0 |
 | `TIMEOUT` | 7 | a service did not answer in time | new in v1.0.0 |
+| `FOLDER_UNUSABLE` | 1 | a file channel's folder is not a folder, or cannot be made: `channel file add`, `edit`, `test` and a publish; before, `ERROR` at a publish | new in v1.2.0 |
 | `VAULT_LOCKED` | 1 | a passphrase store opened without `KONGKOW_VAULT_PASS`, or with one that does not open it; before, `ERROR` or `STATE_CORRUPT` | new in v1.0.0 |
 | `REVEAL_NEEDS_PERSON` | | removed with `--reveal` | removed |
 | `SECRET_DESTINATION` | | removed: an agent cannot set a target any more | removed |

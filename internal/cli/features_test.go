@@ -203,7 +203,7 @@ func TestAuditCheckAndExport(t *testing.T) {
 func TestTestPicksChannels(t *testing.T) {
 	setupJobs(t)
 	run(t, 0, "channel", "file", "add", "f2", "--dir", t.TempDir())
-	run(t, 0, "channel", "file", "add", "bad", "--dir", unwritableDir(t))
+	plantFileChannel(t, "bad", unwritableDir(t))
 	run(t, 0, "group", "create", "g")
 	run(t, 0, "group", "edit", "g", "--add", "f2")
 	count := func(want int, args ...string) {

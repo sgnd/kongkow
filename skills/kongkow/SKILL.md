@@ -46,6 +46,8 @@ not already recognise your agent.
 
 1. Prefer `-o json` when branching on errors; `-o text` to read prose.
 2. Dry-run publishes first: `kongkow post publish NAME --to CHANNEL --dry-run`.
+   It runs each channel's test (credential and connection) and sends nothing;
+   a channel that fails is a `failed` row with its `code`.
 3. Never add `--yes` on your own. Exit 6 means stop and explain.
 4. Credentials stay hidden. A channel names its credential with
    `--credential NAME`; never put a token in an argument. No command prints

@@ -229,6 +229,11 @@ func setWhere(c *store.Channel, where string) error {
 				return err
 			}
 			where = full
+			// a folder that cannot be made is refused now, not at the
+			// first publish
+			if _, err := dest.CheckDir(where); err != nil {
+				return err
+			}
 		}
 		c.Dir = where
 	}
@@ -651,6 +656,13 @@ func testOne(ctx context.Context, c *store.Channel) testRow {
 // testChannel checks one channel without posting. Tests replace it.
 var testChannel = func(ctx context.Context, c *store.Channel) (*dest.Result, error) {
 	return dest.Test(ctx, c, vault.ResolveFor)
+}
+
+// dryTest is the channel test a dry run of post publish runs. The test
+// binary replaces it, so a dry run in a test reaches no network unless
+// the test asks for it.
+var dryTest = func(ctx context.Context, c *store.Channel) (*dest.Result, error) {
+	return testChannel(ctx, c)
 }
 
 // linkedinMember reads the member ID of a LinkedIn channel's token. Tests

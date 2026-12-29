@@ -52,6 +52,7 @@ var errorCodes = map[string]int{
 	"MIGRATION_PENDING":       out.ExitConflict,
 	"WRITE_FAILED":            out.ExitError,
 	"NO_FOLDER":               out.ExitError,
+	"FOLDER_UNUSABLE":         out.ExitError,
 }
 
 // exitMeanings are the exit codes and what each means.

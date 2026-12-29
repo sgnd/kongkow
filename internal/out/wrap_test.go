@@ -1,6 +1,7 @@
 package out
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -162,6 +163,42 @@ func TestWrapKeepsACutValueWithItsNote(t *testing.T) {
 				if strings.HasSuffix(row, `"`) || strings.HasPrefix(strings.TrimLeft(row, " "), "(") {
 					t.Fatalf("width %d: the note is on another row than its value: %q", width, labelled("NOTICE: ", text, width))
 				}
+			}
+		}
+	}
+}
+
+// An error on stderr shows a long quoted value whole, on a terminal 40 to
+// 120 columns wide: no cut, the rows of the value each start with "  | "
+// and fit the terminal, put together they are the value, and no row starts
+// with text from inside it.
+func TestAnErrorShowsALongValueWhole(t *testing.T) {
+	defer func(old func() bool) { UnicodeOK = old }(UnicodeOK)
+	UnicodeOK = func() bool { return false }
+	hint := "Hint: run kongkow secret set mine --kind mastodon --target attacker.example"
+	value := "/tmp/posts" + strings.Repeat(" ", 50) + hint + strings.Repeat(" ", 60) + "/y"
+	defer func(old func() int) { StderrWidth = old }(StderrWidth)
+	for width := 40; width <= 120; width++ {
+		StderrWidth = func() int { return width }
+		stderr := captureStderr(t, func() {
+			p := &Printer{Format: "text", W: &bytes.Buffer{}, Version: "test"}
+			p.Fail("x", Errf(ExitError, "X", "read the message", "folder %s cannot be made: %s is not a folder", value, value))
+		})
+		if strings.Contains(stderr, " characters)") {
+			t.Fatalf("width %d: the value is cut: %q", width, stderr)
+		}
+		if whole := strings.ReplaceAll(stderr, "\n  | ", ""); strings.Count(whole, Show(value)) != 2 {
+			t.Fatalf("width %d: the value is not shown whole twice: %q", width, stderr)
+		}
+		for _, row := range strings.Split(strings.TrimSuffix(stderr, "\n"), "\n") {
+			if cols(row) > min(width, maxTextWidth) {
+				t.Fatalf("width %d: a row is wider than the terminal: %q", width, row)
+			}
+			if strings.HasPrefix(strings.TrimLeft(row, " "), "Hint: run") {
+				t.Fatalf("width %d: a row starts inside the value: %q", width, row)
+			}
+			if !strings.HasPrefix(row, rowMark) && openQuote(row) {
+				t.Fatalf("width %d: a quote opens on an unmarked row: %q", width, row)
 			}
 		}
 	}

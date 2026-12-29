@@ -147,18 +147,15 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 		if dir == "" {
 			return nil, out.Errorf("a file channel needs --dir DIR")
 		}
-		fi, err := os.Stat(dir)
-		if err == nil {
-			if !fi.IsDir() {
-				return nil, out.Errorf("%s is not a directory", dir)
-			}
+		missing, err := CheckDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !missing {
 			return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Detail: "folder exists"}, nil
 		}
 		// a test writes nothing: a missing folder is named, and the next
-		// publish makes it, when its nearest existing ancestor lets it
-		if err := canBeMade(dir); err != nil {
-			return nil, err
-		}
+		// publish makes it
 		return &Result{Channel: d.Name, Provider: d.Provider, To: dir, Missing: true,
 			Detail: "folder " + dir + " does not exist; the next publish makes it"}, nil
 	case store.Telegram:
@@ -188,6 +185,24 @@ func Test(ctx context.Context, d *store.Channel, resolve ResolveToken) (*Result,
 	}
 }
 
+// FolderHint is the hint of FOLDER_UNUSABLE.
+const FolderHint out.Said = "give --dir a folder you can write to, or make that folder first"
+
+// CheckDir checks the folder of a file channel without writing anything:
+// it is a folder, or a missing one that can be made, when its nearest
+// existing ancestor lets this user write to it. missing says it is not
+// there yet. A folder that cannot work is FOLDER_UNUSABLE.
+func CheckDir(dir string) (missing bool, err error) {
+	fi, err := os.Stat(dir)
+	if err == nil {
+		if !fi.IsDir() {
+			return false, out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "%s is not a folder", dir)
+		}
+		return false, nil
+	}
+	return true, canBeMade(dir)
+}
+
 // canBeMade says whether the missing folder dir can be made, without
 // making it: its nearest existing ancestor must be a folder this user may
 // write to. A path through a file reads "not exist" on Windows and "not a
@@ -198,24 +213,24 @@ func canBeMade(dir string) error {
 	// folder where it is
 	if fi, err := os.Lstat(p); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return out.Errorf("folder %s cannot be made: it is a link to a path that does not exist", dir)
+			return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: it is a link to a path that does not exist", dir)
 		}
-		return out.Errorf("folder %s cannot be made: something is there that kongkow cannot read", dir)
+		return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: something is there that kongkow cannot read", dir)
 	}
 	for {
 		fi, err := os.Stat(p)
 		if err == nil {
 			switch {
 			case !fi.IsDir():
-				return out.Errorf("folder %s cannot be made: %s is not a folder", dir, p)
+				return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: %s is not a folder", dir, p)
 			case !canMakeIn(p):
-				return out.Errorf("folder %s cannot be made: kongkow cannot write to %s", dir, p)
+				return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: kongkow cannot write to %s", dir, p)
 			}
 			return nil
 		}
 		parent := filepath.Dir(p)
 		if parent == p {
-			return out.Errorf("folder %s cannot be made: %w", dir, err)
+			return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: %v", dir, err)
 		}
 		p = parent
 	}
@@ -225,6 +240,9 @@ func publishFile(d *store.Channel, c Content) (*Result, error) {
 	dir := strings.TrimSpace(d.Dir)
 	if dir == "" {
 		return nil, out.Errorf("a file channel needs --dir DIR")
+	}
+	if _, err := CheckDir(dir); err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err

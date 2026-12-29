@@ -41,7 +41,7 @@ type postFlags struct {
 func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	c.Flags().StringVar(&f.title, "title", "", "title")
 	c.Flags().StringVar(&f.body, "body", "", "the text of the post")
-	c.Flags().StringVar(&f.bodyFile, "body-file", "", "read the text from a file; - reads stdin")
+	c.Flags().StringVar(&f.bodyFile, "body-file", "", "read the text from a file; - reads stdin; not with --body")
 	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there, and is kept as a full path")
 	c.Flags().StringArrayVar(&f.alt, "alt", nil, "alt text, once per image, in --media order")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
@@ -56,8 +56,12 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	}
 }
 
-// readBody is the text --body or --body-file gives.
-func readBody(f *postFlags) (string, error) {
+// readBody is the text --body or --body-file gives. The two exclude each
+// other: neither wins silently.
+func readBody(cmd *cobra.Command, f *postFlags) (string, error) {
+	if cmd.Flags().Changed("body") && cmd.Flags().Changed("body-file") {
+		return "", out.Usage("--body and --body-file exclude each other; give the text one way")
+	}
 	switch f.bodyFile {
 	case "":
 		return f.body, nil
@@ -83,12 +87,12 @@ func postCreateCmd() *cobra.Command {
 		Use:   "create NAME",
 		Short: "Save a new post",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			if err := store.CheckName("post", name); err != nil {
 				return err
 			}
-			text, err := readBody(&f)
+			text, err := readBody(cmd, &f)
 			if err != nil {
 				return err
 			}
@@ -196,7 +200,7 @@ func postEditCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
-			text, err := readBody(&f)
+			text, err := readBody(cmd, &f)
 			if err != nil {
 				return err
 			}
@@ -694,6 +698,9 @@ type publishRow struct {
 	Path     string    `json:"path,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	// Code is the error code of a failed row of a dry run: the code its
+	// channel's test gave.
+	Code string `json:"code,omitempty"`
 	// Warning says what a sent post left out, such as a link card that
 	// could not be built.
 	Warning string `json:"warning,omitempty"`
@@ -763,7 +770,10 @@ func postPublishCmd() *cobra.Command {
 		Long: `Sends the post to every channel in --to: now, at --at TIME, or at each
 channel's next free slot (--next-slot). Every channel is checked first (text
 length, images, alt text, its credential); one that fails stops the command
-and nothing is sent. Sending now goes to one channel after another and exits
+and nothing is sent. --dry-run also runs each channel's own test (the check
+` + "`channel PROVIDER test`" + ` runs: its credential and its connection) and
+sends nothing: a channel that fails its test is a failed row with its code,
+never would_publish, and the dry run exits as a publish would. Sending now goes to one channel after another and exits
 0 only when every one succeeded; a partial result exits 5 and says which
 channels are done. A protected channel needs a person's --yes, and an AI
 agent cannot publish to one (experimental: Kongkow knows an agent only by
@@ -931,7 +941,18 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 	}
 	res := publishResult{Post: p.Name, Results: []publishRow{}}
 	if g.dryRun {
+		failed := 0
+		var lastErr error
 		for _, c := range chs {
+			// the same check `channel PROVIDER test` runs: the credential
+			// and the connection, sending nothing
+			if _, err := dryTest(cmd.Context(), c); err != nil {
+				failed++
+				lastErr = err
+				res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "failed",
+					Error: dest.Redact(out.Plain(err)), Code: toErr(err).Code})
+				continue
+			}
 			if k.Thread {
 				row, err := chainPlan(p, c, noSignature, k)
 				if err != nil {
@@ -970,7 +991,13 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 			}
 			res.Results = append(res.Results, row)
 		}
+		if len(chs) == 1 && lastErr != nil {
+			return lastErr
+		}
 		out.P.Print("post publish", res, nil)
+		if failed > 0 {
+			return exitCode(out.ExitRemote) // the rows above say which channels fail their test
+		}
 		return nil
 	}
 	failed := 0

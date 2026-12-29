@@ -45,6 +45,21 @@ func unwritableDir(t *testing.T) string {
 	return filepath.Join(f, "kongkow-test")
 }
 
+// plantFileChannel stores a file channel whose folder add would refuse,
+// as an older kongkow could leave it, or as a folder that went away after
+// add.
+func plantFileChannel(t *testing.T, name, dir string) {
+	t.Helper()
+	now := time.Now().UTC()
+	err := store.Update(func(s *store.State) error {
+		s.Channels[name] = &store.Channel{Name: name, Provider: store.File, Dir: dir, CreatedAt: now, UpdatedAt: now}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func run(t *testing.T, want int, args ...string) {
 	t.Helper()
 	resetOut()
@@ -247,7 +262,7 @@ func TestPublishToMany(t *testing.T) {
 // done, so a retry can name only the rest.
 func TestAPartialPublishExits5(t *testing.T) {
 	setupJobs(t)
-	run(t, 0, "channel", "file", "add", "bad", "--dir", unwritableDir(t))
+	plantFileChannel(t, "bad", unwritableDir(t))
 	env := runJSON(t, out.ExitRemote, "post", "publish", "n1", "--to", "f1,bad")
 	rows, _ := env["data"].(map[string]any)["results"].([]any)
 	status := map[string]any{}

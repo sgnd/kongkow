@@ -312,7 +312,7 @@ func (p *Printer) Warnf(format string, a ...any) {
 	p.mu.Lock()
 	p.warns = append(p.warns, msg)
 	p.mu.Unlock()
-	fmt.Fprintln(os.Stderr, labelled("Warning: ", p.line(msg), StderrWidth()))
+	fmt.Fprintln(os.Stderr, errLine("Warning: ", p.line(msg), StderrWidth()))
 }
 
 func (p *Printer) Cut(n int) {
@@ -339,7 +339,7 @@ func (p *Printer) Print(command string, data any, softErr *Error) {
 		if p.DryRun {
 			fmt.Fprintln(os.Stderr, "Dry run: nothing was changed")
 			if p.blocked != nil {
-				fmt.Fprintln(os.Stderr, labelled("Without --dry-run this stops here: ["+p.blocked.Code+"] ", p.line(p.blocked.Message), StderrWidth()))
+				fmt.Fprintln(os.Stderr, errLine("Without --dry-run this stops here: ["+p.blocked.Code+"] ", p.line(p.blocked.Message), StderrWidth()))
 				p.hint(p.blocked.hintOrDefault())
 			}
 		}
@@ -395,23 +395,23 @@ func (p *Printer) printErr(e *Error, stopped bool) {
 			msg += "; nothing was changed"
 		}
 	}
-	fmt.Fprintln(os.Stderr, labelled(label, msg, StderrWidth()))
+	fmt.Fprintln(os.Stderr, errLine(label, msg, StderrWidth()))
 	p.hint(e.TextHint())
 	fmt.Fprintf(os.Stderr, "(code %s, exit %d)\n", e.Code, e.Exit)
 }
 
 func (p *Printer) hint(h string) {
 	if h != "" {
-		fmt.Fprintln(os.Stderr, labelled("Hint: ", p.line(h), StderrWidth()))
+		fmt.Fprintln(os.Stderr, errLine("Hint: ", p.line(h), StderrWidth()))
 	}
 }
 
 // line is text for one line of stderr: secrets hidden, every character
-// that is not printable escaped, kongkow's marks written as the terminal
-// can show them, and then a long value cut (see fit), so the cut counts
-// the columns the terminal shows.
+// that is not printable escaped, and kongkow's marks written as the
+// terminal can show them. A long value is shown whole: errLine puts it on
+// marked rows.
 func (p *Printer) line(text string) string {
-	return fit(Marks(oneLine(p.Redact(text))))
+	return Marks(oneLine(p.Redact(text)))
 }
 
 func (p *Printer) writeJSON(v any) {
