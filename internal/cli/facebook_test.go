@@ -131,7 +131,7 @@ func TestFacebookAgentGuard(t *testing.T) {
 	asAgent(t, filepath.Dir(outDir))
 	run(t, 0, "channel", "facebook", "feed", "fb")
 	run(t, 0, "channel", "facebook", "messages", "fb")
-	if env := runJSON(t, out.ExitPolicy, "channel", "facebook", "reply", "fb", "--conversation", "t_123", "--text", "hi", "--yes"); errorCode(env) != "NEEDS_PERSON" && errorCode(env) != "PROTECTED_CHANNEL" {
+	if env := runJSON(t, out.ExitPolicy, "channel", "facebook", "reply", "fb", "--conversation", "t_123", "--text", "hi", "--yes"); errorCode(env) != "NEEDS_PERSON" {
 		t.Fatalf("reply: %v", env["error"])
 	}
 	if env := runJSON(t, out.ExitPolicy, "channel", "facebook", "add", "x", "--credential", "fb"); errorCode(env) != "NEEDS_PERSON" {
