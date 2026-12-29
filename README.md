@@ -116,7 +116,7 @@ kongkow credential token add masto --provider mastodon --server https://mastodon
 kongkow channel mastodon add masto --server https://mastodon.social --credential masto
 kongkow credential password add bsky --user you.bsky.social
 kongkow channel bluesky add bsky --credential bsky
-kongkow post publish hello --to masto,bsky --dry-run
+kongkow post publish hello --to masto,bsky --dry-run  # tests each channel, sends nothing
 ```
 
 Threads (through your own Meta app, with yourself as a Threads Tester;

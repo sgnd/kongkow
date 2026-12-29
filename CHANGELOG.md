@@ -39,6 +39,11 @@ Changed:
 - `channel PROVIDER reply` now answers a direct message or a comment.
 - A post or a reply is sent once per call: a dropped connection is a lost answer, which the next run checks, and never a second send by the HTTP layer.
 - Mastodon account IDs of Pleroma, Akkoma and GoToSocial servers are read.
+- `post publish --dry-run` runs each channel's own test (the check `channel PROVIDER test` runs: credential and connection) and still sends nothing. A channel that fails it is a row with status `failed`, `error` and the new field `results[].code`, instead of `would_publish`; the dry run then exits as the publish would (one channel: its error and exit code; several: exit 5).
+- Errors, hints and warnings in text mode show a long quoted value whole instead of cutting it in the middle: the message breaks before the value, and the value goes on rows that each start with `  | `. List rows on stdout still cut a long value; JSON holds it whole.
+- `channel file add` and `channel file edit` refuse a folder that cannot be made, with the new error code `FOLDER_UNUSABLE` (exit 1) and a hint. `channel file test` and a publish to such a folder now give `FOLDER_UNUSABLE` too, where a publish gave `ERROR`; the test says "is not a folder" where it said "is not a directory". A failed send stored with that code shows it in front of the message (`FOLDER_UNUSABLE: …`) in `schedule list`, `schedule show`, the scheduler's notice, `doctor` and `audit list`.
+- `audit list` text rows name what each command acted on (its name, key or ID, and the channel of a publish).
+- `--body` together with `--body-file` on `post create` or `post edit` is a usage error (exit 2); before, the file won silently.
 
 Fixed:
 

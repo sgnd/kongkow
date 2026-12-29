@@ -94,6 +94,13 @@ func (r auditResult) Text(w *out.Lines) {
 			mark = "fail"
 		}
 		line := out.Sayf("%d  %s  %s  %s", e.Seq, out.Time(e.Time, "2006-01-02 15:04:05"), mark, cmd)
+		on := auditTarget(e.Rec)
+		if on != "" {
+			line = out.Sayf("%s  %s", line, on)
+		}
+		if ch, _ := e.Rec["channel"].(string); ch != "" && ch != on {
+			line = out.Sayf("%s  to %s", line, ch)
+		}
 		if msg, _ := e.Rec["error"].(string); msg != "" && !ok {
 			line = out.Sayf("%s  %s", line, dest.Redact(msg))
 		}
@@ -102,6 +109,16 @@ func (r auditResult) Text(w *out.Lines) {
 		}
 		w.Linef("%s", line)
 	}
+}
+
+// auditTarget is what an entry's command acted on: its name, key or ID.
+func auditTarget(rec map[string]any) string {
+	for _, k := range []string{"name", "key", "id"} {
+		if v, _ := rec[k].(string); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func auditCmd() *cobra.Command {

@@ -257,8 +257,10 @@ func TestFailedCommandPrintsNoToken(t *testing.T) {
 			t.Fatal("want a failure")
 		}
 		noToken(t, format, stdout+stderr)
-		// text output shows the long error cut; JSON holds it whole
-		if format == "json" && !strings.Contains(stdout, "/bot<redacted>/sendMessage") || format == "text" && cutValue(stderr) < 0 {
+		// both show the long error whole: text on marked rows when stderr
+		// is a terminal
+		whole := strings.ReplaceAll(stderr, "\n  | ", "")
+		if format == "json" && !strings.Contains(stdout, "/bot<redacted>/sendMessage") || format == "text" && !strings.Contains(whole, "/bot<redacted>/sendMessage") {
 			t.Errorf("%s: the error lost its meaning: %s%s", format, stdout, stderr)
 		}
 	}

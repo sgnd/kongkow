@@ -286,7 +286,8 @@ func TestATargetWithAHintShapedLineForgesNoHint(t *testing.T) {
 			plantedStore(t)
 			for _, args := range c.args {
 				_, text := runAll(t, append(args, "-o", "text")...)
-				if !strings.Contains(text, "FORGED") && cutValue(text) < 0 {
+				// an error shows a long value whole on marked rows
+				if !strings.Contains(strings.ReplaceAll(text, "\n  | ", ""), "FORGED") && cutValue(text) < 0 {
 					t.Fatalf("%v does not show the target, whole or cut: %q", args, text)
 				}
 				checkLines(t, strings.Join(args, " "), text)

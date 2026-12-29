@@ -86,7 +86,9 @@ func TestPlainTextTargetForgesNoHint(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, words), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		runJSON(t, 0, "channel", "file", "add", "f", "--dir", filepath.Join(dir, words, "y"))
+		// add refuses a folder that cannot be made: plant it, as an
+		// older kongkow could leave it
+		plantFileChannel(t, "f", filepath.Join(dir, words, "y"))
 		runJSON(t, 0, "channel", "file", "add", "w", "--dir", filepath.Join(dir, "ok "+words))
 		runJSON(t, 0, "post", "create", "p", "--body", "hi")
 		addDue(t, "p", "f")
@@ -175,9 +177,9 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 			freshCLI(t)
 			atWidth(t, width)
 			dir := t.TempDir()
-			// the error line reads `Error: "mkdir <dir>/posts<pad>Hint: ...`:
-			// pad so that the hint starts a row of the terminal
-			before := len(`Error: "mkdir `) + len(dir) + len("/posts")
+			// the error line reads `Error: folder "<dir>/posts<pad>Hint: ...`:
+			// pad so that the hint would start a row of the terminal
+			before := len(`Error: folder "`) + len(dir) + len("/posts")
 			pad := (width - before%width) % width
 			// a file name holds at most 255 bytes: the tail fills what is left
 			words := "posts" + strings.Repeat(" ", pad) + plainHint
@@ -185,13 +187,14 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, words), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			runJSON(t, 0, "channel", "file", "add", "f", "--dir", filepath.Join(dir, words, "y"))
+			// add refuses a folder that cannot be made: plant it, as an
+			// older kongkow could leave it
+			plantFileChannel(t, "f", filepath.Join(dir, words, "y"))
 			runJSON(t, 0, "post", "create", "p", "--body", "hi")
 			addDue(t, "p", "f")
-			// publish fails making the folder; a test, which writes
-			// nothing (issue #70), says the folder cannot be made: the
-			// error shows the folder cut, a stored result the whole text
-			mkdirText := "mkdir " + filepath.Join(dir, words) + ": not a directory"
+			// publish and a test, which writes nothing (issue #70), say
+			// the folder cannot be made: an error on stderr shows the
+			// folder whole on marked rows, a row of a list shows it cut
 			target := filepath.Join(dir, words, "y")
 			testText := "folder " + target + " cannot be made: " + filepath.Join(dir, words) + " is not a folder"
 			for _, args := range [][]string{
@@ -206,14 +209,15 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 				_, text := runAll(t, append(args, "-o", "text")...)
 				what := strings.Join(args, " ")
 				checkRows(t, what, text, width)
+				joined := strings.ReplaceAll(text, "\n  | ", "")
 				if n := cutValue(text); n < 0 {
-					t.Errorf("%s at %d columns: the long value is not shown cut: %q", what, width, text)
+					if !strings.Contains(joined, `"`+target+`"`) {
+						t.Errorf("%s at %d columns: the long value is shown neither cut nor whole: %q", what, width, text)
+					}
 				} else if args[0] != "channel" || args[2] != "list" {
-					errText := testText
-					switch args[0] {
-					case "post":
-						errText = mkdirText
-					case "channel":
+					// a stored result keeps the code before the message
+					errText := "FOLDER_UNUSABLE: " + testText
+					if args[0] == "channel" {
 						errText = target
 					}
 					if n != utf8.RuneCountInString(errText) {

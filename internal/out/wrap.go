@@ -93,8 +93,8 @@ func tokens(text string) []string {
 // number of characters of the whole value follows the quotes:
 // "mkdir /home/me/pos…: not a directory" (120 characters). So every quoted
 // value fits on one row of a terminal 40 columns wide or wider. JSON keeps
-// the whole value, and the show commands write it whole on rows of their
-// own (Lines.Record).
+// the whole value, the show commands write it whole on rows of their own
+// (Lines.Record), and so do errors, hints and warnings on stderr (errLine).
 func fit(line string) string {
 	var b strings.Builder
 	for i := 0; i < len(line); {
@@ -283,4 +283,47 @@ func labelled(label, text string, width int) string {
 		return strings.TrimRight(label, " ") + w
 	}
 	return label + w
+}
+
+// rowMark starts each row of a value that errLine shows whole, as the show
+// commands do (Lines.Record): no such row can pass for a line of kongkow's
+// own, such as a hint.
+const rowMark = "  | "
+
+// errLine is label and text as one message of kongkow's on stderr (an
+// error, a hint, a warning), wrapped at width. A quoted value too wide for
+// a row is shown whole, not cut: the message breaks before its opening
+// quote, and the rest goes on rows that each start with rowMark, so the
+// person reads the whole reason and no row starts with text from inside
+// the value.
+func errLine(label, text string, width int) string {
+	w := labelled(label, text, width)
+	if width <= 0 {
+		return w
+	}
+	width = min(width, maxTextWidth)
+	room := width - cols(rowMark)
+	var rows []string
+	for _, line := range strings.Split(w, "\n") {
+		i := strings.IndexByte(line, '"')
+		if cols(line) <= width || i < 0 {
+			rows = append(rows, line)
+			continue
+		}
+		if head := strings.TrimRight(line[:i], " "); strings.TrimSpace(head) != "" {
+			rows = append(rows, head)
+		}
+		row := ""
+		for _, tok := range tokens(line[i:]) {
+			if row != "" && cols(row)+cols(tok) > room {
+				rows = append(rows, rowMark+row)
+				row = ""
+			}
+			row += tok
+		}
+		if row != "" {
+			rows = append(rows, rowMark+row)
+		}
+	}
+	return strings.Join(rows, "\n")
 }
