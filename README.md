@@ -18,6 +18,7 @@ Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
   that runs on your machine.
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
   key on this computer. No Kongkow command prints a stored token.
+  The vault key is a file beside the vault, so keep no real token in it on a computer where an AI agent runs as your user.
 - **Readable text for you, JSON for an agent.**
 - **A record of what was published or changed**, with the name each command ran under (`KONGKOW_ACTOR`, else the `USER` variable, else `unknown`). A person can turn it off with `config set audit false --yes`.
 - **One file to install**, no account, no telemetry.
@@ -96,6 +97,8 @@ kongkow channel file test local
 kongkow post publish hello --to local
 kongkow audit list --limit 10
 ```
+
+The vault key is a file beside the vault, so keep no real token in it on a computer where an AI agent runs as your user.
 
 Telegram (the token in the vault, never on the command line):
 
