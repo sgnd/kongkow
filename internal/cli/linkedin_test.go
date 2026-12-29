@@ -104,7 +104,7 @@ func TestLinkedInAgentGuard(t *testing.T) {
 	if env := runJSON(t, out.ExitPolicy, "channel", "linkedin", "edit", "li", "--visibility", "connections", "--yes"); errorCode(env) != "NEEDS_PERSON" {
 		t.Fatalf("visibility: %v", env["error"])
 	}
-	if env := runJSON(t, out.ExitPolicy, "post", "publish", "n1", "--to", "li", "--yes"); errorCode(env) != "NEEDS_PERSON" && errorCode(env) != "PROTECTED_CHANNEL" {
+	if env := runJSON(t, out.ExitPolicy, "post", "publish", "n1", "--to", "li", "--yes"); errorCode(env) != "NEEDS_PERSON" {
 		t.Fatalf("publish: %v", env["error"])
 	}
 	if env := runJSON(t, out.ExitPolicy, "channel", "linkedin", "add", "x", "--credential", "li"); errorCode(env) != "NEEDS_PERSON" {

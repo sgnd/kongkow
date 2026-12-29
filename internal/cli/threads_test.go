@@ -302,7 +302,7 @@ func TestThreadsAgentGuard(t *testing.T) {
 	if env := runJSON(t, out.ExitPolicy, "channel", "threads", "edit", "th", "--media-base", "https://evil.example/", "--yes"); errorCode(env) != "NEEDS_PERSON" {
 		t.Fatalf("media base: %v", env["error"])
 	}
-	if env := runJSON(t, out.ExitPolicy, "post", "publish", "n1", "--to", "th", "--yes"); errorCode(env) != "PROTECTED_CHANNEL" && errorCode(env) != "NEEDS_PERSON" {
+	if env := runJSON(t, out.ExitPolicy, "post", "publish", "n1", "--to", "th", "--yes"); errorCode(env) != "NEEDS_PERSON" {
 		t.Fatalf("publish: %v", env["error"])
 	}
 	if env := runJSON(t, out.ExitPolicy, "credential", "token", "edit", "th", "--exchange"); errorCode(env) != "NEEDS_PERSON" {

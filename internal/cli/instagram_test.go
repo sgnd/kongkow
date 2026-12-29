@@ -197,7 +197,7 @@ func TestInstagramAgentGuard(t *testing.T) {
 	}
 	run(t, 0, "channel", "instagram", "feed", "ig")
 	run(t, 0, "channel", "instagram", "messages", "ig")
-	if env := runJSON(t, out.ExitPolicy, "channel", "instagram", "reply", "ig", "--conversation", "aWdfZAG06", "--text", "hi", "--yes"); errorCode(env) != "NEEDS_PERSON" && errorCode(env) != "PROTECTED_CHANNEL" {
+	if env := runJSON(t, out.ExitPolicy, "channel", "instagram", "reply", "ig", "--conversation", "aWdfZAG06", "--text", "hi", "--yes"); errorCode(env) != "NEEDS_PERSON" {
 		t.Fatalf("reply: %v", env["error"])
 	}
 	if env := runJSON(t, out.ExitPolicy, "channel", "instagram", "add", "x", "--credential", "ig", "--media-base", "https://media.example.com/"); errorCode(env) != "NEEDS_PERSON" {
