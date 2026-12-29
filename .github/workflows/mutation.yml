@@ -1,0 +1,140 @@
+# Mutation testing of the guard files, started by hand on one commit.
+# Each leg mutates one guard file's lines changed since v1.1.0 and runs only its package's guard tests.
+# The repository is public and anyone signed in can read the logs and download artifacts, so the job
+# prints and uploads counts only. The per-mutant report stays in the runner's temp folder and is
+# discarded with the runner. Survivor detail is gathered privately (CONTRIBUTING, "Mutation testing").
+name: Mutation
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to test (full sha)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: Mutation (${{ matrix.file }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - internal/dest/check.go
+          - internal/dest/send.go
+          - internal/dest/wait.go
+          - internal/dest/media.go
+          - internal/dest/comments.go
+          - internal/cli/lost.go
+          - internal/cli/retry.go
+          - internal/cli/common.go
+    env:
+      FILE: ${{ matrix.file }}
+      BASE_TAG: v1.1.0
+      GREMLINS_WANT: "github.com/go-gremlins/gremlins\tv0.5.0\th1:fn1I5/Yj483PbPCvY3FvL530xHMQn8b1oDdP4FJ2gUw="
+      FLAGS: --timeout-coefficient 10 --workers 2
+      DEST_RUN: '^(TestLookup|TestMastodon|TestThreads|TestInstagram|TestFacebook|TestLinkedIn|TestBluesky|TestTelegram|TestGraph|TestJSONCall|TestUploadCall|TestWait|TestBackoff|TestSlow|TestSendOnce|TestALostAnswer|TestCheck|TestMedia|TestComments|TestReply)'
+      CLI_RUN: '^(TestPlainPublishChecksALostSendFirst|TestLookupAbsentNeedsAPersonsResume|TestTelegramLostAnswerNeedsYes|TestThreadsLostAnswerGate|TestANewItemTakesOverTheHandle|TestTheSchedulerChecksALostSendOnce|TestAChainGoesOnAfterAFoundPart|TestTheSchedulerSkipsAChangedPost|TestASupersededSendNoLongerBlocks|TestASlowDownLeavesTheItemWaiting|TestRetryWaitsForItsTime|TestRetryTakesAWaitingItemOnly|TestTheFifthSlowDownFailsTheItem|TestRetryRefusesAChangedPost|TestAWaitingItemOfAProtectedChannel|TestTheSchedulerSendsAWaitingItemAtItsTime|TestAWaitHoldsTheChannelAndItsCredential|TestAWaitingChainGoesOnAtItsPart|TestReplyComment[A-Za-z]*|TestProtectedNeedsYes|TestResumeRefusesAChangedPostAndAnAgent|TestAPersonsItemForAProtectedChannelIsSent|TestAnItemWithoutAPersonsYesIsNotSent|TestAnAgentsItemIsNotSentAfterTheChannelIsProtected|TestApprovalCovers[A-Za-z]*|TestFacebookAgentGuard|TestInstagramAgentGuard|TestLinkedInAgentGuard)$'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install gremlins v0.5.0 and check its module hash
+        run: |
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.5.0
+          bin="$(go env GOPATH)/bin/gremlins"
+          if ! go version -m "$bin" | grep -qF "$(printf '%b' "$GREMLINS_WANT")"; then
+            echo "gremlins is not v0.5.0 with the expected module hash"; exit 1
+          fi
+          "$bin" unleash --help 2>&1 | grep -q -- '--diff' || { echo "gremlins has no --diff"; exit 1; }
+          echo "GREMLINS=$bin" >> "$GITHUB_ENV"
+      - name: Make the base commit (this file at v1.1.0), never pushed
+        run: |
+          pkg=$(dirname "$FILE")
+          case "$pkg" in
+            internal/dest) run=$DEST_RUN ;;
+            internal/cli) run=$CLI_RUN ;;
+            *) echo "unknown package $pkg"; exit 1 ;;
+          esac
+          head=$(git rev-parse HEAD)
+          if git cat-file -e "$BASE_TAG:$FILE" 2>/dev/null; then
+            git checkout -q "$BASE_TAG" -- "$FILE"
+          else
+            git rm -q "$FILE"
+          fi
+          git -c user.name=mutation -c user.email=mutation@localhost commit -q -m "mutation base for $FILE"
+          base=$(git rev-parse HEAD)
+          git checkout -q --detach "$head"
+          # The lines of this file changed since v1.1.0, as [start, end] ranges (new side).
+          git diff -U0 "$base" "$head" -- "$FILE" \
+            | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' \
+            | awk '{ n = ($2 == "") ? 1 : $2; if (n > 0) printf "[%d,%d]\n", $1, $1 + n - 1 }' \
+            | jq -s . > "$RUNNER_TEMP/ranges.json"
+          # The key, as tools/mutation-v1-2-0.sh builds it: file, package tests, tool and config.
+          fh=$(sha256sum "$FILE" | cut -c1-16)
+          th=$(cat "$pkg"/*_test.go | sha256sum | cut -c1-16)
+          ch=$(printf '%b|%s|%s' "$GREMLINS_WANT" "$run" "--timeout-coefficient 10" | sha256sum | cut -c1-16)
+          {
+            echo "PKG=$pkg"
+            echo "RUN=$run"
+            echo "BASE=$base"
+            echo "KEY=$(echo "$FILE" | tr '/' '_')-$fh-$th-$ch"
+          } >> "$GITHUB_ENV"
+      - name: Run gremlins (report to the temp folder, not the log)
+        run: |
+          mkdir -p "$RUNNER_TEMP/private"
+          # shellcheck disable=SC2086
+          GOFLAGS="-run=$RUN" "$GREMLINS" unleash $FLAGS --diff "$BASE" \
+            --output "$RUNNER_TEMP/private/result.json" "./$PKG" \
+            > "$RUNNER_TEMP/private/gremlins.txt" 2>&1 || echo "gremlins exited non-zero"
+      - name: Counts only
+        run: |
+          r="$RUNNER_TEMP/private/result.json"
+          if [ ! -s "$r" ] || ! jq -e '.files' "$r" > /dev/null 2>&1; then
+            echo "NO RESULT for $FILE"; exit 1
+          fi
+          base=$(basename "$FILE")
+          # Counts the mutants of this file; "changed" keeps those on lines changed since v1.1.0,
+          # so the counts cover only changed lines even if --diff mutated more of the package.
+          jq -n --arg file "$FILE" --arg key "$KEY" --arg base "$base" \
+            --slurpfile ranges "$RUNNER_TEMP/ranges.json" --slurpfile r "$r" '
+            def counts: {
+              killed: map(select(.status == "KILLED")) | length,
+              lived: map(select(.status == "LIVED")) | length,
+              not_covered: map(select(.status == "NOT COVERED")) | length,
+              timed_out: map(select(.status == "TIMED OUT")) | length,
+              not_viable: map(select(.status == "NOT VIABLE")) | length
+            } | . + { efficacy: (if (.killed + .lived) > 0
+                then ((.killed * 10000 / (.killed + .lived)) | floor) / 100 else null end) };
+            ($r[0].files | map(select(.file_name == $file or (.file_name | endswith("/" + $file)) or .file_name == $base))
+              | map(.mutations // []) | add // []) as $m
+            | { file: $file, key: $key,
+                all: ($m | counts),
+                changed: ($m | map(.line as $l | select(any($ranges[0][]; $l >= .[0] and $l <= .[1]))) | counts) }
+            ' > "$RUNNER_TEMP/counts.json"
+          jq -c '{file, all, changed}' "$RUNNER_TEMP/counts.json"
+          if jq -e '.all.lived + .all.timed_out > 0' "$RUNNER_TEMP/counts.json" > /dev/null; then
+            echo "LIVED>0"
+          fi
+          name=$(echo "$FILE" | tr '/' '_')
+          echo "COUNTS_NAME=counts-$name" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/public"
+          mv "$RUNNER_TEMP/counts.json" "$RUNNER_TEMP/public/counts-$name.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.COUNTS_NAME }}
+          path: ${{ runner.temp }}/public/
+          retention-days: 14
+          if-no-files-found: error

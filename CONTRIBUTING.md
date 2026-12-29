@@ -84,6 +84,23 @@ sh scripts/walk.sh --install   # install.sh; downloads from GitHub
 folder (the archive, `version`, usage errors); it also runs in an AI
 agent's shell. The walk needs `jq`.
 
+## Mutation testing
+
+The workflow [`mutation.yml`](.github/workflows/mutation.yml) mutates the
+guard files' lines changed since v1.1.0, one file per job, and runs only
+that package's guard tests. It runs only when a maintainer starts it:
+
+```bash
+gh workflow run mutation.yml -f ref=<sha>
+```
+
+Logs and artifacts of this repository are public, so each job prints and
+uploads counts only (killed, lived, not covered, timed out, not viable, and
+the efficacy) as `counts-<file>.json`, kept 14 days. The job never prints or
+uploads the per-mutant report. A job prints `LIVED>0` when mutants lived
+or timed out; that does not fail it. To see which mutants lived, re-run that
+one file locally with gremlins v0.5.0 and keep the report private.
+
 ## Add or change a command
 
 Commands live in `internal/cli/`. Print results only via `out.P.Print`. Never
