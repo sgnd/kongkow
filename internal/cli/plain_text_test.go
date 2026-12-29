@@ -215,7 +215,8 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 						t.Errorf("%s at %d columns: the long value is shown neither cut nor whole: %q", what, width, text)
 					}
 				} else if args[0] != "channel" || args[2] != "list" {
-					errText := testText
+					// a stored result keeps the code before the message
+					errText := "FOLDER_UNUSABLE: " + testText
 					if args[0] == "channel" {
 						errText = target
 					}

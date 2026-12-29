@@ -294,8 +294,11 @@ func FilePath(d *store.Channel, name string, now time.Time) (string, error) {
 	if dir == "" {
 		return "", out.Errorf("a file channel needs --dir DIR")
 	}
-	// the folder first: a folder that cannot be made says so, not every
-	// name tried in it
+	// the folder first: a folder that cannot be made says so, with
+	// FOLDER_UNUSABLE, not every name tried in it
+	if _, err := CheckDir(dir); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
