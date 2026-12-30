@@ -153,9 +153,12 @@ jobs:
             KONGKOW_INSTALL_DIR="$old" KONGKOW_VERSION="$prev" sh
           got=$("$old/kongkow" version | jq -r .data.version)
           [ "$got" = "$prev" ] || { echo "::error::the rollback installed $got, not $prev"; exit 1; }
-          # the store the first commands wrote still opens; a release that moved the store to a new format
-          # keeps the old store in backup-before-<tag>, and the documented rollback puts it back first
-          export KONGKOW_HOME="$RUNNER_TEMP/home"
+          # the rollback a person runs: a store the release before wrote is moved by this release, and goes back
+          # to the release before. A release that moves the store to a new format keeps the old store in
+          # backup-before-<tag>, and the documented rollback puts it back first; without a move nothing is kept.
+          export KONGKOW_HOME="$RUNNER_TEMP/rollback-home"
+          "$old/kongkow" post create hello --title Hi --body 'Hello from kongkow' | jq -e '.ok' >/dev/null
+          kongkow post show hello | jq -e '.ok' >/dev/null
           backup="$KONGKOW_HOME/backup-before-$(echo "$TAG" | tr . -)/store.db"
           if [ -f "$backup" ]; then
             cp "$backup" "$KONGKOW_HOME/store.db"
