@@ -157,6 +157,8 @@ func noteHome(t *testing.T, id string, parts ...store.Part) {
 	t.Helper()
 	t.Setenv("KONGKOW_HOME", t.TempDir())
 	store.Close()
+	// Close the store before the temp folder is removed: Windows cannot remove an open file.
+	t.Cleanup(store.Close)
 	resetOut()
 	if err := store.Update(func(s *store.State) error {
 		s.Items[id] = &store.Item{ID: id, Post: "n1", Channel: "c", Status: store.Failed, Parts: parts}
@@ -368,6 +370,8 @@ func TestResumeWithoutASentDigestGoesOn(t *testing.T) {
 func TestCheckLostChecksEveryDueSend(t *testing.T) {
 	t.Setenv("KONGKOW_HOME", t.TempDir())
 	store.Close()
+	// Close the store before the temp folder is removed: Windows cannot remove an open file.
+	t.Cleanup(store.Close)
 	resetOut()
 	p := &store.Post{Name: "n1", Body: "hi"}
 	c := &store.Channel{Name: "toot", Provider: store.Mastodon}
