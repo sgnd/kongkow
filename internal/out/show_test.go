@@ -202,3 +202,23 @@ func captureStderr(t *testing.T, f func()) string {
 	}
 	return string(b)
 }
+
+// Whole keeps a short value on the line after its head, and writes a long
+// one whole on marked rows, escaped but not cut.
+func TestWholeKeepsALongValueWhole(t *testing.T) {
+	long := "mastodon: Get https://mastodon.example/api/v1/accounts/verify_credentials: dial tcp 127.0.0.1:443: connect: connection refused"
+	var w Lines
+	w.Whole("row", long)
+	w.Whole("row", "boom")
+	w.Whole("row", "a\nb")
+	got := w.String()
+	if !strings.HasPrefix(got, "row\n  | ") || strings.Contains(got, "characters)") {
+		t.Fatalf("the long value: %q", got)
+	}
+	if !strings.Contains(strings.ReplaceAll(got, "\n  | ", ""), long) {
+		t.Errorf("the long value is not whole: %q", got)
+	}
+	if !strings.Contains(got, "\nrow  boom\n") || !strings.Contains(got, `row  "a\nb"`) {
+		t.Errorf("a short value: %q", got)
+	}
+}
