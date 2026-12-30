@@ -50,10 +50,26 @@ func readsNoData(cmd *cobra.Command) bool {
 	return len(top) < 2 || homeFree[top[1]]
 }
 
+// usesNoHome says whether cmd runs without the data folder: a command that
+// reads no data; a group, which only prints its help or refuses a word it
+// does not know; and a dry run of the agent skill commands, which writes
+// nothing and reads no data. Every skill change that writes still meets
+// the guard.
+func usesNoHome(cmd *cobra.Command) bool {
+	if readsNoData(cmd) || cmd.HasSubCommands() {
+		return true
+	}
+	switch cmd.CommandPath() {
+	case "kongkow agent skill install", "kongkow agent skill uninstall":
+		return g.dryRun
+	}
+	return false
+}
+
 // guardHome stops an AI agent's command when its data folder is not
 // ~/.kongkow. The stop is final: exit 6, no --yes.
 func guardHome(cmd *cobra.Command) error {
-	if readsNoData(cmd) || !isAgent() {
+	if usesNoHome(cmd) || !isAgent() {
 		return nil
 	}
 	h := store.Home()

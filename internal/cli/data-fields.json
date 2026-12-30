@@ -2,12 +2,14 @@
   "agent skill install": [
     "files",
     "files[].action",
+    "files[].agents",
     "files[].backup",
     "files[].path"
   ],
   "agent skill uninstall": [
     "files",
     "files[].action",
+    "files[].agents",
     "files[].backup",
     "files[].path"
   ],

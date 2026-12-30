@@ -150,3 +150,51 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 		t.Errorf("second uninstall = %s", got)
 	}
 }
+
+// Each file the skill commands name says which agents read it.
+func TestSkillFilesNameTheirAgents(t *testing.T) {
+	freshCLI(t)
+	home := fakeHome(t)
+	for _, args := range [][]string{
+		{"agent", "skill", "install", "--dry-run"},
+		{"agent", "skill", "uninstall", "--dry-run"},
+	} {
+		data, _ := runJSON(t, 0, args...)["data"].(map[string]any)
+		files, _ := data["files"].([]any)
+		got := map[string]string{}
+		for _, f := range files {
+			m, _ := f.(map[string]any)
+			p, _ := m["path"].(string)
+			var agents []string
+			list, _ := m["agents"].([]any)
+			for _, a := range list {
+				s, _ := a.(string)
+				agents = append(agents, s)
+			}
+			got[p] = strings.Join(agents, ",")
+		}
+		want := map[string]string{
+			skillFiles(home)[0]: "claude-code",
+			skillFiles(home)[1]: "codex,cursor,gemini-cli",
+		}
+		if len(got) != len(want) {
+			t.Errorf("%v: files %v", args, got)
+		}
+		for p, w := range want {
+			if got[p] != w {
+				t.Errorf("%v: %s read by %q, want %q", args, p, got[p], w)
+			}
+		}
+	}
+	var buf strings.Builder
+	resetOut()
+	out.P.W = &buf
+	if code := executeArgs([]string{"agent", "skill", "install", "--dry-run", "-o", "text"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, buf.String())
+	}
+	for _, w := range []string{"(read by claude-code)", "(read by codex, cursor, gemini-cli)"} {
+		if !strings.Contains(buf.String(), w) {
+			t.Errorf("text lacks %q: %s", w, buf.String())
+		}
+	}
+}

@@ -29,15 +29,20 @@ func versionCmd() *cobra.Command {
 		Short: "Print Kongkow's version, its output contract and its home folder",
 		Args:  cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			out.P.Print("version", versionInfo{
-				Version:  Version,
-				Contract: out.Contract,
-				Home:     store.Home(),
-				Go:       runtime.Version(),
-				OS:       runtime.GOOS,
-				Arch:     runtime.GOARCH,
-			}, nil)
+			printVersion()
 			return nil
 		},
 	}
+}
+
+// printVersion is the answer of `kongkow version` and `kongkow --version`.
+func printVersion() {
+	out.P.Print("version", versionInfo{
+		Version:  Version,
+		Contract: out.Contract,
+		Home:     store.Home(),
+		Go:       runtime.Version(),
+		OS:       runtime.GOOS,
+		Arch:     runtime.GOARCH,
+	}, nil)
 }
