@@ -51,12 +51,13 @@ func readsNoData(cmd *cobra.Command) bool {
 }
 
 // usesNoHome says whether cmd runs without the data folder: a command that
-// reads no data; a group, which only prints its help or refuses a word it
-// does not know; and a dry run of the agent skill commands, which writes
+// reads no data; a group whose only run is the one nouns gave it, which
+// prints its help or refuses a word it does not know (a group with a run of
+// its own meets the guard); and a dry run of the agent skill commands, which writes
 // nothing and reads no data. Every skill change that writes still meets
 // the guard.
 func usesNoHome(cmd *cobra.Command) bool {
-	if readsNoData(cmd) || cmd.HasSubCommands() {
+	if readsNoData(cmd) || (cmd.HasSubCommands() && cmd.Annotations[onlyGroupKey] == "yes") {
 		return true
 	}
 	switch cmd.CommandPath() {

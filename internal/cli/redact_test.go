@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sgnd/kongkow/internal/dest"
 	"github.com/sgnd/kongkow/internal/out"
@@ -244,6 +245,48 @@ func TestErrorPrinterHidesTokens(t *testing.T) {
 	before := typed.Message
 	if e := toErr(typed); e.Exit != out.ExitConflict || e.Code != "X" || e == typed || typed.Message != before {
 		t.Errorf("the code and exit stay, and the caller's error is not changed: %+v", e)
+	}
+}
+
+// A huge remote answer is cut: the start stays, whole characters only, and
+// the text says it was cut. A short one is printed whole.
+func TestErrorPrinterCutsLongText(t *testing.T) {
+	body := "Bad Request: " + strings.Repeat("é", 10000) + "THE-END"
+	for name, err := range map[string]error{
+		"plain":   fmt.Errorf("%w: %s", dest.ErrRefused, body),
+		"typed":   out.Errf(out.ExitError, "X", "", "%s", body).Say(out.Sayf("%s", body), out.Sayf("%s", body)),
+		"wrapped": fmt.Errorf("outer: %w", errors.New(body)),
+	} {
+		e := toErr(err)
+		for field, text := range map[string]string{"message": e.Message, "text": e.TextMessage()} {
+			if len(text) > maxErrText+64 || strings.Contains(text, "THE-END") {
+				t.Errorf("%s %s: %d bytes, not cut", name, field, len(text))
+			}
+			if !strings.Contains(text, "Bad Request: é") || !strings.HasSuffix(text, " more bytes]") || !strings.Contains(text, "[cut: ") {
+				t.Errorf("%s %s: start or cut note missing: %q", name, field, text[max(0, len(text)-80):])
+			}
+			if !utf8.ValidString(text) {
+				t.Errorf("%s %s: a character was split", name, field)
+			}
+		}
+	}
+	// a short text passes the cut unchanged (toErr quotes outside text
+	// before the cut, as it always did)
+	if got := capText("short answer"); got != "short answer" {
+		t.Errorf("a short text changed: %q", got)
+	}
+	if e := toErr(errors.New("short answer")); strings.Contains(e.Message, "[cut: ") {
+		t.Errorf("a short error was cut: %q", e.Message)
+	}
+	if got := capText(strings.Repeat("a", maxErrText)); got != strings.Repeat("a", maxErrText) {
+		t.Error("a text of exactly the limit was cut")
+	}
+	// a bad byte before the cut stays, and the count is of the original
+	// bytes after the cut: 1 + 2*4096 bytes, cut back from 4096 to 4095
+	bad := "\xff" + strings.Repeat("é", maxErrText)
+	want := bad[:maxErrText-1] + " [cut: 4098 more bytes]"
+	if got := capText(bad); got != want {
+		t.Errorf("cut text ends %q, want %q", got[max(0, len(got)-40):], want[len(want)-40:])
 	}
 }
 

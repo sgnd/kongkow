@@ -93,9 +93,9 @@ func readersOf(path string) []string {
 // skillPaths is where the skill goes for f: SKILL.md in a kongkow folder of
 // each agent's skills folder, under the home folder or, with --project,
 // the current folder. A home-wide change is a person's.
-func skillPaths(cmd *cobra.Command, f *skillFlags) ([]string, error) {
+func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, error) {
 	if !f.project && !g.dryRun && isAgent() {
-		return nil, needsPerson(cmd, "changing the skills in the home folder")
+		return "", nil, needsPerson(cmd, "changing the skills in the home folder")
 	}
 	var dirs []string
 	switch {
@@ -106,7 +106,7 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) ([]string, error) {
 	case skillDirs[f.agent] != "":
 		dirs = []string{skillDirs[f.agent]}
 	default:
-		return nil, out.Usage("--agent is one of %s or all, not %s", out.List(agentNames), out.Quote(f.agent))
+		return "", nil, out.Usage("--agent is one of %s or all, not %s", out.List(agentNames), out.Quote(f.agent))
 	}
 	dirs = slices.Compact(dirs) // codex, cursor and gemini-cli share one folder
 	base, err := os.UserHomeDir()
@@ -114,7 +114,7 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) ([]string, error) {
 		base, err = os.Getwd()
 	}
 	if err != nil {
-		return nil, out.Errf(out.ExitError, "NO_FOLDER", "set HOME, or run it from the project folder", "cannot find the folder to use: %v", err)
+		return "", nil, out.Errf(out.ExitError, "NO_FOLDER", "set HOME, or run it from the project folder", "cannot find the folder to use: %v", err)
 	}
 	var paths []string
 	for _, d := range dirs {
@@ -122,10 +122,10 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) ([]string, error) {
 	}
 	if f.project {
 		if err := noLinksUnder(base, paths); err != nil {
-			return nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v", err)
+			return "", nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v", err)
 		}
 	}
-	return paths, nil
+	return base, paths, nil
 }
 
 func skillInstallCmd() *cobra.Command {
@@ -147,7 +147,7 @@ AI agent may run only --dry-run (OTHER_HOME).`,
   kongkow agent skill install --dry-run            # show where it would go`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			paths, err := skillPaths(cmd, &f)
+			_, paths, err := skillPaths(cmd, &f)
 			if err != nil {
 				return err
 			}
@@ -173,20 +173,21 @@ func skillUninstallCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove what install wrote, and nothing else",
-		Long: `Removes kongkow/SKILL.md from the folders install writes to, and the kongkow
-folder when it is then empty. A .bak that install kept stays. An AI agent
+		Long: `Removes kongkow/SKILL.md from the folders install writes to, then the
+kongkow, skills and agent folders (such as .claude) while each is empty; a
+folder that holds anything else stays. A .bak that install kept stays. An AI agent
 may run it with --project or --dry-run; the home-wide uninstall is a
 person's. In a data folder other than ~/.kongkow an AI agent may run only
 --dry-run (OTHER_HOME).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			paths, err := skillPaths(cmd, &f)
+			base, paths, err := skillPaths(cmd, &f)
 			if err != nil {
 				return err
 			}
 			res := skillResult{Files: []skillFile{}}
 			for _, p := range paths {
-				sf, err := uninstallSkill(p, g.dryRun)
+				sf, err := uninstallSkill(base, p, g.dryRun)
 				if err != nil {
 					return out.Errf(out.ExitError, "WRITE_FAILED", "check that you may write to this folder", "%v", err)
 				}
@@ -201,9 +202,11 @@ person's. In a data folder other than ~/.kongkow an AI agent may run only
 	return depends(c)
 }
 
-// uninstallSkill removes the skill file at path, and its folder when that
-// is then empty. A link or a folder in its place is left alone.
-func uninstallSkill(path string, dryRun bool) (skillFile, error) {
+// uninstallSkill removes the skill file at path, then each folder install
+// could have made for it (kongkow, skills and the agent's folder, such as
+// .claude) while it is empty. It stops at the first folder that holds
+// anything. A link or a folder in the file's place is left alone.
+func uninstallSkill(base, path string, dryRun bool) (skillFile, error) {
 	f := skillFile{Path: path, Action: "removed"}
 	fi, err := os.Lstat(path)
 	switch {
@@ -221,8 +224,25 @@ func uninstallSkill(path string, dryRun bool) (skillFile, error) {
 	if err := os.Remove(path); err != nil {
 		return f, err
 	}
-	_ = os.Remove(filepath.Dir(path)) // only when empty
+	removeEmptyParents(base, path)
 	return f, nil
+}
+
+// removeEmptyParents removes the folders between path and base, nearest
+// first, each only while it is an empty plain folder: a link (such as a
+// skills folder a dotfile manager links in) or a folder that holds anything
+// stops it. base itself, and anything outside it, is never removed.
+func removeEmptyParents(base, path string) {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		rel, err := filepath.Rel(base, dir)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return
+		}
+		fi, err := os.Lstat(dir)
+		if err != nil || !fi.IsDir() || os.Remove(dir) != nil {
+			return
+		}
+	}
 }
 
 // installSkill writes the skill to path. A different old copy is kept as a
