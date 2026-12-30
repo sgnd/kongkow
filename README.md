@@ -13,10 +13,7 @@ Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 - **One place** for posts, channels, groups, bookmarks and the web feeds that become posts.
 - **Write once, send to many.** Telegram, Mastodon, Bluesky, Threads,
   LinkedIn, a Facebook Page, Instagram and a file folder, with images on all
-  but Telegram and the folder. Dry-run first, then publish. The Threads,
-  LinkedIn, Facebook Page and Instagram channels are built against each
-  network's documented API and tested against fake servers; they have not
-  yet posted to a real account.
+  but Telegram and the folder. Dry-run first, then publish.
 - **Your own schedule.** Daily post times per channel, and a scheduler
   that runs on your machine.
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
@@ -25,6 +22,13 @@ Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 - **Readable text for you, JSON for an agent.**
 - **A record of what was published or changed**, with the name each command ran under (`KONGKOW_ACTOR`, else the `USER` variable, else `unknown`). A person can turn it off with `config set audit false --yes`.
 - **One file to install**, no account, no telemetry.
+
+Not proven live yet, as of v1.2.0: the Threads, LinkedIn, Facebook Page and
+Instagram channels have not yet posted to a real account. On Mastodon and
+Bluesky, posting is proven, but `feed`, `messages`, `comments`, `reply`,
+thread chains and the check after a lost send are tested only against fake
+servers. So are waiting and `schedule retry` after a slow-down (on Telegram
+too), the Bluesky link card and the web feeds of `source`.
 
 *Kongkow* is Indonesian for a relaxed chat with friends.
 
@@ -289,12 +293,15 @@ kongkow agent skill uninstall          # remove what install wrote
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else; each file it lists names the agents that read
-it. It sends nothing anywhere. Unlike Komando's installer it adds no guard
-hook. Kongkow stops an AI agent's command when its data folder is not your
-usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no flag lets it through). Help,
-a usage error, `version` (or `--version`), `schema` and the skill
-commands' `--dry-run` still answer there (comes with v1.2.1).
-Run it again after an update: a changed file is kept as `.bak`.
+it (comes with v1.2.1). It sends nothing anywhere. Unlike Komando's
+installer it adds no guard hook. Kongkow stops an AI agent's command when
+its data folder is not your usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no
+flag lets it through). `version`, `schema` and the `--help` of a command
+still answer there. So do
+`kongkow --version`, a command group without a verb (such as `kongkow post`)
+or with one it does not know, and the skill commands' `--dry-run` (comes
+with v1.2.1). Run the install again after an update: a changed file is kept
+as `.bak`.
 
 Some commands are a person's only: adding a credential or a networked
 channel, changing where a channel sends, renaming or removing a channel,

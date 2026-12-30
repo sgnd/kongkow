@@ -63,7 +63,8 @@ func TestVerifyReleaseCoversEveryChannel(t *testing.T) {
 			t.Errorf("verify-release.yml lacks %q", want)
 		}
 	}
-	for _, cmd := range []string{"doctor", "post create hello", "channel file add local", "channel file test local", "post publish hello --to local", "audit list"} {
+	// " |" ends the publish, so its dry run does not count as the publish
+	for _, cmd := range []string{"doctor", "channel file add local", "post create hello", "post publish hello --to local --dry-run", "post publish hello --to local |", "audit list"} {
 		if strings.Count(yml, "kongkow "+cmd)+strings.Count(yml, "Run "+cmd) < 2 {
 			t.Errorf("the first command %q does not run on both the Unix and the Windows runners", cmd)
 		}

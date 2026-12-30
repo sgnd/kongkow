@@ -36,10 +36,16 @@ are in "Coming soon".
 
 As of v1.2.0. `kongkow schema` lists every command.
 
+Not proven live yet, only against fake servers: every call of the Threads,
+LinkedIn, Facebook Page and Instagram channels; on Mastodon and Bluesky the
+feed, direct messages, comments, replies, thread chains and the check after
+a lost send; waiting and `schedule retry` after a slow-down, on Telegram
+too; the Bluesky link card; and posts from a web feed.
+
 | Area | What you can do |
 |---|---|
 | Posts | Write, edit, rename, list and remove posts (`post create`), with images and alt text for each image. Group posts and channels (`group`) and keep links as bookmarks. `post show` says where a post has gone. |
-| Channels | Telegram, Mastodon, Bluesky, Threads, LinkedIn, a Facebook Page, Instagram, and a folder on disk (`channel PROVIDER add`, `test`; `info` on all but the folder). Up to 4 images per post go to every network but Telegram; Instagram needs at least one. The Threads, LinkedIn, Facebook Page and Instagram channels are built against each network's documented API and tested against fake servers; they have not yet posted to a real account. Links and mentions in Bluesky posts are clickable. |
+| Channels | Telegram, Mastodon, Bluesky, Threads, LinkedIn, a Facebook Page, Instagram, and a folder on disk (`channel PROVIDER add`, `test`; `info` on all but the folder). Up to 4 images per post go to every network but Telegram; Instagram needs at least one. Links and mentions in Bluesky posts are clickable. |
 | Publish | Send one post to several channels at once (`post publish NAME --to A,B` or `--to @GROUP`). Every channel and the text length (500 on Mastodon, 300 on Bluesky, for example) are checked before anything is sent. `--dry-run` shows what would go out. A partial publish exits 5 and says which channels are done. |
 | Proof | `post publish` prints the live link of each channel: a link for a network post, the message number for a private Telegram chat, the file path for a folder. `post show` and `schedule list` keep it. |
 | Schedule | Publish at a time (`--at`), or give each channel daily slots and take the next free one (`--next-slot`). Move or cancel an item that has not run (`schedule edit`, `schedule remove`). |
@@ -47,9 +53,9 @@ As of v1.2.0. `kongkow schema` lists every command.
 | Health | `doctor` checks the store and the vault, names each credential tied to no host, tests the credential of every channel with a scheduled post, and lists items that failed in the last 7 days. `test` tests every channel. A failed item writes a `NOTICE` line. |
 | Vault | Tokens and app passwords are stored with AES-256-GCM in `~/.kongkow` (`credential token add`, typed at a prompt or piped). A channel names its credential. Each credential is added for one host and sent to that host only. |
 | Posts from a feed | Turn the new items of an RSS or Atom feed into posts (`source add`, `source pull`), sent by the scheduler or kept with `--no-publish` ([posts-from-feed.md](design/posts-from-feed.md)). |
-| Feed | Read the home timeline of a Mastodon or Bluesky channel, the feed of a Facebook Page or an Instagram account's own media as plain text, page by page (`channel PROVIDER feed`). Feed text is cleaned of HTML and control characters and marked untrusted for agents. Built against each network's documented API; live proof waits for an account. Telegram has none: a bot has no home timeline ([read-feed.md](design/read-feed.md)). |
-| Direct messages | Read the direct conversations of a Mastodon, Bluesky, Facebook Page or Instagram channel and the messages of one (`channel PROVIDER messages`), and answer in one (`channel PROVIDER reply`). Message text is cleaned like feed text and marked untrusted. A reply follows the rules of a publish: a protected channel needs a person, and an agent cannot reply through one. Built against each network's documented API; live proof waits for an account. Telegram has none: a bot cannot list its private chats ([direct-messages.md](design/direct-messages.md)). |
-| Comments | Read the comments on your own recent posts on Mastodon and Bluesky in one list (`comments`), and answer one (`channel PROVIDER reply --comment ID`). Built against each network's documented API; live proof waits for an account ([comments.md](design/comments.md)). |
+| Feed | Read the home timeline of a Mastodon or Bluesky channel, the feed of a Facebook Page or an Instagram account's own media as plain text, page by page (`channel PROVIDER feed`). Feed text is cleaned of HTML and control characters and marked untrusted for agents. Telegram has none: a bot has no home timeline ([read-feed.md](design/read-feed.md)). |
+| Direct messages | Read the direct conversations of a Mastodon, Bluesky, Facebook Page or Instagram channel and the messages of one (`channel PROVIDER messages`), and answer in one (`channel PROVIDER reply`). Message text is cleaned like feed text and marked untrusted. A reply follows the rules of a publish: a protected channel needs a person, and an agent cannot reply through one. Telegram has none: a bot cannot list its private chats ([direct-messages.md](design/direct-messages.md)). |
+| Comments | Read the comments on your own recent posts on Mastodon and Bluesky in one list (`comments`), and answer one (`channel PROVIDER reply --comment ID`) ([comments.md](design/comments.md)). |
 | Record | `audit list` lists what was published or changed, and under which name; `audit check` checks the chain; `audit export` saves it. |
 | Agents | `agent skill install` writes the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's Kongkow refuses another data folder and the person-only commands (best effort: see SECURITY.md). |
 | Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (Windows: `scoop bucket add sgnd https://github.com/sgnd/scoop-bucket`, then `scoop install sgnd/kongkow`) or the release page. |

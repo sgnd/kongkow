@@ -2,7 +2,8 @@
 
 Where the secret for a Telegram, Mastodon or Bluesky channel comes from, and
 how to hand it to Kongkow. A channel to a folder needs none. For Threads,
-LinkedIn, Facebook and Instagram (since v1.2.0),
+LinkedIn, Facebook and Instagram (since v1.2.0, not yet proven with a real
+account),
 `kongkow channel PROVIDER add --help` lists the steps on the network's side.
 
 The steps on each network's side were read on 2026-12-31 in its own
@@ -38,10 +39,17 @@ A bot sends the posts, so you need the bot's token and the chat it posts to.
    message there, then ask Telegram what the bot received (macOS or Linux):
 
    ```bash
-   printf 'Bot token: '; read -rs TOKEN; echo
-   printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TOKEN" | curl -s --config -
-   unset TOKEN
+   {
+     printf 'Bot token: '; read -rs TOKEN; echo
+     printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TOKEN" | curl -sS --config -
+     unset TOKEN
+   }
    ```
+
+   Copy it whole, braces included: the shell then reads all of it before it
+   asks for the token. Paste the token only while `Bot token:` waits, or it
+   lands at the prompt and in your shell history. If that happens, make a new
+   token with `/token` in BotFather.
 
    In the answer, `"chat":{"id":...}` holds the chat ID; keep the minus sign
    when it has one. Telegram keeps these updates for at most 24 hours, and
@@ -102,7 +110,8 @@ bsky.social.
    **App passwords**.
 2. Choose **Add App Password** and give it a name.
 3. Tick **Allow access to your direct messages** only if you want
-   `kongkow channel bluesky messages` and `reply` to reach them.
+   `kongkow channel bluesky messages` and `reply --conversation` to reach
+   them. Posts, `feed` and `reply --comment` work without it.
 4. Copy the password, which looks like `xxxx-xxxx-xxxx-xxxx`. Bluesky shows
    it once.
 5. Add it to Kongkow, with your handle in place of `you.bsky.social`:
