@@ -1,6 +1,6 @@
 # Threads channel (design)
 
-Status: built (on main, not yet in a release). Read against Meta's
+Status: built, released in v1.2.0. Read against Meta's
 Threads API docs on 2026-12-27.
 Issue: #103.
 

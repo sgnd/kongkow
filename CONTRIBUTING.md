@@ -121,6 +121,20 @@ prompt an agent: missing input is an error with a `hint`. Typed errors use
 `out.Errf`. Messages follow [docs/design/message-style.md](docs/design/message-style.md).
 Where code goes is in [docs/design/code-layout.md](docs/design/code-layout.md).
 
+## Say which version brings a feature
+
+In `README.md`, `docs/plan.md`, `docs/credentials.md` and the agent skill,
+write "comes with vX.Y.Z" for something that is only on main, with the
+version it will ship in, and "since vX.Y.Z" for something released. A test
+in `internal/cli/docs_release_test.go` compares both with the newest version
+in `CHANGELOG.md`.
+
+For maintainers, before a release: the pull request that adds the
+`## vX.Y.Z` heading to `CHANGELOG.md` also removes every "comes with vX.Y.Z"
+of that version, or changes it to "since vX.Y.Z". Until it does, the test
+fails. `grep -rnF vX.Y.Z README.md docs skills`, with that version, finds
+them.
+
 ## Merging outside pull requests
 
 For maintainers. When a co-author signs by a comment, re-run the CLA check

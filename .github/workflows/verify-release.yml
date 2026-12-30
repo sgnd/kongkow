@@ -134,9 +134,10 @@ jobs:
           export KONGKOW_HOME="$RUNNER_TEMP/home"
           out="$RUNNER_TEMP/out"
           kongkow doctor | jq -e '.ok' >/dev/null
-          kongkow post create hello --title Hi --body 'Hello from kongkow' | jq -e '.ok' >/dev/null
           kongkow channel file add local --dir "$out" | jq -e '.ok' >/dev/null
-          kongkow channel file test local | jq -e '.ok' >/dev/null
+          kongkow post create hello --title Hi --body 'Hello from kongkow' | jq -e '.ok' >/dev/null
+          kongkow post publish hello --to local --dry-run | jq -e '.ok' >/dev/null
+          [ ! -e "$out" ] || { echo "::error::the dry run wrote to the folder"; exit 1; }
           kongkow post publish hello --to local | jq -e '.ok' >/dev/null
           grep -rq 'Hello from kongkow' "$out" || { echo "::error::post publish wrote no file with the post"; exit 1; }
           kongkow audit list --limit 10 | jq -e '.ok and (.data.entries | length > 0)' >/dev/null
@@ -207,9 +208,10 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'out'
           function Run { $r = (& kongkow @args | ConvertFrom-Json); if (-not $r.ok) { Write-Output "::error::kongkow $args failed"; exit 1 }; $r }
           Run doctor | Out-Null
-          Run post create hello --title Hi --body 'Hello from kongkow' | Out-Null
           Run channel file add local --dir $out | Out-Null
-          Run channel file test local | Out-Null
+          Run post create hello --title Hi --body 'Hello from kongkow' | Out-Null
+          Run post publish hello --to local --dry-run | Out-Null
+          if (Test-Path $out) { Write-Output "::error::the dry run wrote to the folder"; exit 1 }
           Run post publish hello --to local | Out-Null
           if (-not (Get-ChildItem -Recurse $out | Select-String -Quiet 'Hello from kongkow')) { Write-Output "::error::post publish wrote no file with the post"; exit 1 }
           $a = Run audit list --limit 10

@@ -1,6 +1,6 @@
 # Facebook Page channel (design)
 
-Status: built (on main, not yet in a release). Live proof waits for the
+Status: built, released in v1.2.0. Live proof waits for the
 account holder's Page. Read against Meta's Graph API and Messenger
 Platform docs on 2026-12-27.
 Issue: #101.

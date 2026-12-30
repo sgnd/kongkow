@@ -1,6 +1,6 @@
 # Retry with a waiting state (design)
 
-Status: built (on main, not yet in a release).
+Status: built, released in v1.2.0.
 Read against the code on main (after the idempotent publish build) and
 the official rate-limit docs of each network on 2026-12-28.
 Issue: #134.

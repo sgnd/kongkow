@@ -1,6 +1,6 @@
 # Idempotent publish (design)
 
-Status: built (on main, not yet in a release).
+Status: built, released in v1.2.0.
 Read against the code on main and the official API docs of each network
 on 2026-12-28.
 Issue: #133.
