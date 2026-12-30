@@ -75,8 +75,8 @@ To check a download by hand before you run it, see
 First take the agent skill out, as it lives outside Kongkow's folders:
 `kongkow agent skill uninstall` (and `kongkow agent skill uninstall
 --project` in each folder where you installed it with `--project`). It
-also removes the skill folders install made, while they are empty (comes
-with v1.2.1). If you run the scheduler under launchd or systemd, stop and
+also removes the skill folders install made, while they are empty (since
+v1.2.1). If you run the scheduler under launchd or systemd, stop and
 remove that service ([docs/self-host.md](docs/self-host.md)). Then remove
 the binary the way you installed it:
 
@@ -293,14 +293,14 @@ kongkow agent skill uninstall          # remove what install wrote
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else; each file it lists names the agents that read
-it (comes with v1.2.1). It sends nothing anywhere. Unlike Komando's
+it (since v1.2.1). It sends nothing anywhere. Unlike Komando's
 installer it adds no guard hook. Kongkow stops an AI agent's command when
 its data folder is not your usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no
 flag lets it through). `version`, `schema` and the `--help` of a command
 still answer there. So do
 `kongkow --version`, a command group without a verb (such as `kongkow post`)
-or with one it does not know, and the skill commands' `--dry-run` (comes
-with v1.2.1). Run the install again after an update: a changed file is kept
+or with one it does not know, and the skill commands' `--dry-run` (since
+v1.2.1). Run the install again after an update: a changed file is kept
 as `.bak`.
 
 Some commands are a person's only: adding a credential or a networked
