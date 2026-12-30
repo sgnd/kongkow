@@ -34,6 +34,7 @@ const (
 	linkedinFrames     = 250        // frames of a GIF
 	linkedinAlt        = 4086       // characters of alt text
 	linkedinAnswer     = 64 << 10   // bytes of an answer read
+	linkedinMessage    = 300        // characters of LinkedIn's error message shown
 	linkedinDayCalls   = 150        // calls per member per app, UTC day
 	linkedinTokenLife  = 60 * 24 * time.Hour
 	linkedinCallTime   = 30 * time.Second
@@ -280,12 +281,15 @@ type liCall struct {
 	body          []byte
 	timeout       time.Duration
 	post          bool // POST /rest/posts: never resent, a lost answer is TIMEOUT
+	stored        bool // the body names the member the channel was added with
 	dst           any
 	headerOfReply *http.Header
 }
 
 const (
 	liHintExpired = "the LinkedIn token expired or was revoked; make a new one in the Token Generator and run kongkow credential token edit NAME"
+	liHintScope   = "the token lacks w_member_social, or the app lacks Share on LinkedIn; make a token with openid profile w_member_social"
+	liHintMember  = "; or the token belongs to another member than the one the channel was added with: `kongkow channel linkedin test NAME` tells"
 	liHintTimeout = "the post may be on LinkedIn; look at your profile before you publish again"
 )
 
@@ -344,7 +348,7 @@ func linkedinDo(ctx context.Context, d *store.Channel, tok string, c liCall) (er
 		return &refused{out.Errorf("linkedin: the answer is longer than %d bytes", linkedinAnswer)}
 	}
 	if resp.StatusCode/100 != 2 {
-		return liWait(d, linkedinError(resp.StatusCode, raw, tok), resp.Header)
+		return liWait(d, linkedinError(resp.StatusCode, raw, tok, c.stored), resp.Header)
 	}
 	if c.headerOfReply != nil {
 		*c.headerOfReply = resp.Header
@@ -400,8 +404,9 @@ func (e *lostAnswer) Is(target error) bool { return target == errLost }
 
 // linkedinError maps a refusal to Kongkow's codes
 // (docs/design/linkedin-member-channel.md, "Errors"). The message is
-// cleaned: control characters out, the token hidden.
-func linkedinError(status int, raw []byte, tok string) error {
+// cleaned: control characters out, the token hidden. stored says the call
+// named the member the channel was added with, who may not be the token's.
+func linkedinError(status int, raw []byte, tok string, stored bool) error {
 	var e struct {
 		Message          string `json:"message"`
 		ServiceErrorCode int    `json:"serviceErrorCode"`
@@ -409,8 +414,8 @@ func linkedinError(status int, raw []byte, tok string) error {
 	}
 	_ = json.Unmarshal(raw, &e)
 	msg := cleanFeedText(hide(strings.TrimSpace(e.Message), tok), true)
-	if len(msg) > 300 {
-		msg = msg[:300]
+	if r := []rune(msg); len(r) > linkedinMessage {
+		msg = string(r[:linkedinMessage])
 	}
 	if msg == "" {
 		msg = http.StatusText(status)
@@ -423,7 +428,11 @@ func linkedinError(status int, raw []byte, tok string) error {
 	case status == http.StatusUnauthorized:
 		return refuse("REMOTE_REFUSED", out.ExitRemote, liHintExpired)
 	case status == http.StatusForbidden:
-		return refuse("REMOTE_REFUSED", out.ExitRemote, "the token lacks w_member_social, or the app lacks Share on LinkedIn; make a token with openid profile w_member_social")
+		hint := out.Said(liHintScope)
+		if stored {
+			hint += liHintMember
+		}
+		return refuse("REMOTE_REFUSED", out.ExitRemote, hint)
 	case status == http.StatusTooManyRequests:
 		return slow(out.Errf(out.ExitRemote, "QUOTA_REACHED", "LinkedIn's daily limit is reached; it resets at midnight UTC", "%s", what))
 	case status == http.StatusUpgradeRequired:
@@ -502,7 +511,7 @@ func linkedinUpload(ctx context.Context, d *store.Channel, tok, sub string, img 
 		} `json:"value"`
 	}
 	if err := linkedinDo(ctx, d, tok, liCall{method: http.MethodPost, url: linkedinBase + "/rest/images?action=initializeUpload", rest: true,
-		contentType: "application/json", body: body, timeout: linkedinCallTime, dst: &res}); err != nil {
+		contentType: "application/json", body: body, timeout: linkedinCallTime, stored: d.Member != "", dst: &res}); err != nil {
 		return "", err
 	}
 	if !linkedinImage.MatchString(res.Value.Image) {
@@ -663,7 +672,7 @@ func publishLinkedIn(ctx context.Context, d *store.Channel, c Content, resolve R
 	}
 	var hdr http.Header
 	if err := linkedinDo(ctx, d, tok, liCall{method: http.MethodPost, url: linkedinBase + "/rest/posts", rest: true,
-		contentType: "application/json", body: body, timeout: linkedinCallTime, post: true, headerOfReply: &hdr}); err != nil {
+		contentType: "application/json", body: body, timeout: linkedinCallTime, post: true, stored: d.Member != "", headerOfReply: &hdr}); err != nil {
 		return nil, err
 	}
 	r := &Result{Channel: d.Name, Provider: d.Provider, Member: newMember}
@@ -699,7 +708,7 @@ func testLinkedIn(ctx context.Context, d *store.Channel, resolve ResolveToken) (
 	r := &Result{Channel: d.Name, Provider: d.Provider, To: me.Name, Detail: "account " + me.Name,
 		Member: linkedinPerson(me.Sub), TokenExpiresAt: login.ExpiresAt, CallsToday: linkedinCalls(d)}
 	if d.Member != "" && d.Member != me.Sub {
-		r.Warning = "the token belongs to another member than the one the channel was added with; posts go to the token's member"
+		r.Warning = "the token belongs to another member than the one the channel was added with, and posts still name that one, so LinkedIn may refuse them; a person sets the credential again with channel linkedin edit --credential"
 	}
 	return r, nil
 }
