@@ -1,7 +1,19 @@
 #!/bin/sh
 # Runs a built kongkow through its main commands in a new, empty data
 # folder, and prints what each one says. Usage: scripts/smoke.sh ./bin/kongkow
+#
+# For CI and for a person at a terminal. An AI agent's kongkow uses only
+# ~/.kongkow, so in an AI agent's shell this script stops at once, exit 2.
 set -eu
+
+# The variables of agentVars in internal/cli/common.go; it never unsets them.
+for v in KONGKOW_AGENT CLAUDECODE CODEX_THREAD_ID CURSOR_AGENT GEMINI_CLI; do
+  if eval "[ -n \"\${$v+x}\" ]"; then
+    echo "smoke: $v is set, so this is an AI agent's shell and kongkow would stop every data command." >&2
+    echo "smoke: CI runs this script on every pull request; a person can run it from their own terminal." >&2
+    exit 2
+  fi
+done
 
 bin=$1
 work=$(mktemp -d "${TMPDIR:-/tmp}/kongkow-smoke.XXXXXX")
