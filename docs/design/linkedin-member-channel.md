@@ -1,6 +1,6 @@
 # LinkedIn member channel (design)
 
-Status: built (on main, not yet in a release). Read against LinkedIn's docs
+Status: built, released in v1.2.0. Read against LinkedIn's docs
 on Microsoft Learn on 2026-12-27. One place where the build is stricter:
 changing `--visibility` on `edit` needs a person's `--yes` on every
 channel, not only a protected one, as every guarded `channel edit` flag

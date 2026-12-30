@@ -10,9 +10,8 @@ flag on the command line.
 ## Rules
 
 1. Use `kongkow` for local posts, channels and vault credentials. Do not
-   call Telegram, Mastodon or Bluesky APIs or write their tokens yourself
-   when Kongkow has a command for it. Do not use Kongkow for SSH or servers
-   (Komando).
+   call a network's API or write its tokens yourself when Kongkow has a
+   command for it. Do not use Kongkow for SSH or servers (Komando).
 2. At the start of a session, run `kongkow list` and `kongkow status`. Run
    `kongkow doctor` when unsure about state, and `kongkow schema` for the
    exact flags of a command.

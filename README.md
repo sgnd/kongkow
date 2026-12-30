@@ -11,9 +11,12 @@ your own computer, behind one command that you and an AI agent (Claude
 Code, Codex, Cursor, Gemini CLI, your own bot) can both use safely:
 
 - **One place** for posts, channels, groups, bookmarks and the web feeds that become posts.
-- **Write once, send to many.** Telegram, Mastodon, Bluesky and a file
-  folder today, with images on Mastodon and Bluesky. Dry-run first, then
-  publish.
+- **Write once, send to many.** Telegram, Mastodon, Bluesky, Threads,
+  LinkedIn, a Facebook Page, Instagram and a file folder, with images on all
+  but Telegram and the folder. Dry-run first, then publish. The Threads,
+  LinkedIn, Facebook Page and Instagram channels are built against each
+  network's documented API and tested against fake servers; they have not
+  yet posted to a real account.
 - **Your own schedule.** Daily post times per channel, and a scheduler
   that runs on your machine.
 - **Tokens stay in an encrypted vault** in `~/.kongkow`, sealed with a
@@ -68,10 +71,10 @@ To check a download by hand before you run it, see
 First take the agent skill out, as it lives outside Kongkow's folders:
 `kongkow agent skill uninstall` (and `kongkow agent skill uninstall
 --project` in each folder where you installed it with `--project`). It
-also removes the skill folders install made, while they are empty. If you
-run the scheduler under launchd or systemd, stop and remove that service
-([docs/self-host.md](docs/self-host.md)). Then remove the binary the way you
-installed it:
+also removes the skill folders install made, while they are empty (comes
+with v1.2.1). If you run the scheduler under launchd or systemd, stop and
+remove that service ([docs/self-host.md](docs/self-host.md)). Then remove
+the binary the way you installed it:
 
 | Installed with | Remove with |
 |---|---|
@@ -90,16 +93,31 @@ cannot be undone.
 
 ## First commands
 
+Install Kongkow, add a channel, write a post, try a dry run, publish. The
+channel here is a folder on your computer, so you need no account and no
+token:
+
 ```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/sgnd/kongkow/main/install.sh | sh
+kongkow version
 kongkow doctor
-kongkow post create hello --title Hi --body 'Hello from kongkow'
 kongkow channel file add local --dir ~/kongkow-out
-kongkow channel file test local
+kongkow post create hello --title Hi --body 'Hello from kongkow'
+kongkow post publish hello --to local --dry-run   # checks the channel, sends nothing
 kongkow post publish hello --to local
 kongkow audit list --limit 10
 ```
 
+The first line is for macOS and Linux. On Windows, or to install another
+way, use a line from [Install](#install) and go on from `kongkow version`.
+
+## Connect a network
+
 By default the vault key is a file beside the vault, so keep no real token in it on a computer where an AI agent runs as your user.
+
+[docs/credentials.md](docs/credentials.md) says step by step where the
+Telegram bot token and chat ID, the Mastodon access token and the Bluesky
+app password come from.
 
 Telegram (the token in the vault, never on the command line):
 
@@ -110,7 +128,8 @@ kongkow channel telegram test tg
 kongkow post publish hello --to tg
 ```
 
-Mastodon (an access token with `write:statuses`) and Bluesky (an app password):
+Mastodon (an access token with `profile` and `write:statuses`, and
+`write:media` for images) and Bluesky (an app password):
 
 ```bash
 kongkow credential token add masto --provider mastodon --server https://mastodon.social
@@ -120,7 +139,7 @@ kongkow channel bluesky add bsky --credential bsky
 kongkow post publish hello --to masto,bsky --dry-run  # tests each channel (Bluesky logs in), sends nothing
 ```
 
-Threads (through your own Meta app, with yourself as a Threads Tester;
+Threads (since v1.2.0; through your own Meta app, with yourself as a Threads Tester;
 `kongkow channel threads add --help` lists the steps in Meta):
 
 ```bash
@@ -137,7 +156,7 @@ checks it is the same file. Threads posts are scheduled on this computer,
 like the others. From 2027-03-22 Meta lets only public profiles of people
 aged 18 and over use its API.
 
-LinkedIn (your own profile, through your own LinkedIn app;
+LinkedIn (since v1.2.0; your own profile, through your own LinkedIn app;
 `kongkow channel linkedin add --help` lists the steps in LinkedIn):
 
 ```bash
@@ -153,7 +172,7 @@ client secret. LinkedIn takes 150 calls a day per member; Kongkow counts
 its own calls per token and refuses a post that would pass the limit. A
 post whose answer never came is not sent again: look at your profile first.
 
-Facebook (a Page you manage, through your own Meta app;
+Facebook (since v1.2.0; a Page you manage, through your own Meta app;
 `kongkow channel facebook add --help` lists the steps in Meta):
 
 ```bash
@@ -171,7 +190,7 @@ Dashboard. A reply goes out only within 24 hours of the person's last
 message. A post whose answer never came is not sent again: read the
 Page's feed first.
 
-Instagram (a professional account, through your own Meta app;
+Instagram (since v1.2.0; a professional account, through your own Meta app;
 `kongkow channel instagram add --help` lists the steps in Meta):
 
 ```bash
@@ -204,28 +223,28 @@ new commands.
 | Command | What it does |
 |---|---|
 | `channel telegram add / list / show / test / edit / rename / remove / info` | Telegram chats and channels, sent by a bot |
-| `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages, and `reply --comment ID` answers a comment under an own post (`feed`, `messages` and `reply` are on main, not yet in a release) |
-| `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages`, `reply` and `reply --comment` as for Mastodon (on main, not yet in a release) |
-| `channel threads add / list / show / test / edit / rename / remove / info` | Threads profiles through your own Meta app: text, links and up to 4 images fetched from `--media-base`; `info` shows the posts left in Meta's daily quota (on main, not yet in a release) |
-| `channel linkedin add / list / show / test / edit / rename / remove / info` | Your LinkedIn profile through your own LinkedIn app: text and up to 4 uploaded images, public or to connections only; `info` shows the calls left today (on main, not yet in a release) |
-| `channel facebook add / list / show / test / edit / rename / remove / info / feed / messages / reply` | A Facebook Page you manage, through your own Meta app: text, a link and up to 4 uploaded images; `feed` reads the Page's feed, `messages` and `reply` its Messenger conversations within Meta's 24-hour window; `info` shows Meta's call usage (on main, not yet in a release) |
-| `channel instagram add / list / show / test / edit / rename / remove / info / feed / messages / reply` | An Instagram professional account through your own Meta app: a caption and 1 to 4 JPEG images fetched from `--media-base`; `feed` reads the account's own media, `messages` and `reply` its direct conversations within Meta's 24-hour window; `info` shows the posts left in Meta's daily limit (on main, not yet in a release) |
+| `channel mastodon add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Mastodon accounts (https only); `feed` reads the home timeline, `messages` and `reply` read and answer direct messages, and `reply --comment ID` answers a comment under an own post |
+| `channel bluesky add / list / show / test / edit / rename / remove / info / feed / messages / reply` | Bluesky accounts on bsky.social; `feed`, `messages`, `reply` and `reply --comment` as for Mastodon |
+| `channel threads add / list / show / test / edit / rename / remove / info` | Threads profiles through your own Meta app: text, links and up to 4 images fetched from `--media-base`; `info` shows the posts left in Meta's daily quota |
+| `channel linkedin add / list / show / test / edit / rename / remove / info` | Your LinkedIn profile through your own LinkedIn app: text and up to 4 uploaded images, public or to connections only; `info` shows the calls left today |
+| `channel facebook add / list / show / test / edit / rename / remove / info / feed / messages / reply` | A Facebook Page you manage, through your own Meta app: text, a link and up to 4 uploaded images; `feed` reads the Page's feed, `messages` and `reply` its Messenger conversations within Meta's 24-hour window; `info` shows Meta's call usage |
+| `channel instagram add / list / show / test / edit / rename / remove / info / feed / messages / reply` | An Instagram professional account through your own Meta app: a caption and 1 to 4 JPEG images fetched from `--media-base`; `feed` reads the account's own media, `messages` and `reply` its direct conversations within Meta's 24-hour window; `info` shows the posts left in Meta's daily limit |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
-| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text, and `edit --for CHANNEL --media A,B --alt TEXT` its own images and alt text (`--no-media`: none) (on main, not yet in a release) |
+| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text, and `edit --for CHANNEL --media A,B --alt TEXT` its own images and alt text (`--no-media`: none) |
 | `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out). `--thread` sends a long post to Bluesky, Mastodon or Threads as a reply chain (`--no-counter`, `--break TEXT`); a person's `--resume` goes on with a stopped chain. A send whose answer was lost is never posted twice: publishing the same post again first checks whether it is live, by its saved handle or by reading the account's own posts, and stops with `CONFIRM_REQUIRED` when Kongkow cannot tell |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
-| `schedule retry` | Send a waiting item again once the network's wait has passed (on main, not yet in a release) |
+| `schedule retry` | Send a waiting item again once the network's wait has passed |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
 | `credential token add / edit / list / show / rename / remove` | Tokens for Telegram, Mastodon, Threads, LinkedIn, Facebook and Instagram, sealed in the vault; `--exchange` swaps a short-lived Threads token for a long-lived one, and a short-lived Facebook user token for a Page's token (`--page PAGE_ID`) |
 | `credential password add / edit / list / show / rename / remove` | Bluesky app passwords with their handle, sealed in the vault |
 | `credential list` | Every credential: kind, host, when it changed, the channels that use it; never a value |
 | `group create / edit / list / show / rename / remove` | Group posts and channels; `--to @GROUP` publishes to a group's channels |
 | `bookmark add / edit / list / show / rename / remove` | Keep links |
-| `source add / list / show / pull / remove` | Turn the new items of an RSS or Atom feed into posts, sent by the scheduler or kept with `--no-publish`; the first read posts nothing (on main, not yet in a release) |
+| `source add / list / show / pull / remove` | Turn the new items of an RSS or Atom feed into posts, sent by the scheduler or kept with `--no-publish`; the first read posts nothing |
 | `list` | Everything, one line each |
 | `test` | Test every channel, or those named |
 | `status` | Whether the scheduler runs, what is next, what failed |
-| `comments` | The comments and replies on the account's own recent posts, from every Mastodon and Bluesky channel, newest first; reads only. Answer one with `channel PROVIDER reply NAME --comment ID --text TEXT`: only under the channel's own post, never sent twice after a lost answer. Threads, Facebook and Instagram wait for a later build and a token with the comment permission; LinkedIn has no comments Kongkow can read (on main, not yet in a release) |
+| `comments` | The comments and replies on the account's own recent posts, from every Mastodon and Bluesky channel, newest first; reads only. Answer one with `channel PROVIDER reply NAME --comment ID --text TEXT`: only under the channel's own post, never sent twice after a lost answer. Threads, Facebook and Instagram wait for a later build and a token with the comment permission; LinkedIn has no comments Kongkow can read |
 | `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
 | `config get / set / show` | Kongkow's own settings |
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
@@ -256,7 +275,7 @@ so a dead one shows up before the post is due.
 
 ## Privacy
 
-No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `channel PROVIDER messages`, the replies you send with `channel PROVIDER reply`, `comments` (`feed`, `messages`, `reply` and `comments` are on main, not yet in a release), `test`, the scheduler before each round, the web feeds of `source` (read by the scheduler at most every 15 minutes, and by `source pull`), and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
+No telemetry. Kongkow talks to a service only for the publishes you ask for and to test a credential or read an account: `channel PROVIDER test`, `channel PROVIDER info`, `channel PROVIDER feed`, `channel PROVIDER messages`, the replies you send with `channel PROVIDER reply`, `comments`, `test`, the scheduler before each round, the web feeds of `source` (read by the scheduler at most every 15 minutes, and by `source pull`), and `doctor` for each channel that has a scheduled post (`doctor --offline` sends nothing).
 
 ## Agents
 
@@ -274,8 +293,8 @@ it. It sends nothing anywhere. Unlike Komando's installer it adds no guard
 hook. Kongkow stops an AI agent's command when its data folder is not your
 usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no flag lets it through). Help,
 a usage error, `version` (or `--version`), `schema` and the skill
-commands' `--dry-run` still answer there. Run it again after an update: a
-changed file is kept as `.bak`.
+commands' `--dry-run` still answer there (comes with v1.2.1).
+Run it again after an update: a changed file is kept as `.bak`.
 
 Some commands are a person's only: adding a credential or a networked
 channel, changing where a channel sends, renaming or removing a channel,

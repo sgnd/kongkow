@@ -1,14 +1,18 @@
 ---
 name: kongkow
-description: Manage local posts, publish channels (Telegram, Mastodon, Bluesky, file), scheduled items, groups, bookmarks and vault credentials through the Kongkow CLI. Use when the user mentions Kongkow, posts, publishing or scheduling to Telegram, Mastodon or Bluesky, or local content channels. Not for SSH or servers (that is Komando).
+description: Manage local posts, publish channels (Telegram, Mastodon, Bluesky, Threads, LinkedIn, Facebook Page, Instagram, file), scheduled items, groups, bookmarks and vault credentials through the Kongkow CLI. Use when the user mentions Kongkow, posts, publishing or scheduling to Telegram, Mastodon, Bluesky, Threads, LinkedIn, a Facebook Page or Instagram, or local content channels. Not for SSH or servers (that is Komando).
 ---
 
 # Kongkow
 
 Kongkow is a local-first CLI for posts and the channels they go to. Do all
-content and channel work through it. Do not call Telegram, Mastodon or
-Bluesky APIs or write tokens yourself when Kongkow has a command. Do not use
-it for SSH or servers: that is Komando.
+content and channel work through it. Do not call a network's API or write
+tokens yourself when Kongkow has a command. Do not use it for SSH or
+servers: that is Komando.
+
+The Threads, LinkedIn, Facebook Page and Instagram channels are tested
+against fake servers and have not yet posted to a real account: tell the
+person so before their first publish there.
 
 ## Start every session
 

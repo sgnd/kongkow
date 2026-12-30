@@ -1,6 +1,6 @@
 # Channel signature (design)
 
-Status: built on main, not yet in a release.
+Status: built, released in v1.2.0.
 Issue: [#114](https://github.com/sgnd/kongkow/issues/114).
 
 ## Problem and goal

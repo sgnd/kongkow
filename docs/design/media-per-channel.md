@@ -1,6 +1,6 @@
 # Media per channel (design)
 
-Status: built (on main, not yet in a release).
+Status: built, released in v1.2.0.
 Read against the code on main at `825d038` (after the retry with a
 waiting state) and the networks' media docs on 2026-12-28.
 Issue: #135.
