@@ -320,7 +320,7 @@ printed by `post publish`.
 | `schedule edit ID` | `--at TIME` or `--next-slot` | Moves a pending item. `SCHEDULE_NOT_PENDING` otherwise. |
 | `schedule remove ID` | | Cancels a pending, waiting or stuck item. A done item stays in the list as history. |
 | `schedule retry ID` | | Sends a `waiting` item again once its `wait_until` has passed, through the same send as the scheduler ([retry-waiting.md](retry-waiting.md)). Too early is `QUOTA_REACHED` with the time; a post changed since is `CONFIRM_REQUIRED`; a send whose answer was lost is `CONFIRM_REQUIRED` (a person runs `post publish --resume`); any other state is `SCHEDULE_NOT_PENDING`. An item that failed after 5 slow-downs in a row is sent again by a person only, with 5 more tries. |
-| `schedule start` | `--every DURATION` (default `1m`), `--once` | Runs the scheduler in the foreground: sends what is due, then waits. `--once` does one round and exits, for cron or launchd. Only one scheduler runs per home folder (`SCHEDULER_RUNNING`). A failure writes a notice and the item becomes `failed`; a failure is never retried; a slow-down waits and is sent at its time. |
+| `schedule start` | `--every DURATION` (default `1m`, at least `10s`), `--once` | Runs the scheduler in the foreground: sends what is due, then waits. `--once` does one round and exits, for cron or launchd. Only one scheduler runs per home folder (`SCHEDULER_RUNNING`). A failure writes a notice and the item becomes `failed`; a failure is never retried; a slow-down waits and is sent at its time. |
 | `schedule stop` | | Tells the running scheduler to finish its round and exit. |
 
 Before each round the scheduler tests the credential of every channel that
