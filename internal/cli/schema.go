@@ -109,10 +109,12 @@ func (r schemaResult) Text(w *out.Lines) {
 	}
 }
 
-func flagsOf(fs *pflag.FlagSet) []schemaFlag {
+// flagsOf is the flags of fs but help, and but the hidden ones unless
+// hidden is set.
+func flagsOf(fs *pflag.FlagSet, hidden bool) []schemaFlag {
 	flags := []schemaFlag{}
 	fs.VisitAll(func(f *pflag.Flag) {
-		if f.Hidden || f.Name == "help" {
+		if f.Hidden && !hidden || f.Name == "help" {
 			return
 		}
 		flags = append(flags, schemaFlag{Name: f.Name, Short: f.Shorthand, Type: f.Value.Type(), Default: f.DefValue, Usage: f.Usage})
@@ -122,9 +124,10 @@ func flagsOf(fs *pflag.FlagSet) []schemaFlag {
 
 // schemaOf is every command of root that runs and holds no others, with
 // its flags and the fields of its data, every error code and every exit
-// code.
+// code. The global flags hold --yes, which every command takes, though the
+// help shows it only where it can be needed.
 func schemaOf(root *cobra.Command) schemaResult {
-	r := schemaResult{Contract: out.Contract, Commands: []schemaCommand{}, GlobalFlags: flagsOf(root.PersistentFlags())}
+	r := schemaResult{Contract: out.Contract, Commands: []schemaCommand{}, GlobalFlags: flagsOf(root.PersistentFlags(), true)}
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		for _, sub := range c.Commands() {
@@ -135,7 +138,7 @@ func schemaOf(root *cobra.Command) schemaResult {
 				use := commandLine(sub)
 				r.Commands = append(r.Commands, schemaCommand{
 					Path: strings.Join(strings.Fields(sub.CommandPath())[1:], " "), Use: string(use),
-					Short: sub.Short, Agent: ruleOf(sub), Flags: flagsOf(sub.LocalNonPersistentFlags()),
+					Short: sub.Short, Agent: ruleOf(sub), Flags: flagsOf(sub.LocalNonPersistentFlags(), false),
 					Data: dataFields(strings.Join(strings.Fields(sub.CommandPath())[1:], " ")),
 				})
 			}

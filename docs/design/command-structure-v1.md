@@ -118,6 +118,12 @@ system. Removing a post never touches what is already live on a network.
 | `--dry-run` | show what would change or be sent, write and send nothing |
 | `--yes` | a person confirmed an action that needs one |
 
+Every command takes `--yes`, and `schema` lists it under `global_flags`.
+The help, and the flags of a command in `schema`, show it only on the
+commands that can need it: `post publish`, `channel P edit`, `rename`,
+`remove` and `reply`, `schedule edit`, `remove` and `retry`, `source add`
+and `config set`.
+
 `kongkow --version` is `kongkow version`, the same output. It is the
 root's own flag, not a global one.
 

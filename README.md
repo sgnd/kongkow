@@ -256,6 +256,11 @@ new commands.
 | `version` | Version, output contract and home folder |
 | `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
 
+`kongkow --help` starts with the first commands, the help of the main
+commands has examples, and `--yes` shows only on the commands that can need
+it (comes with v1.2.2). Text output cuts a long value; it then says that
+`-o json` shows it whole (comes with v1.2.2).
+
 ## Run the scheduler
 
 `kongkow schedule start` sends scheduled posts on time (`--every 1m` by
@@ -273,8 +278,8 @@ network gave, and the scheduler sends it then, or `kongkow schedule retry
 ID` after that time; while it waits, nothing else goes to that channel or
 to a channel with the same credential. After 5 slow-downs in a row it
 fails. An item that fails writes a
-`NOTICE` line to stderr, with the whole reason (comes with v1.2.2), and `kongkow doctor` lists failures of the last 7
-days and tests the credential of every channel that has a scheduled post,
+`NOTICE` line to stderr, with the whole reason (comes with v1.2.2), and
+`kongkow doctor` lists failures of the last 7 days and tests the credential of every channel that has a scheduled post,
 so a dead one shows up before the post is due.
 
 ## Privacy
