@@ -119,6 +119,7 @@ func envelopeName(cmd *cobra.Command) string {
 }
 
 func newRoot() *cobra.Command {
+	var showVersion bool
 	root := &cobra.Command{
 		Use:           "kongkow",
 		Short:         "Draft, schedule and publish your social media posts locally. For you and your AI agent.",
@@ -141,6 +142,10 @@ func newRoot() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if showVersion {
+				printVersion()
+				return nil
+			}
 			return cmd.Help()
 		},
 	}
@@ -158,6 +163,7 @@ func newRoot() *cobra.Command {
 	root.PersistentFlags().BoolVar(&g.pretty, "pretty", false, "indent JSON")
 	root.PersistentFlags().BoolVar(&g.dryRun, "dry-run", false, "show what would change or be sent; write and send nothing")
 	root.PersistentFlags().BoolVar(&g.yes, "yes", false, "a person confirmed an action that needs one")
+	root.Flags().BoolVar(&showVersion, "version", false, "print the version, the same as kongkow version")
 
 	root.AddCommand(
 		listCmd(),

@@ -28,9 +28,10 @@ var skillDirs = map[string]string{
 var agentNames = []string{"claude-code", "codex", "cursor", "gemini-cli"}
 
 type skillFile struct {
-	Path   string `json:"path"`
-	Action string `json:"action"` // created | updated | unchanged | removed | absent
-	Backup string `json:"backup,omitempty"`
+	Path   string   `json:"path"`
+	Agents []string `json:"agents"` // the agents that read this file
+	Action string   `json:"action"` // created | updated | unchanged | removed | absent
+	Backup string   `json:"backup,omitempty"`
 }
 
 type skillResult struct {
@@ -40,7 +41,7 @@ type skillResult struct {
 func (r skillResult) Text(w *out.Lines) {
 	changed := false
 	for _, f := range r.Files {
-		w.Linef("%s  %s", f.Action, f.Path)
+		w.Linef("%s  %s  (read by %s)", f.Action, f.Path, out.List(f.Agents))
 		if f.Backup != "" {
 			w.Linef("  old version kept as %s", f.Backup)
 		}
@@ -74,6 +75,19 @@ type skillFlags struct {
 func (f *skillFlags) bind(c *cobra.Command) {
 	c.Flags().StringVar(&f.agent, "agent", "all", "claude-code, codex, cursor, gemini-cli or all")
 	c.Flags().BoolVar(&f.project, "project", false, "the current folder instead of your home folder")
+}
+
+// readersOf are the agents that read the skill at path, in the order of
+// agentNames: path is SKILL.md in a kongkow folder of one of skillDirs.
+func readersOf(path string) []string {
+	dir := filepath.Dir(filepath.Dir(path))
+	readers := []string{}
+	for _, a := range agentNames {
+		if strings.HasSuffix(dir, string(filepath.Separator)+filepath.FromSlash(skillDirs[a])) {
+			readers = append(readers, a)
+		}
+	}
+	return readers
 }
 
 // skillPaths is where the skill goes for f: SKILL.md in a kongkow folder of
@@ -122,9 +136,11 @@ func skillInstallCmd() *cobra.Command {
 		Long: `Writes the Kongkow skill (kongkow/SKILL.md) into the folders AI agents read
 skills from: .claude/skills (Claude Code) and .agents/skills (Codex, Cursor,
 Gemini CLI), in your home folder or, with --project, the current folder.
-Then restart the agent. It writes only those files and sends nothing
-anywhere; a changed file is kept as .bak. An AI agent may run it with
---project or --dry-run; the home-wide install is a person's.`,
+Each file it lists names the agents that read it. Then restart the agent.
+It writes only those files and sends nothing anywhere; a changed file is
+kept as .bak. An AI agent may run it with --project or --dry-run; the
+home-wide install is a person's. In a data folder other than ~/.kongkow an
+AI agent may run only --dry-run (OTHER_HOME).`,
 		Example: `  kongkow agent skill install                      # every agent, for every project
   kongkow agent skill install --project            # only for the folder you are in
   kongkow agent skill install --agent claude-code  # one agent
@@ -141,6 +157,7 @@ anywhere; a changed file is kept as .bak. An AI agent may run it with
 				if err != nil {
 					return out.Errf(out.ExitError, "WRITE_FAILED", "check that you may write to this folder", "%v", err)
 				}
+				sf.Agents = readersOf(p)
 				res.Files = append(res.Files, sf)
 			}
 			out.P.Print("agent skill install", res, nil)
@@ -159,7 +176,8 @@ func skillUninstallCmd() *cobra.Command {
 		Long: `Removes kongkow/SKILL.md from the folders install writes to, and the kongkow
 folder when it is then empty. A .bak that install kept stays. An AI agent
 may run it with --project or --dry-run; the home-wide uninstall is a
-person's.`,
+person's. In a data folder other than ~/.kongkow an AI agent may run only
+--dry-run (OTHER_HOME).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			paths, err := skillPaths(cmd, &f)
@@ -172,6 +190,7 @@ person's.`,
 				if err != nil {
 					return out.Errf(out.ExitError, "WRITE_FAILED", "check that you may write to this folder", "%v", err)
 				}
+				sf.Agents = readersOf(p)
 				res.Files = append(res.Files, sf)
 			}
 			out.P.Print("agent skill uninstall", res, nil)

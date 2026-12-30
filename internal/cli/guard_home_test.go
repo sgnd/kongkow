@@ -66,3 +66,71 @@ func TestPersonNotStopped(t *testing.T) {
 	t.Cleanup(store.Close)
 	run(t, 0, "list") // agentVars is empty in tests: a person
 }
+
+// A group, a missing or mistyped subcommand and an unknown command answer
+// with help or a usage error before the data folder is needed, for an AI
+// agent in another home as for a person.
+func TestHelpAndUsageNeedNoHome(t *testing.T) {
+	for _, agent := range []bool{false, true} { // asAgent lasts to the test's end
+		if agent {
+			asAgent(t, filepath.Join(t.TempDir(), ".kongkow"))
+		}
+		t.Setenv("KONGKOW_HOME", filepath.Join(t.TempDir(), "elsewhere"))
+		store.Close()
+		t.Cleanup(store.Close)
+		run(t, 0, "post")
+		run(t, 0, "channel")
+		run(t, 0, "channel", "telegram")
+		run(t, 0, "agent", "skill")
+		for _, args := range [][]string{{"post", "craete"}, {"channel", "telegram", "ad"}, {"bogus"}} {
+			if env := runJSON(t, out.ExitUsage, args...); errorCode(env) != "USAGE" {
+				t.Errorf("agent %v, %v: want USAGE, got %v", agent, args, env["error"])
+			}
+		}
+		if agent {
+			if env := runJSON(t, out.ExitPolicy, "post", "list"); errorCode(env) != "OTHER_HOME" {
+				t.Errorf("post list: want OTHER_HOME, got %v", env["error"])
+			}
+		}
+	}
+}
+
+// The skill commands' dry runs write nothing and read no data, so an AI
+// agent may run them in another home, as their help says. Every skill
+// change that writes is still stopped there.
+func TestAgentSkillDryRunInOtherHome(t *testing.T) {
+	asAgent(t, filepath.Join(t.TempDir(), ".kongkow"))
+	t.Setenv("KONGKOW_HOME", filepath.Join(t.TempDir(), "elsewhere"))
+	store.Close()
+	t.Cleanup(store.Close)
+	home, proj := fakeHome(t), t.TempDir()
+	t.Chdir(proj)
+
+	for _, args := range [][]string{
+		{"agent", "skill", "install", "--dry-run"},
+		{"agent", "skill", "install", "--project", "--dry-run"},
+		{"agent", "skill", "uninstall", "--dry-run"},
+		{"agent", "skill", "uninstall", "--project", "--dry-run"},
+	} {
+		env := runJSON(t, 0, args...)
+		meta, _ := env["meta"].(map[string]any)
+		if dry, _ := meta["dry_run"].(bool); !dry {
+			t.Errorf("%v: not a dry run: %v", args, env["meta"])
+		}
+	}
+	for _, args := range [][]string{
+		{"agent", "skill", "install"},
+		{"agent", "skill", "install", "--project"},
+		{"agent", "skill", "uninstall"},
+		{"agent", "skill", "uninstall", "--project"},
+	} {
+		if env := runJSON(t, out.ExitPolicy, args...); errorCode(env) != "OTHER_HOME" {
+			t.Errorf("%v: want OTHER_HOME, got %v", args, env["error"])
+		}
+	}
+	for _, dir := range []string{home, proj} {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%s: %d entries written", dir, len(entries))
+		}
+	}
+}
