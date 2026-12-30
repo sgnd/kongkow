@@ -66,6 +66,8 @@ func TestUnknownCommandAndFlagArePlain(t *testing.T) {
 		{[]string{"help", "nope"}, `unknown command "nope" for kongkow`, out.UsageHint},
 		{[]string{"help", "pots"}, `unknown command "pots" for kongkow`, "did you mean `kongkow post`? " + out.UsageHint},
 		{[]string{"кино"}, `unknown command "кино" for kongkow`, out.UsageHint},
+		{[]string{"post", "creat"}, `unknown command "creat" for kongkow post`, "did you mean `kongkow post create`? " + out.UsageHint},
+		{[]string{"post", "bogus"}, `unknown command "bogus" for kongkow post`, out.UsageHint},
 		{[]string{"a\x1b[31mb"}, `unknown command "a\x1b[31mb" for kongkow`, out.UsageHint},
 		{[]string{"--nope"}, `unknown flag "--nope" for kongkow`, out.UsageHint},
 		{[]string{"--nope", "post"}, `unknown flag "--nope" for kongkow`, out.UsageHint},
