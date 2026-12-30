@@ -21,7 +21,7 @@ type fields []string
 // and KIND for every kind of credential. TestDataFieldsFileIsCurrent writes their
 // fields into data-fields.json, which kongkow schema lists.
 var printed = map[string][]any{
-	"agent skill install":       {skillResult{}},
+	"agent skill install":       {installResult{}},
 	"agent skill uninstall":     {skillResult{}},
 	"audit check":               {auditCheckResult{}},
 	"audit export":              {fields{"file", "entries", "action"}},

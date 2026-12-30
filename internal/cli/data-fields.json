@@ -4,7 +4,11 @@
     "files[].action",
     "files[].agents",
     "files[].backup",
-    "files[].path"
+    "files[].path",
+    "skipped",
+    "skipped[].add",
+    "skipped[].agent",
+    "skipped[].reason"
   ],
   "agent skill uninstall": [
     "files",

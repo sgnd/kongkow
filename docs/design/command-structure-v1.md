@@ -410,7 +410,7 @@ publish person only.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|factory\|cline\|kiro\|all` (default `all`), `--project` | Writes the skill for the agent. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
+| `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|factory\|cline\|kiro\|all` (default `all`), `--project` | Writes the skill for the agent. `all` leaves out Cline and Kiro where their own folder (`.cline`, `.kiro`) is not there, and lists them under `skipped`. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
 | `agent skill uninstall` | the same flags | Removes what `install` wrote, and nothing else. |
 | `agent mcp start` | | Ships after v0.4.0, with the roadmap step "Agents over MCP" ([plan.md](../plan.md)). Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
 | `agent mcp stop` | | Ships with `agent mcp start`. Stops a running MCP server. |

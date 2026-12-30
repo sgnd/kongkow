@@ -15,8 +15,6 @@ func skillFiles(base string) []string {
 	return []string{
 		filepath.Join(base, ".claude", "skills", "kongkow", "SKILL.md"),
 		filepath.Join(base, ".agents", "skills", "kongkow", "SKILL.md"),
-		filepath.Join(base, ".cline", "skills", "kongkow", "SKILL.md"),
-		filepath.Join(base, ".kiro", "skills", "kongkow", "SKILL.md"),
 	}
 }
 
@@ -43,7 +41,7 @@ func TestSkillInstallHome(t *testing.T) {
 	freshCLI(t)
 	home := fakeHome(t)
 	env := runJSON(t, 0, "agent", "skill", "install")
-	if got := installActions(t, env); got != "created,created,created,created" {
+	if got := installActions(t, env); got != "created,created" {
 		t.Fatalf("actions = %s", got)
 	}
 	for _, p := range skillFiles(home) {
@@ -51,7 +49,7 @@ func TestSkillInstallHome(t *testing.T) {
 			t.Errorf("%s: err %v, content differs from the embedded skill", p, err)
 		}
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "unchanged,unchanged,unchanged,unchanged" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "unchanged,unchanged" {
 		t.Errorf("second run actions = %s", got)
 	}
 }
@@ -66,7 +64,7 @@ func TestSkillInstallKeepsOldCopy(t *testing.T) {
 	if err := os.WriteFile(p, []byte("my own notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "updated,created,created,created" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "updated,created" {
 		t.Fatalf("actions = %s", got)
 	}
 	if b, err := os.ReadFile(p + ".bak"); err != nil || string(b) != "my own notes" {
@@ -78,7 +76,7 @@ func TestSkillInstallDryRunWritesNothing(t *testing.T) {
 	freshCLI(t)
 	home := fakeHome(t)
 	env := runJSON(t, 0, "agent", "skill", "install", "--dry-run")
-	if got := installActions(t, env); got != "created,created,created,created" {
+	if got := installActions(t, env); got != "created,created" {
 		t.Errorf("plan = %s", got)
 	}
 	if entries, _ := os.ReadDir(home); len(entries) != 0 {
@@ -133,13 +131,13 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 	if err := os.WriteFile(claude+".bak", []byte("kept"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall", "--dry-run")); got != "removed,removed,removed,removed" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall", "--dry-run")); got != "removed,removed" {
 		t.Fatalf("dry run = %s", got)
 	}
 	if _, err := os.Stat(claude); err != nil {
 		t.Fatal("a dry run removed the skill")
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "removed,removed,removed,removed" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "removed,removed" {
 		t.Fatalf("uninstall = %s", got)
 	}
 	if _, err := os.Stat(claude + ".bak"); err != nil {
@@ -148,7 +146,7 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(agents)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the empty kongkow folder is still there: %v", err)
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "absent,absent,absent,absent" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "absent,absent" {
 		t.Errorf("second uninstall = %s", got)
 	}
 }
@@ -277,8 +275,6 @@ func TestSkillFilesNameTheirAgents(t *testing.T) {
 		want := map[string]string{
 			skillFiles(home)[0]: "claude-code",
 			skillFiles(home)[1]: "codex,cursor,gemini-cli,factory",
-			skillFiles(home)[2]: "cline",
-			skillFiles(home)[3]: "kiro",
 		}
 		if len(got) != len(want) {
 			t.Errorf("%v: files %v", args, got)
@@ -295,7 +291,7 @@ func TestSkillFilesNameTheirAgents(t *testing.T) {
 	if code := executeArgs([]string{"agent", "skill", "install", "--dry-run", "-o", "text"}); code != 0 {
 		t.Fatalf("exit %d: %s", code, buf.String())
 	}
-	for _, w := range []string{"(read by claude-code)", "(read by codex, cursor, gemini-cli, factory)", "(read by cline)", "(read by kiro)"} {
+	for _, w := range []string{"(read by claude-code)", "(read by codex, cursor, gemini-cli, factory)"} {
 		if !strings.Contains(buf.String(), w) {
 			t.Errorf("text lacks %q: %s", w, buf.String())
 		}
@@ -325,5 +321,121 @@ func TestSkillInstallForEachAgent(t *testing.T) {
 				t.Errorf("--agent %s wrote %d folders", agent, len(entries))
 			}
 		})
+	}
+}
+
+// skippedOf are the agents install left out, each with its add command.
+func skippedOf(t *testing.T, env map[string]any) map[string]string {
+	t.Helper()
+	data, _ := env["data"].(map[string]any)
+	list, ok := data["skipped"].([]any)
+	if !ok {
+		t.Fatalf("no skipped list: %v", data)
+	}
+	got := map[string]string{}
+	for _, s := range list {
+		m, _ := s.(map[string]any)
+		agent, _ := m["agent"].(string)
+		got[agent], _ = m["add"].(string)
+	}
+	return got
+}
+
+// The default install makes no .cline or .kiro folder, at home and in a
+// project, and says, dry run or not, who was left out and how to add it.
+func TestSkillInstallSkipsAnAgentWithoutItsFolder(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		flags []string
+		add   string
+	}{
+		{"home", nil, ""},
+		{"project", []string{"--project"}, " --project"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			freshCLI(t)
+			base := fakeHome(t)
+			if c.flags != nil {
+				base = t.TempDir()
+				t.Chdir(base)
+			}
+			install := append([]string{"agent", "skill", "install"}, c.flags...)
+			for _, args := range [][]string{append(install[:len(install):len(install)], "--dry-run"), install} {
+				got := skippedOf(t, runJSON(t, 0, args...))
+				for _, a := range []string{"cline", "kiro"} {
+					if want := "kongkow agent skill install --agent " + a + c.add; got[a] != want {
+						t.Errorf("%v: %s: add %q, want %q", args, a, got[a], want)
+					}
+				}
+				if len(got) != 2 {
+					t.Errorf("%v: skipped %v", args, got)
+				}
+			}
+			for _, folder := range []string{".cline", ".kiro"} {
+				if _, err := os.Stat(filepath.Join(base, folder)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("install made %s: %v", folder, err)
+				}
+			}
+			_, text := runAll(t, append(install[:len(install):len(install)], "--dry-run", "-o", "text")...)
+			if want := "add it with `kongkow agent skill install --agent kiro" + c.add + "`"; !strings.Contains(text, want) {
+				t.Errorf("text lacks %q: %s", want, text)
+			}
+		})
+	}
+}
+
+// An agent whose own folder is there gets the skill by default; the other
+// is still left out. uninstall takes it out and keeps the folder in use.
+func TestSkillInstallWritesWhereTheAgentsFolderIs(t *testing.T) {
+	for _, project := range []bool{false, true} {
+		freshCLI(t)
+		base := fakeHome(t)
+		var flags []string
+		if project {
+			base, flags = t.TempDir(), []string{"--project"}
+			t.Chdir(base)
+		}
+		settings := filepath.Join(base, ".kiro", "settings.json")
+		if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(settings, []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env := runJSON(t, 0, append([]string{"agent", "skill", "install"}, flags...)...)
+		if got := installActions(t, env); got != "created,created,created" {
+			t.Errorf("project %v: actions = %s", project, got)
+		}
+		if got := skippedOf(t, env); len(got) != 1 || got["cline"] == "" {
+			t.Errorf("project %v: skipped %v", project, got)
+		}
+		skill := filepath.Join(base, ".kiro", "skills", "kongkow", "SKILL.md")
+		if b, err := os.ReadFile(skill); err != nil || string(b) != skills.Kongkow {
+			t.Errorf("project %v: no skill for kiro: %v", project, err)
+		}
+		runJSON(t, 0, append([]string{"agent", "skill", "uninstall"}, flags...)...)
+		if _, err := os.Stat(filepath.Join(base, ".kiro", "skills")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("project %v: uninstall left the skill of kiro: %v", project, err)
+		}
+		if _, err := os.Stat(settings); err != nil {
+			t.Errorf("project %v: uninstall touched the agent's own file: %v", project, err)
+		}
+	}
+}
+
+// --agent cline makes the folder, and a plain uninstall removes it again.
+func TestSkillInstallForANamedAgentMakesItsFolder(t *testing.T) {
+	freshCLI(t)
+	home := fakeHome(t)
+	env := runJSON(t, 0, "agent", "skill", "install", "--agent", "cline")
+	if got := skippedOf(t, env); len(got) != 0 {
+		t.Errorf("skipped %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".cline", "skills", "kongkow", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	runJSON(t, 0, "agent", "skill", "uninstall")
+	if _, err := os.Stat(filepath.Join(home, ".cline")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("uninstall left .cline: %v", err)
 	}
 }

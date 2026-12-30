@@ -298,10 +298,13 @@ kongkow agent skill uninstall          # remove what install wrote
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else; each file it lists names the agents that read
-it (since v1.2.1). Two more folders, `~/.cline/skills` (Cline) and
-`~/.kiro/skills` (Kiro), and the name `factory` for `--agent` (Factory reads
-`~/.agents/skills`) come with v1.2.2. `--agent NAME` writes for one agent. It sends nothing anywhere. Unlike Komando's
-installer it adds no guard hook. Kongkow stops an AI agent's command when
+it (since v1.2.1). Three more agents come with v1.2.2: Factory, which reads
+`~/.agents/skills`, and Cline (`~/.cline/skills`) and Kiro
+(`~/.kiro/skills`). Cline and Kiro get the skill only where their own folder
+(`.cline`, `.kiro`) is there already, in your home folder or, with
+`--project`, the current one; else the output says they were skipped, and
+`kongkow agent skill install --agent kiro` adds one by name. It sends nothing
+anywhere. Unlike Komando's installer it adds no guard hook. Kongkow stops an AI agent's command when
 its data folder is not your usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no
 flag lets it through). `version`, `schema` and the `--help` of a command
 still answer there. So do
