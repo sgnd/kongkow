@@ -36,9 +36,13 @@ jobs:
           (cd "$RUNNER_TEMP/old" && go build -o "$RUNNER_TEMP/kongkow-old" ./cmd/kongkow)
           scripts/rehearse-move.sh "$RUNNER_TEMP/kongkow-old" ./bin/kongkow
 
+  # A pull request, a push to main, and a v* tag: release.yml calls this file
+  # on the tag push, and a called workflow keeps the caller's event, so the
+  # scan reads the tag there. ci.yml has no tag trigger of its own, or every
+  # tag would run all of CI twice. workflow_dispatch has no range to scan.
   secret-scan:
     name: Secret scan
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -46,7 +50,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Secret scan of the pull request's commits
+          fetch-tags: true
+      - name: Secret scan of the new commits
         run: sh tools/secret-scan.sh
 
   cross:
