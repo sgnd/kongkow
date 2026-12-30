@@ -16,16 +16,22 @@ import (
 )
 
 // skillDirs are the folders each AI agent reads skills from: Claude Code
-// reads .claude/skills; Codex, Cursor and Gemini CLI read .agents/skills.
+// reads .claude/skills; Codex, Cursor, Gemini CLI and Factory read
+// .agents/skills (Factory beside its own .factory/skills); Cline reads
+// .cline/skills and Kiro .kiro/skills.
 var skillDirs = map[string]string{
 	"claude-code": ".claude/skills",
 	"codex":       ".agents/skills",
 	"cursor":      ".agents/skills",
 	"gemini-cli":  ".agents/skills",
+	"factory":     ".agents/skills",
+	"cline":       ".cline/skills",
+	"kiro":        ".kiro/skills",
 }
 
-// agentNames are the agents --agent takes, "all" aside.
-var agentNames = []string{"claude-code", "codex", "cursor", "gemini-cli"}
+// agentNames are the agents --agent takes, "all" aside; those that share a
+// folder stand together (skillPaths names each folder once).
+var agentNames = []string{"claude-code", "codex", "cursor", "gemini-cli", "factory", "cline", "kiro"}
 
 type skillFile struct {
 	Path   string   `json:"path"`
@@ -73,7 +79,7 @@ type skillFlags struct {
 }
 
 func (f *skillFlags) bind(c *cobra.Command) {
-	c.Flags().StringVar(&f.agent, "agent", "all", "claude-code, codex, cursor, gemini-cli or all")
+	c.Flags().StringVar(&f.agent, "agent", "all", "claude-code, codex, cursor, gemini-cli, factory, cline, kiro or all")
 	c.Flags().BoolVar(&f.project, "project", false, "the current folder instead of your home folder")
 }
 
@@ -108,7 +114,7 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, error) {
 	default:
 		return "", nil, out.Usage("--agent is one of %s or all, not %s", out.List(agentNames), out.Quote(f.agent))
 	}
-	dirs = slices.Compact(dirs) // codex, cursor and gemini-cli share one folder
+	dirs = slices.Compact(dirs) // codex, cursor, gemini-cli and factory share one folder
 	base, err := os.UserHomeDir()
 	if f.project {
 		base, err = os.Getwd()
@@ -132,10 +138,11 @@ func skillInstallCmd() *cobra.Command {
 	var f skillFlags
 	c := &cobra.Command{
 		Use:   "install",
-		Short: "Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI",
+		Short: "Write the Kongkow skill for Claude Code, Codex, Cursor, Gemini CLI, Factory, Cline and Kiro",
 		Long: `Writes the Kongkow skill (kongkow/SKILL.md) into the folders AI agents read
-skills from: .claude/skills (Claude Code) and .agents/skills (Codex, Cursor,
-Gemini CLI), in your home folder or, with --project, the current folder.
+skills from: .claude/skills (Claude Code), .agents/skills (Codex, Cursor,
+Gemini CLI, Factory), .cline/skills (Cline) and .kiro/skills (Kiro), in your
+home folder or, with --project, the current folder. --agent picks one.
 Each file it lists names the agents that read it. Then restart the agent.
 It writes only those files and sends nothing anywhere; a changed file is
 kept as .bak. An AI agent may run it with --project or --dry-run; the

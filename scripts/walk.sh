@@ -658,9 +658,11 @@ mkdir "$proj"
 in_proj() { (cd "$proj" && "$bin" "$@"); }
 step "agent skill install --project"
 run 0 in_proj agent skill install --project
-is '(.data.files | length) == 2 and ([.data.files[].action] | all(. == "created"))'
+is '(.data.files | length) == 4 and ([.data.files[].action] | all(. == "created"))'
 [ -f "$proj/.claude/skills/kongkow/SKILL.md" ] || fail "no .claude/skills/kongkow/SKILL.md"
 [ -f "$proj/.agents/skills/kongkow/SKILL.md" ] || fail "no .agents/skills/kongkow/SKILL.md"
+[ -f "$proj/.cline/skills/kongkow/SKILL.md" ] || fail "no .cline/skills/kongkow/SKILL.md"
+[ -f "$proj/.kiro/skills/kongkow/SKILL.md" ] || fail "no .kiro/skills/kongkow/SKILL.md"
 ok
 
 step "agent skill install --project again keeps no .bak"
@@ -688,7 +690,7 @@ ok
 step "agent skill install --dry-run in a scratch home writes nothing"
 mkdir "$work/scratch-home"
 run 0 env HOME="$work/scratch-home" USERPROFILE="$work/scratch-home" "$bin" agent skill install --dry-run
-is '.meta.dry_run == true and (.data.files | length) == 2 and ([.data.files[].action] | all(. == "created"))'
+is '.meta.dry_run == true and (.data.files | length) == 4 and ([.data.files[].action] | all(. == "created"))'
 [ -z "$(ls -A "$work/scratch-home")" ] || fail "a dry run wrote into the home folder"
 ok
 

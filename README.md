@@ -252,7 +252,7 @@ new commands.
 | `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
 | `config get / set / show` | Kongkow's own settings |
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
-| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow |
+| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow; Factory, Cline and Kiro come with v1.2.2 |
 | `version` | Version, output contract and home folder |
 | `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
 
@@ -293,7 +293,9 @@ kongkow agent skill uninstall          # remove what install wrote
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else; each file it lists names the agents that read
-it (since v1.2.1). It sends nothing anywhere. Unlike Komando's
+it (since v1.2.1). Two more folders, `~/.cline/skills` (Cline) and
+`~/.kiro/skills` (Kiro), and the name `factory` for `--agent` (Factory reads
+`~/.agents/skills`) come with v1.2.2. `--agent NAME` writes for one agent. It sends nothing anywhere. Unlike Komando's
 installer it adds no guard hook. Kongkow stops an AI agent's command when
 its data folder is not your usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no
 flag lets it through). `version`, `schema` and the `--help` of a command

@@ -1,7 +1,7 @@
 # Instructions for AI agents: using Kongkow
 
-Using Claude Code, Codex, Cursor or Gemini CLI? Prefer the skill under
-`skills/kongkow/`. For any other agent, copy this file into your project
+Using Claude Code, Codex, Cursor, Gemini CLI, Factory, Cline or Kiro?
+Prefer the skill under `skills/kongkow/`. For any other agent, copy this file into your project
 and set `KONGKOW_AGENT=1`.
 
 Kongkow never asks an agent or a script anything: give every argument and
@@ -42,7 +42,7 @@ flag on the command line.
 
 ## Commands
 
-- `kongkow agent skill install`: Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI
+- `kongkow agent skill install`: Write the Kongkow skill for Claude Code, Codex, Cursor, Gemini CLI, Factory, Cline and Kiro
 - `kongkow agent skill uninstall`: Remove what install wrote, and nothing else
 - `kongkow audit check`: Check that the audit chain was not changed; exit 1 with the first bad entry when it was
 - `kongkow audit export`: Save the audit log as JSON lines

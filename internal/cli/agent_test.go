@@ -15,6 +15,8 @@ func skillFiles(base string) []string {
 	return []string{
 		filepath.Join(base, ".claude", "skills", "kongkow", "SKILL.md"),
 		filepath.Join(base, ".agents", "skills", "kongkow", "SKILL.md"),
+		filepath.Join(base, ".cline", "skills", "kongkow", "SKILL.md"),
+		filepath.Join(base, ".kiro", "skills", "kongkow", "SKILL.md"),
 	}
 }
 
@@ -41,7 +43,7 @@ func TestSkillInstallHome(t *testing.T) {
 	freshCLI(t)
 	home := fakeHome(t)
 	env := runJSON(t, 0, "agent", "skill", "install")
-	if got := installActions(t, env); got != "created,created" {
+	if got := installActions(t, env); got != "created,created,created,created" {
 		t.Fatalf("actions = %s", got)
 	}
 	for _, p := range skillFiles(home) {
@@ -49,7 +51,7 @@ func TestSkillInstallHome(t *testing.T) {
 			t.Errorf("%s: err %v, content differs from the embedded skill", p, err)
 		}
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "unchanged,unchanged" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "unchanged,unchanged,unchanged,unchanged" {
 		t.Errorf("second run actions = %s", got)
 	}
 }
@@ -64,7 +66,7 @@ func TestSkillInstallKeepsOldCopy(t *testing.T) {
 	if err := os.WriteFile(p, []byte("my own notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "updated,created" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "install")); got != "updated,created,created,created" {
 		t.Fatalf("actions = %s", got)
 	}
 	if b, err := os.ReadFile(p + ".bak"); err != nil || string(b) != "my own notes" {
@@ -76,7 +78,7 @@ func TestSkillInstallDryRunWritesNothing(t *testing.T) {
 	freshCLI(t)
 	home := fakeHome(t)
 	env := runJSON(t, 0, "agent", "skill", "install", "--dry-run")
-	if got := installActions(t, env); got != "created,created" {
+	if got := installActions(t, env); got != "created,created,created,created" {
 		t.Errorf("plan = %s", got)
 	}
 	if entries, _ := os.ReadDir(home); len(entries) != 0 {
@@ -131,13 +133,13 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 	if err := os.WriteFile(claude+".bak", []byte("kept"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall", "--dry-run")); got != "removed,removed" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall", "--dry-run")); got != "removed,removed,removed,removed" {
 		t.Fatalf("dry run = %s", got)
 	}
 	if _, err := os.Stat(claude); err != nil {
 		t.Fatal("a dry run removed the skill")
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "removed,removed" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "removed,removed,removed,removed" {
 		t.Fatalf("uninstall = %s", got)
 	}
 	if _, err := os.Stat(claude + ".bak"); err != nil {
@@ -146,7 +148,7 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(agents)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the empty kongkow folder is still there: %v", err)
 	}
-	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "absent,absent" {
+	if got := installActions(t, runJSON(t, 0, "agent", "skill", "uninstall")); got != "absent,absent,absent,absent" {
 		t.Errorf("second uninstall = %s", got)
 	}
 }
@@ -274,7 +276,9 @@ func TestSkillFilesNameTheirAgents(t *testing.T) {
 		}
 		want := map[string]string{
 			skillFiles(home)[0]: "claude-code",
-			skillFiles(home)[1]: "codex,cursor,gemini-cli",
+			skillFiles(home)[1]: "codex,cursor,gemini-cli,factory",
+			skillFiles(home)[2]: "cline",
+			skillFiles(home)[3]: "kiro",
 		}
 		if len(got) != len(want) {
 			t.Errorf("%v: files %v", args, got)
@@ -291,9 +295,35 @@ func TestSkillFilesNameTheirAgents(t *testing.T) {
 	if code := executeArgs([]string{"agent", "skill", "install", "--dry-run", "-o", "text"}); code != 0 {
 		t.Fatalf("exit %d: %s", code, buf.String())
 	}
-	for _, w := range []string{"(read by claude-code)", "(read by codex, cursor, gemini-cli)"} {
+	for _, w := range []string{"(read by claude-code)", "(read by codex, cursor, gemini-cli, factory)", "(read by cline)", "(read by kiro)"} {
 		if !strings.Contains(buf.String(), w) {
 			t.Errorf("text lacks %q: %s", w, buf.String())
 		}
+	}
+}
+
+// --agent NAME writes the skill in the one folder that agent's own
+// documentation names, and nowhere else.
+func TestSkillInstallForEachAgent(t *testing.T) {
+	folders := map[string]string{
+		"claude-code": ".claude", "codex": ".agents", "cursor": ".agents", "gemini-cli": ".agents",
+		"factory": ".agents", "cline": ".cline", "kiro": ".kiro",
+	}
+	if len(folders) != len(agentNames) {
+		t.Errorf("agentNames holds %v; give each a folder here", agentNames)
+	}
+	for agent, folder := range folders {
+		t.Run(agent, func(t *testing.T) {
+			freshCLI(t)
+			home := fakeHome(t)
+			runJSON(t, 0, "agent", "skill", "install", "--agent", agent)
+			b, err := os.ReadFile(filepath.Join(home, folder, "skills", "kongkow", "SKILL.md"))
+			if err != nil || string(b) != skills.Kongkow {
+				t.Errorf("no skill in %s: %v", folder, err)
+			}
+			if entries, _ := os.ReadDir(home); len(entries) != 1 {
+				t.Errorf("--agent %s wrote %d folders", agent, len(entries))
+			}
+		})
 	}
 }
