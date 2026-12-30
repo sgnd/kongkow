@@ -53,7 +53,7 @@ Not proven live yet: the Threads, LinkedIn, Facebook Page and Instagram channels
 
 Upgrade note: the store moves from format 3 to 4 on the first command without `--dry-run`. Before the move Kongkow keeps a copy of the old store in `backup-before-v1-2-0/store.db` in the data folder. A `--dry-run` on an unmoved store is `MIGRATION_PENDING` and says how many items move. An older kongkow refuses the moved store with `STORE_NEWER`.
 
-Rollback: install v1.1.0 (`KONGKOW_VERSION=v1.1.0` with install.sh; with Homebrew or Scoop, uninstall that copy first), stop any scheduler, then put `backup-before-v1-2-0/store.db` back as `store.db` in the data folder. Posts, sends and channel changes made with v1.2.0 after the move are not in that copy.
+Rollback: install v1.1.0 (`KONGKOW_VERSION=v1.1.0` with install.sh; with Homebrew or Scoop, uninstall that copy first), stop any scheduler, then put `backup-before-v1-2-0/store.db` back as `store.db` in the data folder. Posts, sends and channel changes made with v1.2.0 after the move are not in that copy. A data folder that v1.2.0 created itself has no such copy: v1.1.0 cannot open it.
 
 ## v1.1.0 - 2026-12-24
 
