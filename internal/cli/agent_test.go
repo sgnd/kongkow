@@ -151,6 +151,35 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 	}
 }
 
+// uninstall also removes the skills and agent folders install made, while
+// they are empty, and leaves a folder that holds another file.
+func TestSkillUninstallRemovesEmptyFolders(t *testing.T) {
+	freshCLI(t)
+	home := fakeHome(t)
+	claude := skillFiles(home)[0]
+	runJSON(t, 0, "agent", "skill", "install")
+	other := filepath.Join(filepath.Dir(filepath.Dir(claude)), "other", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("not ours"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runJSON(t, 0, "agent", "skill", "uninstall")
+	if _, err := os.Stat(filepath.Join(home, ".agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the empty .agents folder is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(claude)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the empty kongkow folder is still there: %v", err)
+	}
+	if b, err := os.ReadFile(other); err != nil || string(b) != "not ours" {
+		t.Errorf("another skill was touched: %q, %v", b, err)
+	}
+	if _, err := os.Stat(home); err != nil {
+		t.Errorf("the home folder went: %v", err)
+	}
+}
+
 // Each file the skill commands name says which agents read it.
 func TestSkillFilesNameTheirAgents(t *testing.T) {
 	freshCLI(t)

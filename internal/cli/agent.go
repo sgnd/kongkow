@@ -173,8 +173,9 @@ func skillUninstallCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove what install wrote, and nothing else",
-		Long: `Removes kongkow/SKILL.md from the folders install writes to, and the kongkow
-folder when it is then empty. A .bak that install kept stays. An AI agent
+		Long: `Removes kongkow/SKILL.md from the folders install writes to, then the
+kongkow, skills and agent folders (such as .claude) while each is empty; a
+folder that holds anything else stays. A .bak that install kept stays. An AI agent
 may run it with --project or --dry-run; the home-wide uninstall is a
 person's. In a data folder other than ~/.kongkow an AI agent may run only
 --dry-run (OTHER_HOME).`,
@@ -201,8 +202,10 @@ person's. In a data folder other than ~/.kongkow an AI agent may run only
 	return depends(c)
 }
 
-// uninstallSkill removes the skill file at path, and its folder when that
-// is then empty. A link or a folder in its place is left alone.
+// uninstallSkill removes the skill file at path, then each folder install
+// could have made for it (kongkow, skills and the agent's folder, such as
+// .claude) while it is empty. It stops at the first folder that holds
+// anything. A link or a folder in the file's place is left alone.
 func uninstallSkill(path string, dryRun bool) (skillFile, error) {
 	f := skillFile{Path: path, Action: "removed"}
 	fi, err := os.Lstat(path)
@@ -221,8 +224,20 @@ func uninstallSkill(path string, dryRun bool) (skillFile, error) {
 	if err := os.Remove(path); err != nil {
 		return f, err
 	}
-	_ = os.Remove(filepath.Dir(path)) // only when empty
+	removeEmptyParents(path, 3)
 	return f, nil
+}
+
+// removeEmptyParents removes up to n folders above path, nearest first,
+// each only while it is empty: os.Remove refuses a folder that holds a file.
+func removeEmptyParents(path string, n int) {
+	dir := filepath.Dir(path)
+	for range n {
+		if os.Remove(dir) != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // installSkill writes the skill to path. A different old copy is kept as a
