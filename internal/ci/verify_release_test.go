@@ -49,7 +49,8 @@ func TestVerifyReleaseCoversEveryChannel(t *testing.T) {
 	yml := verifyYML(t)
 	for _, want := range []string{
 		"os: [ubuntu-latest, macos-latest]",
-		"channel: [install.sh, homebrew]",
+		"channel: [install.sh, homebrew, go install]",
+		"GOBIN=\"$bin\" go install \"github.com/sgnd/kongkow/cmd/kongkow@$TAG\"",
 		"brew install sgnd/tap/kongkow",
 		"runs-on: windows-latest",
 		"scoop bucket add sgnd https://github.com/sgnd/scoop-bucket",
@@ -62,6 +63,9 @@ func TestVerifyReleaseCoversEveryChannel(t *testing.T) {
 		if !strings.Contains(yml, want) {
 			t.Errorf("verify-release.yml lacks %q", want)
 		}
+	}
+	if !strings.Contains(readFile(t, "README.md"), "go install github.com/sgnd/kongkow/cmd/kongkow@") {
+		t.Error("the README does not name the go install channel that verify-release.yml checks")
 	}
 	// " |" ends the publish, so its dry run does not count as the publish
 	for _, cmd := range []string{"doctor", "channel file add local", "post create hello", "post publish hello --to local --dry-run", "post publish hello --to local |", "audit list"} {
