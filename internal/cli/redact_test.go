@@ -270,8 +270,13 @@ func TestErrorPrinterCutsLongText(t *testing.T) {
 			}
 		}
 	}
-	if e := toErr(errors.New("short answer")); e.Message != "short answer" {
-		t.Errorf("a short text changed: %q", e.Message)
+	// a short text passes the cut unchanged (toErr quotes outside text
+	// before the cut, as it always did)
+	if got := capText("short answer"); got != "short answer" {
+		t.Errorf("a short text changed: %q", got)
+	}
+	if e := toErr(errors.New("short answer")); strings.Contains(e.Message, "[cut: ") {
+		t.Errorf("a short error was cut: %q", e.Message)
 	}
 	if got := capText(strings.Repeat("a", maxErrText)); got != strings.Repeat("a", maxErrText) {
 		t.Error("a text of exactly the limit was cut")

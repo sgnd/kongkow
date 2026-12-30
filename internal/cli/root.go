@@ -279,7 +279,7 @@ func unknownCommand(parent *cobra.Command, word string) error {
 	hint := out.Said(out.UsageHint)
 	// every name starts with "", so an empty word gets no suggestion
 	if near := parent.SuggestionsFor(word); word != "" && len(near) > 0 {
-		hint = out.Sayf("did you mean `%s %s`? %s", parent.CommandPath(), near[0], hint)
+		hint = out.Sayf("did you mean `%s %s`? %s", commandLine(parent), near[0], hint)
 	}
 	return out.Errf(out.ExitUsage, "USAGE", hint, "unknown command %s for %s", out.Quote(word), commandLine(parent))
 }
