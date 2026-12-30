@@ -180,6 +180,76 @@ func TestSkillUninstallRemovesEmptyFolders(t *testing.T) {
 	}
 }
 
+// A skills folder that is a link, as a dotfile manager makes, is left
+// alone by uninstall: the link stays, and so does the other skill behind it.
+func TestSkillUninstallKeepsLinkedSkillsFolder(t *testing.T) {
+	freshCLI(t)
+	home := fakeHome(t)
+	target := t.TempDir()
+	other := filepath.Join(target, "other", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("not ours"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, ".claude", "skills")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	runJSON(t, 0, "agent", "skill", "install", "--agent", "claude-code")
+	runJSON(t, 0, "agent", "skill", "uninstall", "--agent", "claude-code")
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the skills link is gone or changed: %v", err)
+	}
+	if b, err := os.ReadFile(other); err != nil || string(b) != "not ours" {
+		t.Errorf("the other skill behind the link was touched: %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "kongkow")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the kongkow folder behind the link is still there: %v", err)
+	}
+}
+
+// The climb stops below base: base and the folders above it stay, also when
+// they are empty, and a link on the way stops it.
+func TestRemoveEmptyParentsStaysBelowBase(t *testing.T) {
+	top := t.TempDir()
+	base := filepath.Join(top, "base")
+	deep := filepath.Join(base, "a", "b", "c")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	removeEmptyParents(base, filepath.Join(deep, "SKILL.md"))
+	if _, err := os.Stat(filepath.Join(base, "a")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("empty folders under base stay: %v", err)
+	}
+	if _, err := os.Stat(base); err != nil {
+		t.Errorf("base was removed: %v", err)
+	}
+	// a path outside base removes nothing
+	outside := filepath.Join(top, "outside", "x")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	removeEmptyParents(base, filepath.Join(outside, "SKILL.md"))
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("a folder outside base was removed: %v", err)
+	}
+	// a link to an empty folder stays
+	empty := t.TempDir()
+	link := filepath.Join(base, "l")
+	if err := os.Symlink(empty, link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	removeEmptyParents(base, filepath.Join(link, "SKILL.md"))
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("a link was removed: %v", err)
+	}
+}
+
 // Each file the skill commands name says which agents read it.
 func TestSkillFilesNameTheirAgents(t *testing.T) {
 	freshCLI(t)

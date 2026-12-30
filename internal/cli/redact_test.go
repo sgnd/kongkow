@@ -276,6 +276,13 @@ func TestErrorPrinterCutsLongText(t *testing.T) {
 	if got := capText(strings.Repeat("a", maxErrText)); got != strings.Repeat("a", maxErrText) {
 		t.Error("a text of exactly the limit was cut")
 	}
+	// a bad byte before the cut stays, and the count is of the original
+	// bytes after the cut: 1 + 2*4096 bytes, cut back from 4096 to 4095
+	bad := "\xff" + strings.Repeat("é", maxErrText)
+	want := bad[:maxErrText-1] + " [cut: 4098 more bytes]"
+	if got := capText(bad); got != want {
+		t.Errorf("cut text ends %q, want %q", got[max(0, len(got)-40):], want[len(want)-40:])
+	}
 }
 
 // A command that fails with an error holding a token prints it without.

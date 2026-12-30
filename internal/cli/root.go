@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -403,10 +404,12 @@ func capText(s string) string {
 	if len(s) <= maxErrText {
 		return s
 	}
-	keep := strings.ToValidUTF8(s[:maxErrText], "")
-	// a character split by the cut leaves only its first bytes, which
-	// ToValidUTF8 drops whole
-	return keep + " [cut: " + strconv.Itoa(len(s)-len(keep)) + " more bytes]"
+	n := maxErrText
+	// step back to the start of the character the cut would split
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + " [cut: " + strconv.Itoa(len(s)-n) + " more bytes]"
 }
 
 func countOf(n int, singular string) out.Said {
