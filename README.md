@@ -268,10 +268,13 @@ kongkow agent skill uninstall          # remove what install wrote
 
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
-others), and nothing else. It sends nothing anywhere. Unlike Komando's
-installer it adds no guard hook. Kongkow stops an AI agent's command when its
-data folder is not your usual `~/.kongkow` (exit 6, and no flag lets it
-through). Run it again after an update: a changed file is kept as `.bak`.
+others), and nothing else; each file it lists names the agents that read
+it. It sends nothing anywhere. Unlike Komando's installer it adds no guard
+hook. Kongkow stops an AI agent's command when its data folder is not your
+usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no flag lets it through). Help,
+a usage error, `version` (or `--version`), `schema` and the skill
+commands' `--dry-run` still answer there. Run it again after an update: a
+changed file is kept as `.bak`.
 
 Some commands are a person's only: adding a credential or a networked
 channel, changing where a channel sends, renaming or removing a channel,

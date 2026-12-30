@@ -424,3 +424,19 @@ func TestAFailedAuditWriteIsSaid(t *testing.T) {
 	}
 	runJSON(t, 0, "post", "show", "p")
 }
+
+// kongkow --version is kongkow version: the same envelope, for an AI agent
+// in another home too.
+func TestVersionFlagIsVersion(t *testing.T) {
+	freshCLI(t)
+	want := runJSON(t, 0, "version")
+	got := runJSON(t, 0, "--version")
+	if got["command"] != "version" || fmt.Sprint(got["data"]) != fmt.Sprint(want["data"]) {
+		t.Errorf("--version gave %v, version gave %v", got, want)
+	}
+	asAgent(t, filepath.Join(t.TempDir(), ".kongkow"))
+	if env := runJSON(t, 0, "--version"); env["command"] != "version" {
+		t.Errorf("an agent's --version gave %v", env)
+	}
+	runJSON(t, out.ExitUsage, "list", "--version")
+}

@@ -118,6 +118,9 @@ system. Removing a post never touches what is already live on a network.
 | `--dry-run` | show what would change or be sent, write and send nothing |
 | `--yes` | a person confirmed an action that needs one |
 
+`kongkow --version` is `kongkow version`, the same output. It is the
+root's own flag, not a global one.
+
 `--reveal` is gone: no command shows a credential value.
 There is still no `--json`, `--quiet` or TUI.
 
