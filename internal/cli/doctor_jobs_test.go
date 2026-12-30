@@ -169,3 +169,19 @@ func TestDoctorNamesAMissingFolder(t *testing.T) {
 		t.Fatalf("doctor made %s: %v", outDir, err)
 	}
 }
+
+// A file channel has no credential: when its folder cannot be made,
+// doctor names the folder and how to give another.
+func TestDoctorPointsAtTheFolderOfAFileChannel(t *testing.T) {
+	st := stateWithItems(&store.Item{ID: "1", Channel: "m", Status: store.Pending})
+	st.Channels["m"].Dir = unwritableDir(t)
+	c := credentialChecks(context.Background(), st)
+	if len(c) != 1 || c[0].OK {
+		t.Fatalf("checks %+v", c)
+	}
+	d := string(c[0].Detail)
+	if strings.Contains(d, "credential KIND") || !strings.Contains(d, "cannot be made") || !strings.Contains(d, "kongkow-test") ||
+		!strings.Contains(d, "kongkow channel file edit NAME --dir DIR") {
+		t.Errorf("detail %s", d)
+	}
+}

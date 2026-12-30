@@ -196,3 +196,34 @@ func TestTestABrokenSymlinkFails(t *testing.T) {
 		t.Errorf("broken symlink: %v", err)
 	}
 }
+
+// A broken symlink higher up in the path stops the publish as one at its
+// end does: the test fails and names the link, and makes nothing.
+func TestTestABrokenSymlinkHigherUpFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a symlink needs rights on Windows")
+	}
+	base := t.TempDir()
+	gone := filepath.Join(base, "gone")
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(gone, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Join(link, "out"), filepath.Join(link, "a", "b")} {
+		r, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: dir}, nil)
+		if err == nil || !contains(err.Error(), link+" is a link to a path that does not exist") {
+			t.Errorf("%s: %+v %v", dir, r, err)
+		}
+	}
+	if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+		t.Errorf("the test made %s: %v", gone, err)
+	}
+
+	// a link to a folder that is there is no obstacle
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: filepath.Join(link, "out")}, nil); err != nil || !r.Missing {
+		t.Errorf("a link that works: %+v %v", r, err)
+	}
+}
