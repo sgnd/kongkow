@@ -75,8 +75,8 @@ To check a download by hand before you run it, see
 First take the agent skill out, as it lives outside Kongkow's folders:
 `kongkow agent skill uninstall` (and `kongkow agent skill uninstall
 --project` in each folder where you installed it with `--project`). It
-also removes the skill folders install made, while they are empty (since
-v1.2.1). If you run the scheduler under launchd or systemd, stop and
+also removes the `kongkow`, `skills` and agent folders above that file,
+each only while it is empty (since v1.2.1). If you run the scheduler under launchd or systemd, stop and
 remove that service ([docs/self-host.md](docs/self-host.md)). Then remove
 the binary the way you installed it:
 

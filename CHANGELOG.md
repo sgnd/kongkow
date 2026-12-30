@@ -23,7 +23,7 @@ Changed:
 - The error of a failed command is cut at 4096 bytes, after tokens are hidden, and says how much was left out. An error in `results[]` is not cut.
 - `agent skill uninstall` also removes the `kongkow`, `skills` and agent folders above the file (such as `.agents`), each only while it is empty. It stops at a linked folder.
 - `schedule show` text writes times in local time, as `schedule list` does, and leaves out `held_by` when it is `local`. JSON is the same.
-- `channel PROVIDER remove` text prints the fields `action` and `name`, like every other remove, where it printed `removed NAME`. JSON is the same.
+- `channel PROVIDER remove` text prints the fields `action` and `name`, where it printed `removed NAME`. JSON is the same.
 - `channel file add` and `channel file edit` read a quoted `~` or `~/x` in `--dir` as the home folder.
 
 Fixed:
