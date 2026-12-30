@@ -556,10 +556,9 @@ publish_check() {
   cmp -s "$(local_path "$(val '.data.results[0].path')")" "$2" || fail "the published file of $1 is not $2"
 }
 
-step "a body of 0 bytes"
-run 0 "$bin" post create empty --body ''
-printf '\n' >"$work/want"
-publish_check empty "$work/want"
+step "a post with no title, text or image is refused"
+run 2 "$bin" post create empty --body ''
+is '.error.code == "USAGE" and (.error.message | contains("needs a --title"))'
 ok
 
 step "a body of 1 MiB from stdin (--body-file -)"
@@ -597,7 +596,7 @@ for bad in 'my post' '😀' '../x' ''; do
 done
 step "no refused name was stored"
 run 0 "$bin" post list
-is '[.data.posts[].name] | sort == ["big", "empty", "fromfile", "hello"]'
+is '[.data.posts[].name] | sort == ["big", "fromfile", "hello"]'
 ok
 
 step "an Arabic body is published as typed"

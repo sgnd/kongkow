@@ -210,7 +210,48 @@ func scheduleListCmd() *cobra.Command {
 
 type itemView struct{ *store.Item }
 
-func (v itemView) Text(w *out.Lines) { w.Record(v.Item) }
+// Text is the item with every time in local time, as schedule list shows
+// it, and without held_by when it is local: an item this computer sends,
+// as every item is today, so it tells a person nothing. JSON keeps both
+// as they are.
+func (v itemView) Text(w *out.Lines) {
+	b, err := json.Marshal(v.Item)
+	var m map[string]any
+	if err != nil || json.Unmarshal(b, &m) != nil {
+		w.Record(v.Item)
+		return
+	}
+	if m["held_by"] == store.HeldLocal {
+		delete(m, "held_by")
+	}
+	localTimes(m)
+	w.Record(m)
+}
+
+// localTimes writes every time in v, a value read from JSON, in local
+// time: a string under the key at, or a key that ends in _at or _until.
+func localTimes(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, x := range t {
+			s, ok := x.(string)
+			if !ok {
+				localTimes(x)
+				continue
+			}
+			if k != "at" && !strings.HasSuffix(k, "_at") && !strings.HasSuffix(k, "_until") {
+				continue
+			}
+			if tm, err := time.Parse(time.RFC3339Nano, s); err == nil {
+				t[k] = tm.Local().Format(time.RFC3339)
+			}
+		}
+	case []any:
+		for _, x := range t {
+			localTimes(x)
+		}
+	}
+}
 
 func scheduleShowCmd() *cobra.Command {
 	return &cobra.Command{
@@ -440,7 +481,7 @@ for the same round.`,
 			return runScheduler(ctx, every)
 		},
 	}
-	c.Flags().DurationVar(&every, "every", time.Minute, "how long to wait between rounds")
+	c.Flags().DurationVar(&every, "every", time.Minute, "how long to wait between rounds, at least 10s")
 	c.Flags().BoolVar(&once, "once", false, "run one round and exit")
 	return c
 }

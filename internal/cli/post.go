@@ -42,7 +42,8 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	c.Flags().StringVar(&f.title, "title", "", "title")
 	c.Flags().StringVar(&f.body, "body", "", "the text of the post")
 	c.Flags().StringVar(&f.bodyFile, "body-file", "", "read the text from a file; - reads stdin; not with --body")
-	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there, and is kept as a full path")
+	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there, and is kept as a full path. "+
+		"A network checks each is a JPEG, PNG, GIF or WebP image before anything is sent; a folder channel takes any file and lists its path")
 	c.Flags().StringArrayVar(&f.alt, "alt", nil, "alt text, once per image, in --media order")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 	group := "put the post in this group"
@@ -96,6 +97,9 @@ func postCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if emptyPost(f.title, text, splitCSV(f.media)) {
+				return out.Usage("a post needs a --title, a text (--body or --body-file) or --media")
+			}
 			if err := checkPostText(f.title, text, splitCSV(f.media), f.alt, splitCSV(f.tags), &store.Post{}); err != nil {
 				return err
 			}
@@ -136,6 +140,15 @@ func postCreateCmd() *cobra.Command {
 	f.bind(c, false)
 	return c
 }
+
+// emptyPost reports whether a post with this title, text and media holds
+// nothing to send: no title, no text but spaces, no image.
+func emptyPost(title, text string, media []string) bool {
+	return strings.TrimSpace(title) == "" && strings.TrimSpace(text) == "" && len(media) == 0
+}
+
+// postEditFields are the flags of post edit that change something.
+var postEditFields = []string{"title", "body", "body-file", "media", "alt", "tags", "group", "for", "no-media"}
 
 // addName is names with name added, sorted, once.
 func addName(names []string, name string) []string {
@@ -200,6 +213,9 @@ func postEditCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
+			if !slices.ContainsFunc(postEditFields, changed) {
+				return out.Usage("nothing to change: give --title, --body, --body-file, --media, --alt, --tags, --group or --for")
+			}
 			text, err := readBody(cmd, &f)
 			if err != nil {
 				return err
@@ -242,6 +258,9 @@ func postEditCmd() *cobra.Command {
 				}
 				if changed("tags") {
 					p.Tags = splitCSV(f.tags)
+				}
+				if (changed("title") || changed("body") || changed("body-file") || changed("media")) && emptyPost(p.Title, p.Body, p.Media) {
+					return out.Usage("this would leave the post empty: keep a title, a text or an image")
 				}
 				if changed("group") {
 					if f.group != "" && s.Groups[f.group] == nil {
@@ -728,18 +747,20 @@ func (r publishResult) Text(w *out.Lines) {
 		line := out.Sayf("%s → %s  %s", store.ShowName(r.Post), store.ShowName(row.Channel), row.Status)
 		switch {
 		case row.URL != "":
-			line = out.Sayf("%s  %s", line, row.URL)
+			w.Linef("%s  %s", line, row.URL)
 		case row.Path != "":
-			line = out.Sayf("%s  %s", line, row.Path)
+			w.Linef("%s  %s", line, row.Path)
 		case row.Error != "":
-			line = out.Sayf("%s  %s", line, row.Error)
+			// whole: a long failure is not cut in the middle
+			w.Whole(line, row.Error)
 		case !row.At.IsZero():
-			line = out.Sayf("%s  %s  %s", line, row.ID, out.Time(row.At, "2006-01-02 15:04"))
+			w.Linef("%s  %s  %s", line, row.ID, out.Time(row.At, "2006-01-02 15:04"))
 		case row.Detail != "":
 			// a private Telegram chat: the message number is the proof
-			line = out.Sayf("%s  %s", line, row.Detail)
+			w.Linef("%s  %s", line, row.Detail)
+		default:
+			w.Linef("%s", line)
 		}
-		w.Linef("%s", line)
 		if row.Warning != "" {
 			w.Linef("  warning: %s", row.Warning)
 		}
@@ -773,7 +794,10 @@ length, images, alt text, its credential); one that fails stops the command
 and nothing is sent. --dry-run also runs each channel's own test (the check
 ` + "`channel PROVIDER test`" + ` runs: its credential and its connection) and
 sends nothing: a channel that fails its test is a failed row with its code,
-never would_publish, and the dry run exits as a publish would. Sending now goes to one channel after another and exits
+never would_publish, and the dry run exits as a publish would. A Bluesky
+test logs in, one call of Bluesky's login limit; a Threads or Instagram
+token that is due is not refreshed in a dry run. A person's dry run to a
+protected channel needs no --yes: the output says the send does. Sending now goes to one channel after another and exits
 0 only when every one succeeded; a partial result exits 5 and says which
 channels are done. A protected channel needs a person's --yes, and an AI
 agent cannot publish to one (experimental: Kongkow knows an agent only by
@@ -1048,6 +1072,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	if err != nil {
 		return row, err
 	}
+	again := sentBefore(st, p.Name, c.Name)
 	var chk *dest.Checked
 	old := earlier(st, p.Name, c.Name, now)
 	if old != nil && old.Parts[0].Status == store.PartUnknown {
@@ -1104,8 +1129,37 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return failedRow(row, p, c, pubErr)
 	}
 	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, res.Warning
+	if again {
+		row.Warning = joinWarnings(row.Warning, sentTwice)
+	}
 	audit("post publish", true, map[string]any{"name": p.Name, "channel": c.Name, "provider": c.Provider})
 	return row, nil
+}
+
+// sentTwice is the warning of a send of a post to a channel it went to
+// before: Kongkow sends it again when asked, and says so.
+const sentTwice = "this post went to this channel before; it is there twice now"
+
+// sentBefore reports whether post went to channel before: an item of the
+// two is done.
+func sentBefore(s *store.State, post, channel string) bool {
+	for _, it := range s.Items {
+		if it.Post == post && it.Channel == channel && it.Status == store.Done {
+			return true
+		}
+	}
+	return false
+}
+
+// joinWarnings is the warnings that are not empty, joined by "; ".
+func joinWarnings(ws ...string) string {
+	var kept []string
+	for _, w := range ws {
+		if w != "" {
+			kept = append(kept, w)
+		}
+	}
+	return strings.Join(kept, "; ")
 }
 
 // failedRow is row of a send of p to c that ended in err: waiting after a
@@ -1268,7 +1322,14 @@ func checkTargets(cmd *cobra.Command, s *store.State, names []string, p *store.P
 			return nil, err
 		}
 		if err := protectChannel(cmd, ch, doing); err != nil {
-			return nil, err
+			// a person's dry run sends nothing: it goes on, and the
+			// output says the send needs --yes (would_be_blocked,
+			// would_need); an agent is refused as it always is
+			var e *out.Error
+			if !g.dryRun || isAgent() || !errors.As(err, &e) {
+				return nil, err
+			}
+			out.P.WouldBlock(e)
 		}
 		if k.Thread && !dest.CanChain(ch.Provider) {
 			return nil, dest.NoChain(ch)
