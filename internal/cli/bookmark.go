@@ -1,6 +1,7 @@
 package cli
 
 import (
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -37,6 +38,9 @@ func bookmarkAddCmd() *cobra.Command {
 			if err := checkText("url", url, ""); err != nil {
 				return err
 			}
+			if err := checkLink(url, ""); err != nil {
+				return err
+			}
 			if err := f.check("", "", nil); err != nil {
 				return err
 			}
@@ -59,9 +63,23 @@ func bookmarkAddCmd() *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVar(&url, "url", "", "the link")
+	c.Flags().StringVar(&url, "url", "", "the link, with its scheme and host (https://example.com)")
 	f.bind(c)
 	return c
+}
+
+// checkLink refuses a --url that is not a link: it needs a scheme and a
+// host, such as https://example.com. A value equal to the one stored (an
+// older Kongkow took any text) can be set again.
+func checkLink(link, stored string) error {
+	if link == stored {
+		return nil
+	}
+	u, err := neturl.Parse(link)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return out.Usage("--url %s is not a link; give one with its scheme and host, such as https://example.com", link)
+	}
+	return nil
 }
 
 func bookmarkEditCmd() *cobra.Command {
@@ -89,6 +107,9 @@ func bookmarkEditCmd() *cobra.Command {
 					if err := checkText("url", url, b.URL); err != nil {
 						return err
 					}
+					if err := checkLink(url, b.URL); err != nil {
+						return err
+					}
 					b.URL = url
 				}
 				if changed("title") {
@@ -111,7 +132,7 @@ func bookmarkEditCmd() *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVar(&url, "url", "", "the link")
+	c.Flags().StringVar(&url, "url", "", "the link, with its scheme and host (https://example.com)")
 	f.bind(c)
 	return c
 }

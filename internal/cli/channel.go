@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -224,6 +225,15 @@ func setWhere(c *store.Channel, where string) error {
 		c.Visibility = where
 	case store.File:
 		if strings.TrimSpace(where) != "" {
+			// a quoted ~ reaches Kongkow as it is: it means the home
+			// folder, as a shell would make it, not a folder named ~
+			if where == "~" || strings.HasPrefix(where, "~/") {
+				home, err := os.UserHomeDir()
+				if err != nil {
+					return out.Usage("--dir %s starts with ~, and the home folder is not known; give the full path", where)
+				}
+				where = filepath.Join(home, where[1:])
+			}
 			full, err := filepath.Abs(where)
 			if err != nil {
 				return err
@@ -439,10 +449,18 @@ func channelAddCmd(p provider) *cobra.Command {
 
 type channelListResult struct {
 	Channels []*store.Channel `json:"channels"`
+	// provider is the provider listed, "" for every one: the empty list
+	// names the command that adds one of its channels
+	provider string
 }
 
 func (r channelListResult) Text(w *out.Lines) {
-	if len(r.Channels) == 0 {
+	switch {
+	case len(r.Channels) > 0:
+	case r.provider != "":
+		w.Linef("No %s channels yet. Add one with `kongkow channel %s add NAME`.", r.provider, r.provider)
+		return
+	default:
 		w.Fixed("No channels yet. Add one with `kongkow channel PROVIDER add NAME`.\n")
 		return
 	}
@@ -469,7 +487,7 @@ func channelListCmd(p provider) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			r := channelListResult{Channels: []*store.Channel{}}
+			r := channelListResult{Channels: []*store.Channel{}, provider: p.name}
 			for _, c := range st.SortedChannels() {
 				if c.Provider == p.name {
 					r.Channels = append(r.Channels, c)
@@ -692,8 +710,9 @@ func channelEditCmd(p provider) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "edit NAME",
 		Short: "Change some fields of a " + p.name + " channel",
-		Long: "Changes the fields given. Changing where posts go, the credential or --protected needs a person and --yes, " +
-			"and an AI agent cannot do it; the other fields of a protected channel need --yes.",
+		Long: "Changes the fields given. Changing where posts go (a folder channel's --dir too), the credential or --protected " +
+			"needs a person and --yes, and an AI agent cannot do it: each decides where every later post goes, and who can read it. " +
+			"The other fields of a protected channel need --yes.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -713,7 +732,7 @@ func channelEditCmd(p provider) *cobra.Command {
 			}
 			guarded := (p.field != "" && changed(p.field)) || changed("credential") || changed("protected")
 			if guarded {
-				if err := confirm(cmd, "changing where a channel sends posts, its credential or its protection"); err != nil {
+				if err := confirm(cmd, "changing where a channel sends posts, its credential or its protection (it decides where every later post goes)"); err != nil {
 					return err
 				}
 			}
@@ -947,8 +966,10 @@ type removedResult struct {
 	Cancelled []string `json:"cancelled"`
 }
 
+// Text is "action: removed" and "name: NAME", the shape of every other
+// remove, with the items it cancelled.
 func (r removedResult) Text(w *out.Lines) {
-	w.Linef("removed %s", store.ShowName(r.Name))
+	w.Fields(map[string]string{"action": r.Action, "name": r.Name})
 	if len(r.Cancelled) > 0 {
 		w.Linef("cancelled %s: %s", countOf(len(r.Cancelled), "scheduled item"), out.List(r.Cancelled))
 	}

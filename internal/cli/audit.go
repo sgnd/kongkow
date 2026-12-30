@@ -174,7 +174,11 @@ type auditCheckResult struct {
 }
 
 func (r auditCheckResult) Text(w *out.Lines) {
-	w.Linef("the audit chain of %s is whole", countOf(r.Entries, "entry"))
+	var word out.Said = "entries" // not countOf: it adds "s" to "entry"
+	if r.Entries == 1 {
+		word = "entry"
+	}
+	w.Linef("the audit chain of %d %s is whole", r.Entries, word)
 }
 
 func auditCheckCmd() *cobra.Command {
