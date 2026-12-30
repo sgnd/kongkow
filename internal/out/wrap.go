@@ -94,7 +94,8 @@ func tokens(text string) []string {
 // "mkdir /home/me/pos…: not a directory" (120 characters). So every quoted
 // value fits on one row of a terminal 40 columns wide or wider. JSON keeps
 // the whole value, the show commands write it whole on rows of their own
-// (Lines.Record), and so do errors, hints and warnings on stderr (errLine).
+// (Lines.Record), and so do errors, hints, warnings and notices on stderr
+// (errLine). Printer.Print says on stderr that a value was cut.
 func fit(line string) string {
 	var b strings.Builder
 	for i := 0; i < len(line); {
@@ -291,7 +292,7 @@ func labelled(label, text string, width int) string {
 const rowMark = "  | "
 
 // errLine is label and text as one message of kongkow's on stderr (an
-// error, a hint, a warning), wrapped at width. A quoted value too wide for
+// error, a hint, a warning, a notice), wrapped at width. A quoted value too wide for
 // a row is shown whole, not cut: the message breaks before its opening
 // quote, and the rest goes on rows that each start with rowMark, so the
 // person reads the whole reason and no row starts with text from inside

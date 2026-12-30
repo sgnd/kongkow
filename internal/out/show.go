@@ -290,10 +290,11 @@ func escape(s string, keepTab bool) string {
 }
 
 // Notef writes one line to w, stderr: Sayf's text with every character
-// that is not printable escaped and a long value cut (see fit), wrapped at
-// the width of stderr. The scheduler's NOTICE lines go through it.
+// that is not printable escaped, wrapped at the width of stderr. A long
+// value is shown whole, on marked rows at a terminal, as in an error
+// (errLine). The scheduler's NOTICE lines go through it.
 func Notef(w io.Writer, format string, a ...any) {
-	_, _ = io.WriteString(w, Wrap(fit(oneLine(string(Sayf(format, a...)))), 0, StderrWidth())+"\n")
+	_, _ = io.WriteString(w, errLine("", oneLine(string(Sayf(format, a...))), StderrWidth())+"\n")
 }
 
 // Prompt writes text, a constant, to stderr as it is: the start of a line
