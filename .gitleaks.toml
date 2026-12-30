@@ -1,0 +1,17 @@
+# Settings for the secret scan in CI (tools/secret-scan.sh, gitleaks 8.30.1): the default rules, plus the test files
+# below. Each holds only made-up tokens that the tests send to a local httptest server; none is a real credential.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up tokens in tests"
+paths = [
+  # fbToken "FBPAGETOKEN0123456789abc": a fake Facebook Page token for the httptest server.
+  '''^internal/dest/facebook_test\.go$''',
+  # igToken "IGLONGLIVEDTOKEN0123456789" and fake conversation and message ids for the httptest server.
+  '''^internal/dest/instagram_test\.go$''',
+  # liToken "LINKEDINMEMBERTOKEN0123456789": a fake LinkedIn member token for the httptest server.
+  '''^internal/dest/linkedin_test\.go$''',
+  # thToken "THLONGLIVEDTOKEN0123456789": a fake Threads token for the httptest server.
+  '''^internal/dest/threads_test\.go$''',
+]
