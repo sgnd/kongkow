@@ -14,7 +14,7 @@ type setting struct {
 	key     string
 	def     string
 	safety  bool // turning it off weakens a protection: a person only, with --yes
-	meaning string
+	meaning out.Said
 	get     func(store.Settings) string
 	set     func(*store.Settings, string) error
 }
@@ -70,6 +70,16 @@ func settingOf(key string) (setting, error) {
 	return setting{}, out.Usage("setting %s is not one of %s", out.Quote(key), out.List(keys))
 }
 
+// meaningOf is the explanation of the setting named key, kongkow's own text.
+func meaningOf(key string) out.Said {
+	for _, s := range settings {
+		if s.key == key {
+			return s.meaning
+		}
+	}
+	return ""
+}
+
 func configCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "config",
@@ -103,7 +113,7 @@ func configGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.P.Print("config get", settingRow{s.key, s.get(st.Settings), s.def, s.safety, s.meaning}, nil)
+			out.P.Print("config get", settingRow{s.key, s.get(st.Settings), s.def, s.safety, string(s.meaning)}, nil)
 			return nil
 		},
 	}
@@ -142,7 +152,7 @@ func configSetCmd() *cobra.Command {
 				entry = auditAlways
 			}
 			entry("config set", true, map[string]any{"key": s.key, "value": value})
-			out.P.Print("config set", settingRow{s.key, value, s.def, s.safety, s.meaning}, nil)
+			out.P.Print("config set", settingRow{s.key, value, s.def, s.safety, string(s.meaning)}, nil)
 			return nil
 		},
 	}
@@ -161,7 +171,8 @@ func (r configShowResult) Text(w *out.Lines) {
 		if def == "" {
 			def = "unset"
 		}
-		w.Linef("%s = %s  (default %s): %s", s.Key, s.Value, def, s.Meaning)
+		// the meaning is kongkow's own text: shown whole, not quoted and cut
+		w.Linef("%s = %s  (default %s): %s", s.Key, s.Value, def, meaningOf(s.Key))
 	}
 	// whole: the notice of the move names its backup from the home folder
 	w.Record(map[string]string{"home": r.Home, "store": r.Store})
@@ -179,7 +190,7 @@ func configShowCmd() *cobra.Command {
 			}
 			r := configShowResult{Home: store.Home(), Store: store.DBPath()}
 			for _, s := range settings {
-				r.Settings = append(r.Settings, settingRow{s.key, s.get(st.Settings), s.def, s.safety, s.meaning})
+				r.Settings = append(r.Settings, settingRow{s.key, s.get(st.Settings), s.def, s.safety, string(s.meaning)})
 			}
 			out.P.Print("config show", r, nil)
 			return nil

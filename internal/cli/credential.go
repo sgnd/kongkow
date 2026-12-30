@@ -456,6 +456,9 @@ type credentialRow struct {
 
 type credentialListResult struct {
 	Credentials []credentialRow `json:"credentials"`
+	// kind is the kind listed, "" for every one: the empty list names the
+	// command that adds one of that kind
+	kind string
 }
 
 // forWhat says where a credential may be sent.
@@ -484,7 +487,15 @@ func credentialLine(r credentialRow) out.Said {
 }
 
 func (r credentialListResult) Text(w *out.Lines) {
-	if len(r.Credentials) == 0 {
+	switch {
+	case len(r.Credentials) > 0:
+	case r.kind == vault.Password:
+		w.Fixed("No passwords yet. A person adds a Bluesky handle and app password with `kongkow credential password add NAME --user HANDLE`.\n")
+		return
+	case r.kind == vault.Token:
+		w.Fixed("No tokens yet. A person adds one with `kongkow credential token add NAME --provider telegram`.\n")
+		return
+	default:
 		w.Fixed("No credentials yet. A person adds one with `kongkow credential token add NAME --provider telegram`.\n")
 		return
 	}
@@ -540,7 +551,7 @@ func credentialListCmd(kind string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.P.Print(command, credentialListResult{Credentials: rows}, nil)
+			out.P.Print(command, credentialListResult{Credentials: rows, kind: kind}, nil)
 			return nil
 		},
 	}

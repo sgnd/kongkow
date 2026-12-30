@@ -123,6 +123,18 @@ func markRows(b *strings.Builder, text string, width int) {
 	b.WriteByte('\n')
 }
 
+// Whole writes head and then v, a value from outside: on the same line
+// after two spaces when it is short, or whole on rows of its own after
+// head, each starting with "  | ", escaped as Show escapes it but not cut.
+func (w *Lines) Whole(head Said, v string) {
+	if cols(Show(v)) > maxValue {
+		w.line(head)
+		w.entries = append(w.entries, entry{wholeText, v})
+		return
+	}
+	w.line(Sayf("%s  %s", head, v))
+}
+
 func (w *Lines) line(text Said) { w.entries = append(w.entries, entry{textLine, string(text)}) }
 
 func (w *Lines) writeAny(v any, indent string, whole bool) {
