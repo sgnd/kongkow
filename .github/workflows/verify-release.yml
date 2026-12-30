@@ -163,6 +163,10 @@ jobs:
           if [ -f "$backup" ]; then
             cp "$backup" "$KONGKOW_HOME/store.db"
             echo "restored the store kept by $TAG"
+          else
+            # no format change: the release before also opens the store this release wrote in "First commands"
+            KONGKOW_HOME="$RUNNER_TEMP/home" "$old/kongkow" post show hello | jq -e '.ok' >/dev/null
+            KONGKOW_HOME="$RUNNER_TEMP/home" "$old/kongkow" audit list --limit 10 | jq -e '.ok' >/dev/null
           fi
           "$old/kongkow" post show hello | jq -e '.ok' >/dev/null
           "$old/kongkow" audit list --limit 10 | jq -e '.ok' >/dev/null
