@@ -23,7 +23,7 @@ func TestErrorPrinterHidesBeforeItCuts(t *testing.T) {
 	noToken(t, "short", e.Message)
 
 	// the limit falls just after the bot's number starts
-	long := strings.Repeat("a", maxErrText-6) + " /bot" + fakeBotToken + "/" + strings.Repeat("b", 5000)
+	long := strings.Repeat("a", maxErrText-7) + " /bot" + fakeBotToken + "/" + strings.Repeat("b", 5000)
 	e = toErr(errors.New(long))
 	if !strings.Contains(e.Message, "[cut: ") {
 		t.Fatalf("a long text was not cut: %d bytes", len(e.Message))

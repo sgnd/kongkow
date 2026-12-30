@@ -13,21 +13,22 @@ Added:
 - A mistyped subcommand names the close one: `kongkow post creat` says "did you mean `kongkow post create`?".
 - `agent skill install` and `uninstall` name the agents that read each file: `files[].agents` in JSON, `(read by ...)` in text.
 - [docs/credentials.md](docs/credentials.md) says step by step where a Telegram bot token and chat ID, a Mastodon access token and a Bluesky app password come from.
-- `post publish` warns when a post already went to that channel.
+- After a send, `post publish` warns when the post had already gone to that channel. A dry run and a thread chain of two or more parts do not say so.
 
 Changed:
 
 - `post create` refuses a post with no title, no text and no image, and `post edit` refuses an edit that would leave one so, or that names nothing to change (`USAGE`, exit 2).
 - `bookmark add` and `bookmark edit` take only `http` and `https` links with a host (`USAGE`, exit 2). A link stored before can stay.
 - A person's `post publish --dry-run` to a protected channel goes on without `--yes`, and the output says that the send needs it. An AI agent is stopped as before.
-- Every error text is cut at 4096 bytes, after tokens are hidden, and says how much was left out.
-- `agent skill uninstall` also removes the folders install made, while they are empty. It stops at a linked folder.
-- `schedule show` text writes times in local time, as `schedule list` does. JSON stays in UTC.
+- The error of a failed command is cut at 4096 bytes, after tokens are hidden, and says how much was left out. An error in `results[]` is not cut.
+- `agent skill uninstall` also removes the `kongkow`, `skills` and agent folders above the file (such as `.agents`), each only while it is empty. It stops at a linked folder.
+- `schedule show` text writes times in local time, as `schedule list` does, and leaves out `held_by` when it is `local`. JSON is the same.
+- `channel PROVIDER remove` text prints the fields `action` and `name`, like every other remove, where it printed `removed NAME`. JSON is the same.
 - `channel file add` and `channel file edit` read a quoted `~` or `~/x` in `--dir` as the home folder.
 
 Fixed:
 
-- In another data folder, a command group without a verb, a mistyped subcommand, and the skill commands' `--dry-run` answered `OTHER_HOME`. They now give help, a usage error and the dry run.
+- For an AI agent in another data folder, a command group without a verb, a mistyped subcommand, and the skill commands' `--dry-run` answered `OTHER_HOME`. They now give help, a usage error and the dry run.
 - A failed row of `post publish`, and the meanings in `config show`, are shown whole instead of cut in the middle.
 - An empty `channel PROVIDER list` or `credential KIND list` names its own add command, and `audit check` says "45 entries".
 - The README named too few scopes for a Mastodon token: it also needs `profile`, and `write:media` for images.
