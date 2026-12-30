@@ -101,6 +101,19 @@ uploads the per-mutant report. A job prints `LIVED>0` when mutants lived
 or timed out; that does not fail it. To see which mutants lived, re-run that
 one file locally with gremlins v0.5.0 and keep the report private.
 
+## Budgets
+
+The workflow [`budgets.yml`](.github/workflows/budgets.yml) runs
+[`scripts/budgets.sh`](scripts/budgets.sh) on every pull request: it builds
+the release archives with `make dist` and fails when an archive passes its
+size limit, or when the median start time of `kongkow version` passes its
+limit. The limits, and how they were set, are in
+[`budgets.conf`](budgets.conf). To check a tag against them:
+
+```bash
+gh workflow run budgets.yml -f ref=v1.2.0
+```
+
 ## Add or change a command
 
 Commands live in `internal/cli/`. Print results only via `out.P.Print`. Never
