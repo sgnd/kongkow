@@ -230,6 +230,7 @@ did not resend them, and the tests pin that.
 | Lookup: absent | A person's `--resume` sends it again; an agent stops with `CONFIRM_REQUIRED` | A text match can miss a post the network changed, so only a person accepts that risk |
 | Lookup: several match, an own post in the window whose ID does not read, incomplete, before settle time, or the read fails | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
 | No handle, no lookup (LinkedIn, Telegram) | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
+| The post changed since the send | `CONFIRM_REQUIRED`, no check | the person looks, then publishes again with `--yes`; the changed post goes as a new one, and the result warns that the text sent before may be live too |
 
 The scheduler only reads: it runs reads by handle and lookups, acts only
 on "found", and never sends again, by handle or otherwise. This is the

@@ -128,6 +128,10 @@ func Prepare(d *store.Channel, name string, p *store.Part, item string, now time
 	return nil
 }
 
+// containerUnsaved is the warning of a post whose container could not be
+// saved before the post went out.
+const containerUnsaved = "posted, but Kongkow could not save the container before the post went out; look at the data folder's disk space and rights"
+
 // SendOnce sends c to d as part p of item: it gives the part its handle,
 // saves it as sending, sends it with send, and saves the outcome. save
 // keeps the part as it is; a failed save before the send stops it, so
@@ -143,6 +147,7 @@ func SendOnce(d *store.Channel, c Content, p *store.Part, item string, save func
 	}
 	l.RKey, l.Key, l.Path = p.RKey, p.Key, p.Path
 	c.Link = &l
+	var unsaved bool // the last save of the container did not work
 	if d.Provider == store.Threads || d.Provider == store.Instagram {
 		c.Resume = p.Ref
 		c.Prepared = func(ref string) {
@@ -152,7 +157,9 @@ func SendOnce(d *store.Channel, c Content, p *store.Part, item string, save func
 					p.HandleAt = chainNow().UTC()
 				}
 			}
-			_ = save() // the container is kept for a check or a resend
+			// the container is kept for a check or a resend; one that
+			// cannot be kept does not stop the send, and the result says so
+			unsaved = save() != nil
 		}
 	}
 	p.Status, p.Error = store.PartSending, ""
@@ -185,6 +192,9 @@ func SendOnce(d *store.Channel, c Content, p *store.Part, item string, save func
 	p.Status, p.RemoteID, p.CID, p.URL = store.PartSent, res.RemoteID, res.CID, res.URL
 	if res.Path != "" {
 		p.Path = res.Path
+	}
+	if unsaved {
+		res.Warning = joinWarning(res.Warning, containerUnsaved)
 	}
 	return res, save()
 }

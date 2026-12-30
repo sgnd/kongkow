@@ -520,3 +520,26 @@ func (s *social) account() string {
 	}
 	return s.accountID
 }
+
+// A Threads container that could not be saved does not stop the chain,
+// and the result says so, once.
+func TestChainWarnsOfAnUnsavedContainer(t *testing.T) {
+	g := newGraph(t)
+	sv := saver{failAt: 2} // save 1: part 1 sending; save 2: its container
+	res, err := PublishChain(t.Context(), thChannel(), Content{Name: "essay"}, []string{"a 1/2", "b 2/2"}, partsOf(2), nil, "sch_1", sv.save, freshToken())
+	if err != nil || len(g.containers()) != 2 {
+		t.Fatalf("%v, %d containers", err, len(g.containers()))
+	}
+	if strings.Count(res.Warning, containerUnsaved) != 1 {
+		t.Fatalf("warning %q", res.Warning)
+	}
+	if statuses(sv.last()) != "sent,sent" {
+		t.Fatalf("saved %s", statuses(sv.last()))
+	}
+
+	newGraph(t)
+	res, err = PublishChain(t.Context(), thChannel(), Content{Name: "essay"}, []string{"a 1/2", "b 2/2"}, partsOf(2), nil, "sch_1", (&saver{}).save, freshToken())
+	if err != nil || strings.Contains(res.Warning, containerUnsaved) {
+		t.Fatalf("every save worked: %+v %v", res, err)
+	}
+}
