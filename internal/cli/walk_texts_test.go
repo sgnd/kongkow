@@ -259,8 +259,8 @@ func TestPostEditWithNothingToChange(t *testing.T) {
 // A bookmark's --url is a link: it has a scheme and a host.
 func TestABookmarkNeedsALink(t *testing.T) {
 	setupJobs(t)
-	for _, bad := range []string{"not a url", "example.com", "https://", "/a/path"} {
-		if m := errMessage(runJSON(t, out.ExitUsage, "bookmark", "add", "b", "--url", bad)); !strings.Contains(m, "is not a link") {
+	for _, bad := range []string{"not a url", "example.com", "https://", "/a/path", "javascript://x", "file://host/etc", "ftp://example.com"} {
+		if m := errMessage(runJSON(t, out.ExitUsage, "bookmark", "add", "b", "--url", bad)); !strings.Contains(m, "is not a web link") {
 			t.Errorf("%q: %s", bad, m)
 		}
 	}

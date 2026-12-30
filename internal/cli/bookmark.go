@@ -68,16 +68,16 @@ func bookmarkAddCmd() *cobra.Command {
 	return c
 }
 
-// checkLink refuses a --url that is not a link: it needs a scheme and a
-// host, such as https://example.com. A value equal to the one stored (an
+// checkLink refuses a --url that is not a web link: it needs http or https
+// and a host, such as https://example.com. A value equal to the one stored (an
 // older Kongkow took any text) can be set again.
 func checkLink(link, stored string) error {
 	if link == stored {
 		return nil
 	}
 	u, err := neturl.Parse(link)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return out.Usage("--url %s is not a link; give one with its scheme and host, such as https://example.com", link)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return out.Usage("--url %s is not a web link; give one with https:// or http:// and a host, such as https://example.com", link)
 	}
 	return nil
 }
