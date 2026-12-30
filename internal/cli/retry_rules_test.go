@@ -230,3 +230,92 @@ func TestRunWaitingReportsTheEnd(t *testing.T) {
 		t.Fatalf("audit: exit %d: %s", code, got)
 	}
 }
+
+// The claim of a retry reads the item again: one that a scheduler round
+// sent since, and that waits anew, is not sent before its new time.
+func TestTheRetryClaimChecksTheWaitAgain(t *testing.T) {
+	s := slowHome(t)
+	s.slow = 1
+	run(t, out.ExitRemote, "post", "publish", "n1", "--to", "tg")
+	id := itemOn(t, "tg").ID
+	passWait(t, id)
+	read := itemOn(t, "tg") // what the retry read: its wait has passed
+	if err := store.Update(func(st *store.State) error {
+		st.Items[id].Parts[0].WaitUntil = time.Now().Add(time.Hour).UTC()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var e *out.Error
+	if err := claimRetry(id, read); !errors.As(err, &e) || e.Code != "QUOTA_REACHED" || e.WaitUntil.IsZero() {
+		t.Fatalf("a new wait: %v", err)
+	}
+	if got := statusOf(t, id); got != store.Waiting {
+		t.Fatalf("item is %s", got)
+	}
+	passWait(t, id)
+	if err := claimRetry(id, read); err != nil {
+		t.Fatal(err)
+	}
+	if got := statusOf(t, id); got != store.Running {
+		t.Fatalf("item is %s", got)
+	}
+}
+
+// Two retries after the cap: one sent the item and lost its answer, so
+// the claim of the other finds a failed item that may be live, and leaves
+// it as it is.
+func TestTheRetryClaimLeavesALostSend(t *testing.T) {
+	slowHome(t)
+	run(t, 0, "post", "publish", "n1", "--to", "tg")
+	id := itemOn(t, "tg").ID
+	set := func(p store.Part) {
+		t.Helper()
+		if err := store.Update(func(st *store.State) error {
+			st.Items[id].Status, st.Items[id].Parts = store.Failed, []store.Part{p}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(store.Part{N: 1, Status: store.PartFailed, Waits: dest.WaitsCap})
+	read := itemOn(t, "tg")
+	set(store.Part{N: 1, Status: store.PartUnknown})
+	var e *out.Error
+	if err := claimRetry(id, read); !errors.As(err, &e) || e.Code != "SCHEDULE_NOT_PENDING" {
+		t.Fatalf("claim: %v", err)
+	}
+	if it := itemOn(t, "tg"); it.Status != store.Failed || it.Parts[0].Status != store.PartUnknown {
+		t.Fatalf("item %s, part %+v", it.Status, it.Parts[0])
+	}
+}
+
+// A person's retry after the cap sends a Mastodon part with a new key, as
+// a waiting part goes: the refused key is not used again.
+func TestARetryAfterTheCapTakesANewMastodonKey(t *testing.T) {
+	s := slowHome(t)
+	var keys []string
+	stub := publish
+	publish = func(ctx context.Context, c *store.Channel, content dest.Content) (*dest.Result, error) {
+		keys = append(keys, content.Link.Key)
+		return stub(ctx, c, content)
+	}
+	s.slow = dest.WaitsCap
+	run(t, out.ExitRemote, "post", "publish", "n1", "--to", "toot")
+	id := itemOn(t, "toot").ID
+	for i := 2; i <= dest.WaitsCap; i++ {
+		passWait(t, id)
+		run(t, out.ExitRemote, "schedule", "retry", id)
+	}
+	if it := itemOn(t, "toot"); it.Status != store.Failed {
+		t.Fatalf("item is %s at the cap", it.Status)
+	}
+	run(t, 0, "schedule", "retry", id)
+	if len(keys) != dest.WaitsCap+1 {
+		t.Fatalf("%d sends", len(keys))
+	}
+	last, refused := keys[len(keys)-1], keys[len(keys)-2]
+	if last == "" || last == refused {
+		t.Fatalf("the refused key %q went out again as %q", refused, last)
+	}
+}

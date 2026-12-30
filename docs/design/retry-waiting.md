@@ -94,7 +94,8 @@ reading) is a lost answer and stays `unknown`, as today (`dialOrLost`,
 | Telegram `ok: false` with `parameters.retry_after` | yes |
 | Meta error codes 4, 17, 32, 613, 80001, 80002 (Graph, Facebook, Instagram), 341 (Threads) | yes |
 | Instagram subcode 2207042 (publishing limit for 24 hours) | yes |
-| A 5xx without `Retry-After`, any other 4xx | no: `failed` as today |
+| One of these Meta codes at any HTTP status but a 2xx, a 5xx without `Retry-After` included, when the body was read in full | yes: the code says it, not the status |
+| A 5xx without `Retry-After` and without such a code, any other 4xx | no: `failed` as today |
 | Instagram subcode 2207051 (activity restricted) | no: a restriction a person must look at |
 
 ### Per network
@@ -170,7 +171,7 @@ Handles on the next send:
 | Channel | Handle on the next send |
 |---|---|
 | Bluesky | the same `rkey` (the refused create made nothing; a repeat with the same key cannot make two) |
-| Mastodon | a new `Idempotency-Key` and a new `HandleAt`: what a server keeps for a key whose send it refused is not described, so the refused key is not reused |
+| Mastodon | a new `Idempotency-Key` and a new `HandleAt`: what a server keeps for a key whose send it refused is not described, so the refused key is not reused, by the scheduler, by `schedule retry`, or by a person's retry after the cap |
 | Threads, Instagram | the saved container while it lives (24 hours from `HandleAt`); after that a new one. A throttle on `threads_publish` or `media_publish` left the container unpublished |
 | Folder, Telegram, LinkedIn, Facebook | none |
 
@@ -197,7 +198,7 @@ The wait of a channel is read from its waiting items (the latest
 |---|---|---|
 | Item state | `schedule retry` takes a `waiting` item, and a `failed` item that ended on a slow-down at the cap: its last part (the first not `sent`) is `failed` with `waits` at 5 or more. `waits` is cleared by any other outcome, so it marks only a slow-down ending | `SCHEDULE_NOT_PENDING` for `pending`, `done`, `cancelled`, `running`, and for every other `failed` item (a refused token, a wrong text, a part `not_sent`) |
 | A lost answer | An item whose last part is `unknown` is never retried; this check runs before the item state check | `CONFIRM_REQUIRED`, hint `post publish NAME --to CHANNEL --resume` |
-| Too early | `wait_until` not yet passed | `QUOTA_REACHED`, hint with the time; the item stays waiting |
+| Too early | `wait_until` not yet passed; checked again in the store write that claims the item, as a scheduler round may have left a new wait since | `QUOTA_REACHED`, hint with the time; the item stays waiting |
 | Changed post | The post's digest differs from `sent_digest` (single post) or `parts_digest` (chain) | `CONFIRM_REQUIRED`, as `--resume` |
 | Protected channel | The item's `approved` digest must still match, as the scheduler checks today (`unapproved`). A send-now to a protected channel (a person's `post publish --yes` with no time flag) records `approved` on its item too, as `addItems` does for `--at`; today only `addItems` and `schedule edit` set it, so a waiting send-now would fail the scheduler's check | `PROTECTED_CHANNEL` |
 | Quota pre-checks | The Threads quota read, the LinkedIn day count and the Facebook and Instagram usage run again before the retry, as before any send | `QUOTA_REACHED`, the item stays waiting with the new time |
