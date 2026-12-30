@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/sgnd/kongkow/internal/out"
 	"github.com/sgnd/kongkow/internal/store"
@@ -132,5 +135,39 @@ func TestAgentSkillDryRunInOtherHome(t *testing.T) {
 		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 			t.Errorf("%s: %d entries written", dir, len(entries))
 		}
+	}
+}
+
+// A group whose run is only the one nouns gives it needs no home; a group
+// that has a run of its own keeps that run and still meets the guard.
+func TestGroupWithOwnRunMeetsGuard(t *testing.T) {
+	asAgent(t, filepath.Join(t.TempDir(), ".kongkow"))
+	t.Setenv("KONGKOW_HOME", filepath.Join(t.TempDir(), "elsewhere"))
+	store.Close()
+	t.Cleanup(store.Close)
+
+	ownRan := false
+	own := func(*cobra.Command, []string) error { ownRan = true; return nil }
+	leaf := func() *cobra.Command { return &cobra.Command{Use: "leaf", RunE: own} }
+	root := &cobra.Command{Use: "kongkow"}
+	plain := &cobra.Command{Use: "plain"}
+	plain.AddCommand(leaf())
+	runs := &cobra.Command{Use: "runs", RunE: own}
+	runs.AddCommand(leaf())
+	root.AddCommand(plain, runs)
+	nouns(root)
+
+	if !usesNoHome(plain) || guardHome(plain) != nil {
+		t.Error("a group with only its help should need no home")
+	}
+	if usesNoHome(runs) {
+		t.Error("a group with its own run was let past the home guard")
+	}
+	var e *out.Error
+	if err := guardHome(runs); !errors.As(err, &e) || e.Code != "OTHER_HOME" {
+		t.Fatalf("guard on a group with its own run: %v", err)
+	}
+	if err := runs.RunE(runs, nil); err != nil || !ownRan {
+		t.Errorf("nouns replaced the group's own run: %v, ran %v", err, ownRan)
 	}
 }

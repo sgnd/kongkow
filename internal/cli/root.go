@@ -271,16 +271,16 @@ func usageOnArgs(c *cobra.Command) {
 	}
 }
 
-// unknownCommand is the usage error for word, which is no command of the
-// root. The word is outside text, quoted; a command it is close to is named in
-// the hint.
-func unknownCommand(root *cobra.Command, word string) error {
+// unknownCommand is the usage error for word, which is no command of
+// parent. The word is outside text, quoted; a command it is close to is
+// named in the hint.
+func unknownCommand(parent *cobra.Command, word string) error {
 	hint := out.Said(out.UsageHint)
 	// every name starts with "", so an empty word gets no suggestion
-	if near := root.SuggestionsFor(word); word != "" && len(near) > 0 {
-		hint = out.Sayf("did you mean `kongkow %s`? %s", near[0], hint)
+	if near := parent.SuggestionsFor(word); word != "" && len(near) > 0 {
+		hint = out.Sayf("did you mean `%s %s`? %s", parent.CommandPath(), near[0], hint)
 	}
-	return out.Errf(out.ExitUsage, "USAGE", hint, "unknown command %s for kongkow", out.Quote(word))
+	return out.Errf(out.ExitUsage, "USAGE", hint, "unknown command %s for %s", out.Quote(word), commandLine(parent))
 }
 
 // flagError is the usage error for a flag that cobra could not read. Each
@@ -322,18 +322,35 @@ func flagName(f *pflag.Flag, short bool) out.Said {
 	return out.Sayf("--%s", f.Name)
 }
 
+// onlyGroupKey marks a group whose only run is the one nouns gave it.
+const onlyGroupKey = "kongkow.only-group"
+
+// setKey sets m[k] = v, making m when it is nil.
+func setKey(m map[string]string, k, v string) map[string]string {
+	if m == nil {
+		m = map[string]string{}
+	}
+	m[k] = v
+	return m
+}
+
 // nouns gives every command that holds others, below root, a run that
 // refuses words it does not know: `kongkow post bogus` is a usage error, not
-// the help of post with exit 0. With no words it prints its help.
+// the help of post with exit 0, and names a close command (`post creat`
+// suggests `kongkow post create`). With no words it prints its help.
 func nouns(c *cobra.Command) {
 	for _, sub := range c.Commands() {
 		if sub.HasSubCommands() {
-			sub.Args = cobra.ArbitraryArgs
-			sub.RunE = func(cmd *cobra.Command, args []string) error {
-				if len(args) > 0 {
-					return out.Usage("unknown command %s for %s", out.Quote(args[0]), commandLine(cmd))
+			sub.SuggestionsMinimumDistance = c.Root().SuggestionsMinimumDistance
+			if !sub.Runnable() { // a group with a run of its own keeps it
+				sub.Args = cobra.ArbitraryArgs
+				sub.RunE = func(cmd *cobra.Command, args []string) error {
+					if len(args) > 0 {
+						return unknownCommand(cmd, args[0])
+					}
+					return cmd.Help()
 				}
-				return cmd.Help()
+				sub.Annotations = setKey(sub.Annotations, onlyGroupKey, "yes")
 			}
 			nouns(sub)
 		}
@@ -358,7 +375,9 @@ func applyOutputSetting() {
 
 // toErr is what every failed command prints, as text and as JSON. It hides
 // tokens whatever the error is and wherever it came from, so a call that
-// forgot to clean its own error does not show one.
+// forgot to clean its own error does not show one. Each text is then cut
+// to maxErrText bytes, so a service that answers with a huge body cannot
+// flood the output.
 func toErr(err error) *out.Error {
 	var e *out.Error
 	switch {
@@ -372,7 +391,22 @@ func toErr(err error) *out.Error {
 	default:
 		e = out.Errf(out.ExitError, "ERROR", "read the message; `kongkow doctor` checks this computer's setup", "%v", err)
 	}
-	return e.Map(dest.Redact)
+	return e.Map(dest.Redact).Map(capText)
+}
+
+// maxErrText is the most bytes of one error text that kongkow prints.
+const maxErrText = 4096
+
+// capText keeps the start of s, at most maxErrText bytes cut on a whole
+// character, and says how much was left out.
+func capText(s string) string {
+	if len(s) <= maxErrText {
+		return s
+	}
+	keep := strings.ToValidUTF8(s[:maxErrText], "")
+	// a character split by the cut leaves only its first bytes, which
+	// ToValidUTF8 drops whole
+	return keep + " [cut: " + strconv.Itoa(len(s)-len(keep)) + " more bytes]"
 }
 
 func countOf(n int, singular string) out.Said {
