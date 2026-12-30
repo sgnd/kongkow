@@ -1,0 +1,39 @@
+# Kind 8, budgets: release archive size and start time, against the limits
+# in budgets.conf. Run by hand with a ref (such as v1.2.0) to check a tag.
+name: Budgets
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag, branch or commit to check (empty: this run's commit)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  budgets:
+    name: Size and start time
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # budgets.conf and the script come from this run's commit, so an old
+      # tag is checked against today's limits
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+          path: target
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: target/go.mod
+          cache-dependency-path: target/go.sum
+      - run: scripts/budgets.sh budgets.conf target
