@@ -73,8 +73,9 @@ not already recognise your agent.
    stopped shows its parts in `post show`; `--resume` is a person's (an
    agent gets `NEEDS_PERSON`): tell them which parts went out.
    After a send whose answer was lost (`TIMEOUT`), publishing the same
-   post to the same channel again checks first whether it is live. Run one
-   such command at a time. `status done` with `check: found` means it
+   single post to the same channel again within 24 hours checks first
+   whether it is live; a chain published again starts over. Run one such
+   command at a time. `status done` with `check: found` means it
    was; nothing went out again. `CONFIRM_REQUIRED` (exit 6) means Kongkow
    cannot tell: stop, tell the human where to look (`error.hint`), and
    leave `--resume` and `--resume --yes` to them.
@@ -82,7 +83,8 @@ not already recognise your agent.
    to slow down. When the error says that the send before may be live, the
    item is `failed` and nothing sends it by itself: run the same command
    again after `wait_until`; it checks first. In every other case nothing
-   was posted, the item is `waiting`, and the
+   was posted by that send (earlier parts of a chain are out). A reply has
+   no item: run it again after `wait_until`. A post's item is `waiting`, and the
    scheduler sends it after that time. Do not publish it again; run
    `kongkow schedule retry ID` only after `wait_until`, or leave it to the
    scheduler. After 5 slow-downs in a row the item is `failed`, and its
