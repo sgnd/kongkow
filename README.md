@@ -304,7 +304,8 @@ it (since v1.2.1). Three more agents come with v1.2.2: Factory, which reads
 (`.cline`, `.kiro`) is there already, in your home folder or, with
 `--project`, the current one; else the output says they were skipped, and
 `kongkow agent skill install --agent kiro` adds one by name. It sends nothing
-anywhere. Unlike Komando's installer it adds no guard hook. Kongkow stops an AI agent's command when
+anywhere. Unlike Komando's installer it adds no guard hook. Kongkow stops
+an AI agent's command when
 its data folder is not your usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no
 flag lets it through). `version`, `schema` and the `--help` of a command
 still answer there. So do
