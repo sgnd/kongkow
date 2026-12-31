@@ -197,6 +197,22 @@ func TestTestABrokenSymlinkFails(t *testing.T) {
 	}
 }
 
+// A link whose target cannot be reached, here one to itself, is not said
+// to point at a path that does not exist.
+func TestTestALinkThatCannotBeReached(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a symlink needs rights on Windows")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(link, link); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Test(t.Context(), &store.Channel{Name: "out", Provider: store.File, Dir: filepath.Join(link, "out")}, nil)
+	if err == nil || !contains(err.Error(), link+" is a link to a path kongkow cannot reach") {
+		t.Errorf("a link to itself: %v", err)
+	}
+}
+
 // A broken symlink higher up in the path stops the publish as one at its
 // end does: the test fails and names the link, and makes nothing.
 func TestTestABrokenSymlinkHigherUpFails(t *testing.T) {

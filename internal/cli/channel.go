@@ -664,7 +664,7 @@ func testOne(ctx context.Context, c *store.Channel) testRow {
 		res, err = testChannel(ctx, c)
 	}
 	if err != nil {
-		r.Error, r.Code = dest.Redact(out.Plain(err)), toErr(err).Code
+		r.Error, r.Code = errText(err), toErr(err).Code
 		return r
 	}
 	r.fromResult(res)

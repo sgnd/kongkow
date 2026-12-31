@@ -224,6 +224,9 @@ func canBeMade(dir string) error {
 		// folder where it is, at the end of the path or higher up
 		if li, lerr := os.Lstat(p); lerr == nil {
 			if li.Mode()&os.ModeSymlink != 0 {
+				if !errors.Is(err, os.ErrNotExist) {
+					return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: %s is a link to a path kongkow cannot reach", dir, p)
+				}
 				return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: %s is a link to a path that does not exist", dir, p)
 			}
 			return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: kongkow cannot read what is at %s", dir, p)

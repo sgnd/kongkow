@@ -364,7 +364,8 @@ func TestPublishHelpNamesTheStoppedChainAndTheUploads(t *testing.T) {
 	for _, want := range []string{
 		"It does not take a chain whose Kongkow was stopped in the middle of a send",
 		"Images uploaded before LinkedIn refused a post are uploaded again",
-		"goes out only with a person's --yes",
+		"In those 24 hours a single post changed since that send goes out only with a person's --yes",
+		"before a new chain, no earlier send is checked",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("post publish --help does not say %q", want)
