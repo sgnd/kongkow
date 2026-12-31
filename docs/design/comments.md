@@ -272,7 +272,9 @@ A reply is run by hand, not by the scheduler, so it does not wait. A
 clear slow-down (the signals of [retry-waiting.md](retry-waiting.md),
 "What counts as slow down", read by the same mappers) ends the command
 with `QUOTA_REACHED` and `wait_until` in the JSON error; the attempt is
-dropped, since nothing was sent; the hint names the time. A lost answer
+dropped, since nothing was sent; the hint names the time. One case is
+kept: when the attempt repeated a reply whose answer was lost, the first
+one may be live, so the attempt stays and the next run checks it first. A lost answer
 is never read as a slow-down.
 
 ## Errors

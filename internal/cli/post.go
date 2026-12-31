@@ -815,12 +815,14 @@ the post: it is sent without the card, and the result has a warning.
 LinkedIn makes no card from a link, and Kongkow counts its calls per
 token: a post that would pass LinkedIn's 150 calls of the UTC day, with the
 posts scheduled that day on channels of the same token, is refused with
-QUOTA_REACHED. A LinkedIn post that got no answer in time is never sent
-again by Kongkow: it may be on LinkedIn. A Facebook text post sends its
-first link to Meta for a preview (--no-card keeps it in the text only); a
-post with images gets no preview. Kongkow sends no Facebook write while
-Meta reports 95% or more of the Page's call budget used, and never sends a
-Facebook post again after a timeout: it may be on the Page.
+QUOTA_REACHED. Images uploaded before LinkedIn refused a post are uploaded
+again when the post is sent again, 2 calls each. A LinkedIn post that got
+no answer in time is never sent again by Kongkow: it may be on LinkedIn. A
+Facebook text post sends its first link to Meta for a preview (--no-card
+keeps it in the text only); a post with images gets no preview. Kongkow
+sends no Facebook write while Meta reports 95% or more of the Page's call
+budget used, and never sends a Facebook post again after a timeout: it may
+be on the Page.
 
 --thread sends a post longer than one part to Bluesky, Mastodon or Threads
 as a chain: part 1 as a post, each later part as a reply to the one
@@ -832,19 +834,27 @@ link card go on part 1, the signature at the end of the last part. A
 post that fits in one part goes as one post. Every part is checked
 before anything is sent; a part that fails stops the chain, and
 ` + "`post show`" + ` names the parts that went out. --resume, a person only, goes on
-with a stopped chain from its first part not sent. Threads needs the
-permission threads_manage_replies for a chain.
+with a stopped chain from its first part not sent. It does not take a chain
+whose Kongkow was stopped in the middle of a send (the item stays running,
+and ` + "`doctor`" + ` names it): look at the account and at the parts in
+` + "`post show`" + `, cancel the item with ` + "`schedule remove ID`" + `, and publish what
+is missing as a new post. Threads needs the permission
+threads_manage_replies for a chain.
 
-A send whose answer was lost is never posted twice by Kongkow. Every send
-keeps its handle first (a file path, a Bluesky record key, a Mastodon
-Idempotency-Key, a Threads or Instagram container). A later publish of the
-same post to the same channel, within 24 hours, first checks whether the
-post is live: by its handle, or by reading the account's own recent posts
-(Mastodon, Threads, Instagram, Facebook). A post found live is not sent
-again; a handle that proves it absent sends it again. Anything else stops
-with CONFIRM_REQUIRED: a person looks, then runs --resume, which checks
-again and sends after a lookup that found nothing, or --resume --yes to
-send although Kongkow cannot tell (LinkedIn and Telegram give no read).`,
+Every send keeps its handle first (a file path, a Bluesky record key, a
+Mastodon Idempotency-Key, a Threads or Instagram container), so that one whose
+answer was lost can be checked. A later publish of the same single post to the
+same channel, within 24 hours of that send, first checks whether the post is
+live: by its handle, or by reading the account's own recent posts (Mastodon,
+Threads, Instagram, Facebook). A post found live is not sent again; a handle
+that proves it absent sends it again. Anything else stops with
+CONFIRM_REQUIRED: a person looks, then runs --resume, which checks again and
+sends after a lookup that found nothing, or --resume --yes to send although
+Kongkow cannot tell (LinkedIn and Telegram give no read). In those 24 hours a
+single post changed since that send goes out only with a person's --yes, and
+the result then warns that the text sent before may be live too. After those
+24 hours, and before a new chain, no earlier send is checked: look at the
+account first.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -974,7 +984,7 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 				failed++
 				lastErr = err
 				res.Results = append(res.Results, publishRow{Channel: c.Name, Provider: c.Provider, Status: "failed",
-					Error: dest.Redact(out.Plain(err)), Code: toErr(err).Code})
+					Error: errText(err), Code: toErr(err).Code})
 				continue
 			}
 			if k.Thread {
@@ -1073,6 +1083,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return row, err
 	}
 	again := sentBefore(st, p.Name, c.Name)
+	var open out.Said // what a replaced send left open
 	var chk *dest.Checked
 	old := earlier(st, p.Name, c.Name, now)
 	if old != nil && old.Parts[0].Status == store.PartUnknown {
@@ -1086,9 +1097,11 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 			}); err != nil {
 				return row, err
 			}
+			open = out.Sayf("the text sent at %s had no answer and may be live too; look at the account", out.Time(old.Parts[0].TriedAt, "2006-01-02 15:04"))
+			row.Warning = string(open)
 			old = nil
 		} else if chk, err = checkEarlier(ctx, p, c, old, digest, content); err != nil {
-			row.Status, row.Error, row.ID = store.Failed, dest.Redact(out.Plain(err)), old.ID
+			row.Status, row.Error, row.ID = store.Failed, errText(err), old.ID
 			return row, err
 		}
 	}
@@ -1111,7 +1124,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		s.Items[id] = it
 		return nil
 	}); err != nil {
-		return row, err
+		return row, withWarning(err, open)
 	}
 	row.ID = id
 	if chk != nil {
@@ -1126,9 +1139,10 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return nil
 	})
 	if pubErr != nil {
-		return failedRow(row, p, c, pubErr)
+		row, err = failedRow(row, p, c, pubErr)
+		return row, withWarning(err, open)
 	}
-	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, res.Warning
+	row.Status, row.URL, row.Path, row.Detail, row.Warning = store.Done, res.URL, res.Path, res.Detail, joinWarnings(row.Warning, res.Warning)
 	if again {
 		row.Warning = joinWarnings(row.Warning, sentTwice)
 	}
@@ -1167,7 +1181,7 @@ func joinWarnings(ws ...string) string {
 func failedRow(row publishRow, p *store.Post, c *store.Channel, err error) (publishRow, error) {
 	w, waits := dest.WaitOf(err)
 	err = waitError(row.ID, err)
-	row.Status, row.Error = store.Failed, dest.Redact(out.Plain(err))
+	row.Status, row.Error = store.Failed, errText(err)
 	if waits && !w.Capped {
 		row.Status, row.At = store.Waiting, w.Until
 	}

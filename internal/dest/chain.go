@@ -47,6 +47,7 @@ func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []stri
 	}
 	n := len(parts)
 	first := true
+	warning := "" // what the parts sent in this run warn of, each once
 	keep := func() error { return save(slices.Clone(state)) }
 	for i := range parts {
 		p := &state[i]
@@ -58,6 +59,8 @@ func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []stri
 			return nil, err
 		}
 		if first && d.Provider == store.Threads {
+			// part 1 is a post, so only the parts after it are replies; a
+			// resume starts at a part that is itself a reply, one more
 			link.Replies = n - i - 1
 			if i > 0 {
 				link.Replies = n - i
@@ -79,8 +82,11 @@ func PublishChain(ctx context.Context, d *store.Channel, c Content, parts []stri
 		if sendErr != nil {
 			return nil, partError(d, sendErr, i+1, n)
 		}
+		if !strings.Contains(warning, res.Warning) {
+			warning = joinWarning(warning, res.Warning)
+		}
 	}
-	r := &Result{Channel: d.Name, Provider: d.Provider, URL: state[0].URL, RemoteID: state[0].RemoteID,
+	r := &Result{Channel: d.Name, Provider: d.Provider, URL: state[0].URL, RemoteID: state[0].RemoteID, Warning: warning,
 		Detail: out.Plain(out.Errorf("posted a chain of %d parts", n))}
 	if r.URL != "" {
 		r.Detail += " " + r.URL
@@ -203,7 +209,7 @@ func partError(d *store.Channel, err error, n, total int) error {
 	}
 	var e *out.Error
 	if errors.As(err, &e) && e.Code != "" && e.Code != "TIMEOUT" {
-		return out.Errf(e.Exit, e.Code, "fix the cause, then a person runs `kongkow post publish NAME --to CHANNEL --resume`", "%s", msg)
+		return out.Errf(e.Exit, e.Code, "fix the cause, then a person runs `kongkow post publish NAME --to CHANNEL --resume`", "%s", msg).Until(e.WaitUntil)
 	}
 	return out.Errf(out.ExitRemote, "REMOTE_REFUSED", "fix the cause, then a person runs `kongkow post publish NAME --to CHANNEL --resume`", "%s", msg)
 }

@@ -130,7 +130,10 @@ Per channel, what changes:
   same key. After 1 hour: lookup. A chain part saved before this change
   has no saved key: its repeat uses the old form, the item ID plus "-"
   plus the part number, which is the key it went out with; a part
-  never gets a new key while it is `unknown`.
+  never gets a new key while it is `unknown`. A repeat within the hour
+  reads nothing first, so when it fails, by a slow-down or any other
+  refusal, the first send is still open: the part stays `unknown`, and
+  the item `failed`. The next send checks first, as after the first one.
 - **Threads.** As today for one post (`RemoteRef`): within 24 hours the
   saved container is published again, and the answer is the existing
   post's ID. After 24 hours: lookup of the account's own threads. The
@@ -230,6 +233,7 @@ did not resend them, and the tests pin that.
 | Lookup: absent | A person's `--resume` sends it again; an agent stops with `CONFIRM_REQUIRED` | A text match can miss a post the network changed, so only a person accepts that risk |
 | Lookup: several match, an own post in the window whose ID does not read, incomplete, before settle time, or the read fails | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
 | No handle, no lookup (LinkedIn, Telegram) | `CONFIRM_REQUIRED` | the person looks, then `--resume --yes` |
+| The post changed since the send | `CONFIRM_REQUIRED`, no check | the person looks, then publishes again with `--yes`; the changed post goes as a new one, and the result warns that the text sent before may be live too |
 
 The scheduler only reads: it runs reads by handle and lookups, acts only
 on "found", and never sends again, by handle or otherwise. This is the

@@ -32,8 +32,9 @@ as it is when it holds only ASCII letters, digits and `._-/:@%+=,~` (one
 word, enough for a name, a host, a path, a time or a link), otherwise in
 double quotes with line breaks, tabs, control and invisible characters,
 backticks, `$` and `!` escaped, so nothing in it reads as a line of its
-own, as kongkow's own words or as a command. A value with a space is
-always quoted.
+own, as kongkow's own words or as a command. `!` is written `\x21`, as
+inside double quotes a shell expands it from its history, and a copied line
+would run changed. A value with a space is always quoted.
 
 In text output on stdout (lists, `schedule list`, `status`, `doctor`, `audit list`) a quoted value wider than 38
 columns is cut: its start and its end stay inside the quotes, `…` marks

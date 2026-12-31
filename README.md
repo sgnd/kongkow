@@ -88,12 +88,22 @@ the binary the way you installed it:
 | Scoop | `scoop uninstall kongkow`; `scoop bucket rm sgnd` if you added the bucket only for Kongkow |
 | `go install` | `rm "$(go env GOPATH)/bin/kongkow"` (in `$(go env GOBIN)` when that is set) |
 
-None of these touches your data. `~/.kongkow` (or your `KONGKOW_HOME`) keeps
-your channels, posts, schedule, the encrypted vault with your credentials,
-its key `store.key`, and the audit log, so a new install finds them again. To
-delete them for good, stop the scheduler, save `kongkow audit export` if you
-want the log, then remove the folder yourself: `rm -rf ~/.kongkow`. That
-cannot be undone.
+None of these touches your data. `~/.kongkow` (or your `KONGKOW_HOME`) stays,
+so a new install finds everything again. It holds:
+
+- `store.db`: your channels, posts, schedule, the encrypted vault with your
+  credentials, and the audit log;
+- `store.key`: the key of the store and the vault, unless
+  `KONGKOW_VAULT_PASS` seals them;
+- small lock and state files: `.store.lock`, `.scheduler.lock`,
+  `.scheduler.live`, `.scheduler.last` and `.scheduler.stop`;
+- the backup that an upgrade from an old version kept, if there was one.
+
+A folder a file channel writes to (`--dir`) stays too.
+
+To delete the data for good, stop the scheduler, save `kongkow audit export`
+if you want the log, then remove the folder yourself: `rm -rf ~/.kongkow`.
+That cannot be undone.
 
 ## First commands
 
@@ -114,6 +124,12 @@ kongkow audit list --limit 10
 
 The first line is for macOS and Linux. On Windows, or to install another
 way, use a line from [Install](#install) and go on from `kongkow version`.
+
+Text output writes `!`, `$` and a backtick inside a quoted value as `\x21`,
+`\x24` and `\x60`: a title `Hello!` shows as `"Hello\x21"`. This way a line
+you copy into a shell runs no command from the value and expands nothing
+from the shell's history. The post is stored and sent as you wrote it, and
+the data of `-o json` has it unescaped.
 
 ## Connect a network
 
@@ -235,7 +251,7 @@ new commands.
 | `channel instagram add / list / show / test / edit / rename / remove / info / feed / messages / reply` | An Instagram professional account through your own Meta app: a caption and 1 to 4 JPEG images fetched from `--media-base`; `feed` reads the account's own media, `messages` and `reply` its direct conversations within Meta's 24-hour window; `info` shows the posts left in Meta's daily limit |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
 | `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text, and `edit --for CHANNEL --media A,B --alt TEXT` its own images and alt text (`--no-media`: none) |
-| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out). `--thread` sends a long post to Bluesky, Mastodon or Threads as a reply chain (`--no-counter`, `--break TEXT`); a person's `--resume` goes on with a stopped chain. A send whose answer was lost is never posted twice: publishing the same post again first checks whether it is live, by its saved handle or by reading the account's own posts, and stops with `CONFIRM_REQUIRED` when Kongkow cannot tell |
+| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out). `--thread` sends a long post to Bluesky, Mastodon or Threads as a reply chain (`--no-counter`, `--break TEXT`); a person's `--resume` goes on with a stopped chain. After a send whose answer was lost, publishing the same single post again within 24 hours first checks whether it is live, by its saved handle or by reading the account's own posts, and stops with `CONFIRM_REQUIRED` when Kongkow cannot tell |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
 | `schedule retry` | Send a waiting item again once the network's wait has passed |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |

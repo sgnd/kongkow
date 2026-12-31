@@ -184,6 +184,8 @@ request was written fails the item with `TIMEOUT` and the hint "the post
 may be on LinkedIn; look at your profile before you publish again". A
 person decides whether to send it again. Steps 1 to 3 create nothing
 visible, so a failure there is safe to retry by publishing again.
+Kongkow keeps no image URN between sends: images uploaded before a post
+was refused are uploaded again by the next send, 2 calls each.
 
 ## Limits and the checks before sending
 
@@ -297,7 +299,7 @@ token replaced by `hide`), and maps in this order:
 | No answer, refused connection, DNS failure | `CONNECT_FAILED` | |
 | No answer in time (30 seconds per call, 60 for an upload) | `TIMEOUT` | after `POST /rest/posts`: "the post may be on LinkedIn; look at your profile before you publish again" |
 | `401` | `REMOTE_REFUSED` | "the LinkedIn token expired or was revoked; make a new one in the Token Generator and run kongkow credential token edit NAME" |
-| `403` | `REMOTE_REFUSED` | "the token lacks w_member_social, or the app lacks Share on LinkedIn; make a token with openid profile w_member_social" |
+| `403` | `REMOTE_REFUSED` | "the token lacks w_member_social, or the app lacks Share on LinkedIn; make a token with openid profile w_member_social"; when the call named the member stored on the channel, also that the token may belong to another member, which `channel linkedin test NAME` tells |
 | `429` | `QUOTA_REACHED` | "LinkedIn's daily limit is reached; it resets at midnight UTC" |
 | `426` | `REMOTE_REFUSED` | "this Kongkow uses a LinkedIn API version that LinkedIn retired; update Kongkow" ([Error handling](https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/error-handling)) |
 | `400` with `FIELD_LENGTH_TOO_LONG` | `POST_TOO_LONG` | the local check should have caught it; the test suite pins that it does |

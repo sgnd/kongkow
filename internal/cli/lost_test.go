@@ -351,3 +351,42 @@ func TestASupersededSendNoLongerBlocks(t *testing.T) {
 		t.Fatalf("old part %+v", p)
 	}
 }
+
+// A person's --yes that sends a changed post after a lost answer says
+// what it decided: the text sent before may be live too.
+func TestAYesForAChangedPostSaysTheOldOneMayBeLive(t *testing.T) {
+	const want = "had no answer and may be live too"
+	s := lostHome(t)
+	s.lose = 1
+	run(t, out.ExitTimeout, "post", "publish", "n1", "--to", "toot")
+	run(t, 0, "post", "edit", "n1", "--body", "another text")
+	row := firstRow(t, runJSON(t, 0, "post", "publish", "n1", "--to", "toot", "--yes"))
+	if w, _ := row["warning"].(string); row["status"] != store.Done || !strings.Contains(w, want) {
+		t.Fatalf("row %v", row)
+	}
+	row = firstRow(t, runJSON(t, 0, "post", "publish", "n1", "--to", "toot", "--yes"))
+	if w, _ := row["warning"].(string); strings.Contains(w, want) {
+		t.Fatalf("nothing was replaced: %v", row)
+	}
+	if len(s.sent) != 3 {
+		t.Fatalf("%d sends", len(s.sent))
+	}
+}
+
+// The same holds when the replacing send fails: a single channel shows no
+// result row, so the error's hint says it, before the hint it had.
+func TestAFailedReplacementSaysTheOldOneMayBeLive(t *testing.T) {
+	const want = "had no answer and may be live too"
+	s := lostHome(t)
+	s.lose = 2
+	plain := errOf(runJSON(t, out.ExitTimeout, "post", "publish", "n1", "--to", "toot"))
+	run(t, 0, "post", "edit", "n1", "--body", "another text")
+	e := errOf(runJSON(t, out.ExitTimeout, "post", "publish", "n1", "--to", "toot", "--yes"))
+	old, _ := plain["hint"].(string)
+	if hint, _ := e["hint"].(string); e["code"] != "TIMEOUT" || !strings.Contains(hint, want) || !strings.HasSuffix(hint, "; "+old) {
+		t.Fatalf("error %v, the plain hint %q", e, old)
+	}
+	if strings.Contains(old, want) || len(s.sent) != 2 {
+		t.Fatalf("hint %q, %d sends", old, len(s.sent))
+	}
+}

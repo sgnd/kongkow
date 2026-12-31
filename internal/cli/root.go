@@ -384,6 +384,24 @@ func applyOutputSetting() {
 // to maxErrText bytes, so a service that answers with a huge body cannot
 // flood the output.
 func toErr(err error) *out.Error {
+	return typedErr(err).Map(dest.Redact).Map(capText)
+}
+
+// errText is err as one row of a result shows it: tokens hidden, then cut
+// as toErr cuts it.
+func errText(err error) string { return capText(dest.Redact(out.Plain(err))) }
+
+// withWarning is err with warning before its hint: a command that fails
+// prints no result row, which would show it.
+func withWarning(err error, warning out.Said) error {
+	if warning == "" {
+		return err
+	}
+	return typedErr(err).Warn(warning)
+}
+
+// typedErr is err as an *out.Error, with the code its kind has.
+func typedErr(err error) *out.Error {
 	var e *out.Error
 	switch {
 	case errors.As(err, &e):
@@ -396,7 +414,7 @@ func toErr(err error) *out.Error {
 	default:
 		e = out.Errf(out.ExitError, "ERROR", "read the message; `kongkow doctor` checks this computer's setup", "%v", err)
 	}
-	return e.Map(dest.Redact).Map(capText)
+	return e
 }
 
 // maxErrText is the most bytes of one error text that kongkow prints.

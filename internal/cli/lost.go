@@ -214,6 +214,36 @@ func mayResend(post string, c *store.Channel, chk *dest.Checked) error {
 	return cannotTell(post, c, chk, out.Sayf("a person runs `kongkow post publish %s --to %s --resume --yes` to send it", store.ShowName(post), store.ShowName(c.Name)))
 }
 
+// claimResume makes a failed item running for a --resume that read it as
+// was and checked its lost sends. It checks the item again as the store
+// holds it now: a retry or another resume may have sent a part since and
+// lost its answer, which this resume did not check. digest is what a
+// single post sends; "" for a chain.
+func claimResume(was *store.Item, digest string) error {
+	return store.Update(func(s *store.State) error {
+		cur := s.Items[was.ID]
+		if cur == nil || cur.Status != store.Failed || lostSince(was, cur) {
+			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the resume started", was.ID)
+		}
+		if digest != "" {
+			cur.Parts[0].SentDigest = digest
+		}
+		cur.Status, cur.UpdatedAt = store.Running, time.Now().UTC()
+		return nil
+	})
+}
+
+// lostSince says whether a part of cur lost the answer of a send made
+// after the item was read as was.
+func lostSince(was, cur *store.Item) bool {
+	for i, p := range cur.Parts {
+		if p.Status == store.PartUnknown && (i >= len(was.Parts) || !p.TriedAt.Equal(was.Parts[i].TriedAt)) {
+			return true
+		}
+	}
+	return false
+}
+
 // resumeOne is a person's --resume of the single post item it of p on c,
 // whose send may be live: it checks first, and sends only as mayResend
 // lets it.
@@ -247,15 +277,7 @@ func resumeOne(cmd *cobra.Command, p *store.Post, c *store.Channel, it *store.It
 	if err := mayResend(p.Name, c, chk); err != nil {
 		return err
 	}
-	if err := store.Update(func(s *store.State) error {
-		cur := s.Items[it.ID]
-		if cur == nil || cur.Status != store.Failed {
-			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the resume started", it.ID)
-		}
-		cur.Parts[0].SentDigest = digest
-		cur.Status, cur.UpdatedAt = store.Running, time.Now().UTC()
-		return nil
-	}); err != nil {
+	if err := claimResume(it, digest); err != nil {
 		return err
 	}
 	res, pubErr := sendItem(cmd.Context(), it.ID, c, content)

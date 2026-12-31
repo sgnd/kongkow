@@ -325,3 +325,50 @@ func TestAFailedRowShowsItsErrorWhole(t *testing.T) {
 		t.Errorf("the short error: %s", text)
 	}
 }
+
+// The README shows the escapes as text output writes them, and says that
+// they keep a copied line harmless.
+func TestReadmeExplainsTheEscapes(t *testing.T) {
+	readme := flat(repoFile(t, "README.md"))
+	for _, want := range []string{
+		"`Hello!` shows as `" + string(out.Quote("Hello!")) + "`",
+		"`" + strings.Trim(string(out.Quote("!")), `"`) + "`",
+		"`" + strings.Trim(string(out.Quote("$")), `"`) + "`",
+		"`" + strings.Trim(string(out.Quote("`")), `"`) + "`",
+		"expands nothing from the shell's history",
+	} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README.md does not say %q", want)
+		}
+	}
+}
+
+// README "Uninstall" names every file that stays in the data folder.
+func TestReadmeUninstallNamesWhatStays(t *testing.T) {
+	_, rest, ok := strings.Cut(repoFile(t, "README.md"), "\n## Uninstall\n")
+	if !ok {
+		t.Fatal("no \"## Uninstall\" section")
+	}
+	section, _, _ := strings.Cut(rest, "\n## ")
+	for _, f := range []string{"~/.kongkow", store.StoreFile, "store.key", ".store.lock", store.SchedulerLock, ".scheduler.live", lastRoundFile, stopFile} {
+		if !strings.Contains(section, "`"+f+"`") {
+			t.Errorf("README.md \"Uninstall\" does not name %s", f)
+		}
+	}
+}
+
+// The help of post publish says what --resume does not take, and that a
+// LinkedIn post sent again uploads its images again.
+func TestPublishHelpNamesTheStoppedChainAndTheUploads(t *testing.T) {
+	help := longHelp(t, "post", "publish")
+	for _, want := range []string{
+		"It does not take a chain whose Kongkow was stopped in the middle of a send",
+		"Images uploaded before LinkedIn refused a post are uploaded again",
+		"In those 24 hours a single post changed since that send goes out only with a person's --yes",
+		"before a new chain, no earlier send is checked",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("post publish --help does not say %q", want)
+		}
+	}
+}

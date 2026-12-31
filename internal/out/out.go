@@ -84,6 +84,14 @@ func (e *Error) WithHint(h Said) *Error      { e.Hint = string(h); return e }
 func (e *Error) About(thing string) *Error   { e.Thing = thing; return e }
 func (e *Error) Need(flags ...string) *Error { e.need = append(e.need, flags...); return e }
 
+// Warn returns a copy of e with w before its hint, for a failure that also
+// leaves something to look at.
+func (e *Error) Warn(w Said) *Error {
+	c := *e
+	c.Hint, c.sayHint = string(w)+"; "+e.hintOrDefault(), ""
+	return &c
+}
+
 // Until sets when a send the network asked to slow down may go again.
 func (e *Error) Until(t time.Time) *Error { e.WaitUntil = t; return e }
 

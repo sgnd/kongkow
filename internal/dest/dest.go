@@ -209,14 +209,6 @@ func CheckDir(dir string) (missing bool, err error) {
 // directory" on Unix, so the walk goes up on any error.
 func canBeMade(dir string) error {
 	p := filepath.Clean(dir)
-	// a broken symlink stats as missing, but the publish cannot make a
-	// folder where it is
-	if fi, err := os.Lstat(p); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: it is a link to a path that does not exist", dir)
-		}
-		return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: something is there that kongkow cannot read", dir)
-	}
 	for {
 		fi, err := os.Stat(p)
 		if err == nil {
@@ -227,6 +219,17 @@ func canBeMade(dir string) error {
 				return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: kongkow cannot write to %s", dir, p)
 			}
 			return nil
+		}
+		// a broken symlink stats as missing, but the publish cannot make a
+		// folder where it is, at the end of the path or higher up
+		if li, lerr := os.Lstat(p); lerr == nil {
+			if li.Mode()&os.ModeSymlink != 0 {
+				if !errors.Is(err, os.ErrNotExist) {
+					return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: %s is a link to a path kongkow cannot reach", dir, p)
+				}
+				return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: %s is a link to a path that does not exist", dir, p)
+			}
+			return out.Errf(out.ExitError, "FOLDER_UNUSABLE", FolderHint, "folder %s cannot be made: kongkow cannot read what is at %s", dir, p)
 		}
 		parent := filepath.Dir(p)
 		if parent == p {

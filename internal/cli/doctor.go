@@ -93,7 +93,10 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 		}
 		if err != nil {
 			var hint out.Said = "a person fixes the credential with `kongkow credential KIND edit NAME`, then runs doctor again"
-			if errors.Is(err, dest.ErrUnreachable) {
+			switch {
+			case toErr(err).Code == "FOLDER_UNUSABLE": // a file channel has no credential
+				hint = "make that a folder Kongkow can write to, or a person gives the channel another with `kongkow channel file edit NAME --dir DIR --yes`, then runs doctor again"
+			case errors.Is(err, dest.ErrUnreachable):
 				hint = "the service gave no answer, so the credential was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
 			}
 			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})

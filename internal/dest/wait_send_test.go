@@ -136,6 +136,19 @@ func TestGraphSlowDownsAndALostAnswer(t *testing.T) {
 		t.Fatalf("wait %s, %q", s.until.Sub(waitT0), s.reason)
 	}
 
+	// the code says it, not the status: a complete 500 with a throttle
+	// code waits too
+	for name, refuse := range map[string]func(int, http.Header, []byte, ...string) error{
+		"facebook": facebookError(false, false), "instagram": instagramError(false),
+		"threads": func(status int, h http.Header, raw []byte, secrets ...string) error {
+			return threadsError(status, h, raw, false, secrets...)
+		},
+	} {
+		if err := refuse(http.StatusInternalServerError, nil, []byte(`{"error":{"message":"limit","code":4}}`)); asSlow(err) == nil {
+			t.Errorf("%s: code 4 with HTTP 500 does not wait: %v", name, err)
+		}
+	}
+
 	graphStandIn(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "500")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -190,7 +203,7 @@ func TestLinkedInWaits(t *testing.T) {
 	d := &store.Channel{Name: "li", Provider: store.LinkedIn, Credential: "credential:li"}
 	day := LinkedInDay(*now)
 	book.used["credential:li|"+day] = linkedinDayCalls
-	s := asSlow(liWait(d, linkedinError(429, nil, "TOKEN"), http.Header{}))
+	s := asSlow(liWait(d, linkedinError(429, nil, "TOKEN", false), http.Header{}))
 	if s == nil || s.kind != waitMidnight {
 		t.Fatalf("at budget: %+v", s)
 	}
@@ -200,10 +213,10 @@ func TestLinkedInWaits(t *testing.T) {
 		t.Fatalf("until %s, %q", s.until, s.reason)
 	}
 	book.used["credential:li|"+day] = 10
-	if s := asSlow(liWait(d, linkedinError(429, nil, "TOKEN"), http.Header{})); s == nil || s.kind != waitBackoff {
+	if s := asSlow(liWait(d, linkedinError(429, nil, "TOKEN", false), http.Header{})); s == nil || s.kind != waitBackoff {
 		t.Fatalf("under budget: %+v", s)
 	}
-	if s := asSlow(liWait(d, linkedinError(429, nil, "TOKEN"), hdr("Retry-After", "90"))); s == nil || s.kind != waitSeconds {
+	if s := asSlow(liWait(d, linkedinError(429, nil, "TOKEN", false), hdr("Retry-After", "90"))); s == nil || s.kind != waitSeconds {
 		t.Fatalf("Retry-After: %+v", s)
 	}
 	book.used["credential:li|"+day] = linkedinDayCalls

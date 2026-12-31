@@ -391,3 +391,29 @@ func TestTheSchedulerScrubsSavedResults(t *testing.T) {
 	}
 	noToken(t, "saved item Result", st.Items["old"].Result)
 }
+
+// Each error in the results of a publish or a dry run to many channels is
+// cut as the error of a failed command is, after its tokens are hidden.
+func TestResultRowsCutLongErrors(t *testing.T) {
+	lostHome(t)
+	long := fmt.Errorf("%w: %s %s THE-END", dest.ErrRefused, leaky, strings.Repeat("é", 10000))
+	publish = func(context.Context, *store.Channel, dest.Content) (*dest.Result, error) { return nil, long }
+	stubDryTest(t, func(context.Context, *store.Channel) (*dest.Result, error) { return nil, long })
+	for name, env := range map[string]map[string]any{
+		"publish": runJSON(t, out.ExitError, "post", "publish", "n1", "--to", "toot,tg"),
+		"dry run": runJSON(t, out.ExitRemote, "post", "publish", "n1", "--to", "toot,tg", "--dry-run"),
+	} {
+		data, _ := env["data"].(map[string]any)
+		rows, _ := data["results"].([]any)
+		if len(rows) != 2 {
+			t.Fatalf("%s: %d rows", name, len(rows))
+		}
+		for _, r := range rows {
+			text, _ := r.(map[string]any)["error"].(string)
+			noToken(t, name, text)
+			if len(text) > maxErrText+64 || !strings.Contains(text, "sendMessage") || !strings.HasSuffix(text, " more bytes]") {
+				t.Errorf("%s: %d bytes, ends %q", name, len(text), text[max(0, len(text)-40):])
+			}
+		}
+	}
+}

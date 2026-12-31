@@ -715,3 +715,62 @@ func TestLinkedInHostsAreLinkedIns(t *testing.T) {
 		t.Fatal(h)
 	}
 }
+
+// LinkedIn's message is cut on a whole character: 299 letters and then
+// characters of two bytes each.
+func TestLinkedInMessageIsCutOnACharacter(t *testing.T) {
+	msg := strings.Repeat("a", linkedinMessage-1) + "ééé"
+	err := linkedinError(http.StatusBadRequest, []byte(fmt.Sprintf(`{"message":%q}`, msg)), "TOKEN", false)
+	text := err.Error()
+	if !strings.Contains(text, "aé") || strings.Contains(text, "éé") || strings.Contains(text, `\x`) {
+		t.Fatalf("message %s", text)
+	}
+}
+
+// A 403 to a call that names the member stored on the channel says that
+// the token may be another member's; with the member just read from the
+// token it does not.
+func TestLinkedInForbiddenNamesTheMember(t *testing.T) {
+	for _, c := range []struct {
+		name, path, member string
+		want               bool
+	}{
+		{"post, stored member", "/rest/posts", liSub, true},
+		{"post, member just read", "/rest/posts", "", false},
+		{"userinfo", "/v2/userinfo", "", false},
+	} {
+		l, _, _ := newLin(t)
+		l.status[c.path] = http.StatusForbidden
+		l.body[c.path] = `{"message":"ACCESS_DENIED","serviceErrorCode":100,"status":403}`
+		d := liChannel()
+		d.Member = c.member
+		_, err := Publish(t.Context(), d, Content{Body: "hi"}, liFresh())
+		var e *out.Error
+		if !errors.As(err, &e) || e.Code != "REMOTE_REFUSED" || !strings.Contains(e.Hint, "w_member_social") {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if got := strings.Contains(e.Hint, "another member") && strings.Contains(e.Hint, "channel linkedin test"); got != c.want {
+			t.Errorf("%s: names the member %v, want %v: %s", c.name, got, c.want, e.Hint)
+		}
+	}
+}
+
+// The test of a channel whose token is another member's says what a post
+// does: it names the stored member.
+func TestLinkedInTestNamesAnotherMember(t *testing.T) {
+	l, _, _ := newLin(t)
+	l.sub = "Other123"
+	d := liChannel()
+	d.Member = liSub
+	r, err := Test(t.Context(), d, liFresh())
+	if err != nil || !strings.Contains(r.Warning, "another member") || !strings.Contains(r.Warning, "channel linkedin edit --credential") {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := Publish(t.Context(), d, Content{Body: "hi"}, liFresh()); err != nil {
+		t.Fatal(err)
+	}
+	if ps := l.posts(); len(ps) != 1 || ps[0]["author"] != linkedinPerson(liSub) {
+		t.Fatalf("posts %v", ps)
+	}
+}

@@ -54,7 +54,7 @@ func retryItem(cmd *cobra.Command, id string) error {
 			out.Sayf("a person runs `kongkow post publish %s --to %s --resume`, which checks first", store.ShowName(it.Post), store.ShowName(it.Channel)),
 			"the send of item %s had no answer, so it may be live", it.ID).NoFlag()
 	}
-	capped := it.Status == store.Failed && last != nil && last.Status == store.PartFailed && last.Waits >= dest.WaitsCap
+	capped := afterTheCap(it)
 	if it.Status != store.Waiting && !capped {
 		return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
 			"only an item that waits after a slow-down can be retried; publish the post again with `kongkow post publish NAME --to CHANNEL`",
@@ -63,11 +63,8 @@ func retryItem(cmd *cobra.Command, id string) error {
 	if capped && isAgent() {
 		return needsPerson(cmd, out.Sayf("sending item %s again after %d slow-downs in a row", it.ID, dest.WaitsCap))
 	}
-	if it.Status == store.Waiting && last != nil && last.WaitUntil.After(time.Now()) {
-		e := out.Errf(out.ExitRemote, "QUOTA_REACHED",
-			out.Sayf("run `kongkow schedule retry %s` after %s, or let the scheduler send it", it.ID, out.Time(last.WaitUntil, "15:04:05")),
-			"item %s waits until %s (%s)", it.ID, out.Time(last.WaitUntil, "15:04:05"), dest.Redact(it.Result))
-		return e.Until(last.WaitUntil)
+	if err := tooEarly(it, time.Now()); err != nil {
+		return err
 	}
 	p, c := st.Posts[it.Post], st.Channels[it.Channel]
 	if p == nil {
@@ -102,17 +99,7 @@ func retryItem(cmd *cobra.Command, id string) error {
 		out.P.Print("schedule retry", publishResult{Post: p.Name, Results: []publishRow{row}}, nil)
 		return nil
 	}
-	if err := store.Update(func(s *store.State) error {
-		cur := s.Items[id]
-		if cur == nil || cur.Status != it.Status {
-			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the retry started", id)
-		}
-		if lp := lastPart(cur); capped && lp != nil {
-			lp.Waits = 0 // a person's retry grants as many tries again
-		}
-		cur.Status, cur.UpdatedAt = store.Running, time.Now().UTC()
-		return nil
-	}); err != nil {
+	if err := claimRetry(id, it); err != nil {
 		return err
 	}
 	cur := *it
@@ -125,6 +112,51 @@ func retryItem(cmd *cobra.Command, id string) error {
 	audit("schedule retry", true, map[string]any{"id": id, "channel": c.Name, "provider": c.Provider})
 	out.P.Print("schedule retry", publishResult{Post: p.Name, Results: []publishRow{row}}, nil)
 	return nil
+}
+
+// afterTheCap says whether it failed on the last slow-down allowed in a
+// row: only a person sends it again.
+func afterTheCap(it *store.Item) bool {
+	last := lastPart(it)
+	return it.Status == store.Failed && last != nil && last.Status == store.PartFailed && last.Waits >= dest.WaitsCap
+}
+
+// tooEarly refuses a retry of a waiting item whose wait has not passed at
+// now; nil when it may go.
+func tooEarly(it *store.Item, now time.Time) error {
+	last := lastPart(it)
+	if it.Status != store.Waiting || last == nil || !last.WaitUntil.After(now) {
+		return nil
+	}
+	return out.Errf(out.ExitRemote, "QUOTA_REACHED",
+		out.Sayf("run `kongkow schedule retry %s` after %s, or let the scheduler send it", it.ID, out.Time(last.WaitUntil, "15:04:05")),
+		"item %s waits until %s (%s)", it.ID, out.Time(last.WaitUntil, "15:04:05"), dest.Redact(it.Result)).Until(last.WaitUntil)
+}
+
+// claimRetry makes item id running for a retry that read it as was. It
+// checks the item again as the store holds it now: a scheduler round or
+// another retry may have sent it since, and left it with a new wait, or
+// failed with an answer that was lost.
+func claimRetry(id string, was *store.Item) error {
+	capped := afterTheCap(was)
+	return store.Update(func(s *store.State) error {
+		cur := s.Items[id]
+		if cur == nil || cur.Status != was.Status || afterTheCap(cur) != capped {
+			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the retry started", id)
+		}
+		now := time.Now().UTC()
+		if err := tooEarly(cur, now); err != nil {
+			return err
+		}
+		if capped {
+			// a person's retry grants as many tries again, and the part
+			// goes as a waiting one does: on Mastodon with a new key
+			lp := lastPart(cur)
+			lp.Status, lp.Waits = store.PartWaiting, 0
+		}
+		cur.Status, cur.UpdatedAt = store.Running, now
+		return nil
+	})
 }
 
 // resendWaiting sends the claimed item id again from its stopped part: a
