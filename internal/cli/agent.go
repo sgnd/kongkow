@@ -45,8 +45,10 @@ type skillFile struct {
 	Backup string   `json:"backup,omitempty"`
 }
 
+// skillResult is what install or uninstall did, and the agents it left out.
 type skillResult struct {
-	Files []skillFile `json:"files"`
+	Files   []skillFile    `json:"files"`
+	Skipped []skippedAgent `json:"skipped"`
 }
 
 func (r skillResult) Text(w *out.Lines) {
@@ -61,27 +63,21 @@ func (r skillResult) Text(w *out.Lines) {
 	if changed && !g.dryRun {
 		w.Fixed("Restart your AI agent so it sees the change.\n")
 	}
+	for _, s := range r.Skipped {
+		if s.Add == "" {
+			w.Linef("skipped  %s: %s; put that right and run it again", s.Agent, s.Reason)
+			continue
+		}
+		w.Linef("skipped  %s: %s; add it with `%s`", s.Agent, s.Reason, s.Add)
+	}
 }
 
-// skippedAgent is an agent install left out, why, and the command that
-// adds it.
+// skippedAgent is an agent the skill commands left out, why, and the
+// command that adds it; no command where a link in a project is in the way.
 type skippedAgent struct {
 	Agent  string   `json:"agent"`
 	Reason out.Said `json:"reason"`
-	Add    out.Said `json:"add"`
-}
-
-// installResult is what install did, and the agents it left out.
-type installResult struct {
-	skillResult
-	Skipped []skippedAgent `json:"skipped"`
-}
-
-func (r installResult) Text(w *out.Lines) {
-	r.skillResult.Text(w)
-	for _, s := range r.Skipped {
-		w.Linef("skipped  %s: %s; add it with `%s`", s.Agent, s.Reason, s.Add)
-	}
+	Add    out.Said `json:"add,omitempty"`
 }
 
 func agentCmd() *cobra.Command {
@@ -144,10 +140,11 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, []skippedA
 	skipped := []skippedAgent{}
 	if f.agent == "all" {
 		for _, a := range agentNames {
-			own, _, _ := strings.Cut(skillDirs[a], "/")
-			if fi, err := os.Stat(filepath.Join(base, own)); onlyWhenThere[a] && (err != nil || !fi.IsDir()) {
-				skipped = append(skipped, skippedAgent{a, noFolder(own, f.project), addCommand(cmd, a, f.project)})
-				continue
+			if onlyWhenThere[a] {
+				if s := leftOut(cmd, base, a, f.project); s != nil {
+					skipped = append(skipped, *s)
+					continue
+				}
 			}
 			dirs = append(dirs, skillDirs[a])
 		}
@@ -161,11 +158,35 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, []skippedA
 	}
 	if f.project {
 		if err := noLinksUnder(base, paths); err != nil {
-			return "", nil, nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v", err)
+			return "", nil, nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v; nothing was changed", err)
 		}
 	}
 	return base, paths, skipped, nil
 }
+
+// leftOut says why the skill of agent, one of onlyWhenThere, is left out
+// under base, or is nil when it is not: its own folder is not there, or, in
+// a project, a link is on the way to its skill.
+func leftOut(cmd *cobra.Command, base, agent string, project bool) *skippedAgent {
+	own, _, _ := strings.Cut(skillDirs[agent], "/")
+	stat := os.Stat
+	if project {
+		stat = os.Lstat // a link is told apart from no folder
+	}
+	fi, err := stat(filepath.Join(base, own))
+	if err != nil || !fi.IsDir() && !isLink(fi) {
+		return &skippedAgent{Agent: agent, Reason: noFolder(own, project), Add: addCommand(cmd, agent, project)}
+	}
+	if project {
+		if err := noLinksUnder(base, []string{filepath.Join(base, skillDirs[agent], "kongkow", "SKILL.md")}); err != nil {
+			return &skippedAgent{Agent: agent, Reason: out.Sayf("%v", err)}
+		}
+	}
+	return nil
+}
+
+// isLink reports whether fi, from os.Lstat, is a link or a Windows junction.
+func isLink(fi fs.FileInfo) bool { return fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 }
 
 // noFolder says that an agent's own folder is not where install looked.
 func noFolder(own string, project bool) out.Said {
@@ -193,7 +214,8 @@ skills from: .claude/skills (Claude Code), .agents/skills (Codex, Cursor,
 Gemini CLI, Factory), .cline/skills (Cline) and .kiro/skills (Kiro), in your
 home folder or, with --project, the current folder. Cline and Kiro get it
 only where their own folder (.cline, .kiro) is there already, or when
---agent names them; the output lists the ones it left out under skipped.
+--agent names them; the output lists the ones it left out under skipped,
+as it does one whose folder in a project is, or holds, a link.
 Each file it lists names the agents that read it. Then restart the agent.
 It writes only those files and sends nothing anywhere; a changed file is
 kept as .bak. An AI agent may run it with --project or --dry-run; the
@@ -210,7 +232,7 @@ AI agent may run only --dry-run (OTHER_HOME).`,
 			if err != nil {
 				return err
 			}
-			res := skillResult{Files: []skillFile{}}
+			res := skillResult{Files: []skillFile{}, Skipped: skipped}
 			for _, p := range paths {
 				sf, err := installSkill(p, g.dryRun)
 				if err != nil {
@@ -219,7 +241,7 @@ AI agent may run only --dry-run (OTHER_HOME).`,
 				sf.Agents = readersOf(p)
 				res.Files = append(res.Files, sf)
 			}
-			out.P.Print("agent skill install", installResult{res, skipped}, nil)
+			out.P.Print("agent skill install", res, nil)
 			return nil
 		},
 	}
@@ -234,17 +256,21 @@ func skillUninstallCmd() *cobra.Command {
 		Short: "Remove what install wrote, and nothing else",
 		Long: `Removes kongkow/SKILL.md from the folders install writes to, then the
 kongkow, skills and agent folders (such as .claude) while each is empty; a
-folder that holds anything else stays. A .bak that install kept stays. An AI agent
+folder that holds anything else stays. With --project, Cline or Kiro is left
+out, and listed under skipped, when its folder is, or holds, a link. A .bak that install kept stays. An AI agent
 may run it with --project or --dry-run; the home-wide uninstall is a
 person's. In a data folder other than ~/.kongkow an AI agent may run only
 --dry-run (OTHER_HOME).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			base, paths, _, err := skillPaths(cmd, &f)
+			base, paths, skipped, err := skillPaths(cmd, &f)
 			if err != nil {
 				return err
 			}
-			res := skillResult{Files: []skillFile{}}
+			// an agent without its folder has nothing to remove: only a link
+			// in the way is worth a word
+			skipped = slices.DeleteFunc(skipped, func(s skippedAgent) bool { return s.Add != "" })
+			res := skillResult{Files: []skillFile{}, Skipped: skipped}
 			for _, p := range paths {
 				sf, err := uninstallSkill(base, p, g.dryRun)
 				if err != nil {
@@ -389,8 +415,8 @@ func noLinksUnder(base string, paths []string) error {
 			if err != nil {
 				return err
 			}
-			if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // Irregular: a Windows junction
-				return out.Errorf("%s is a link, and Kongkow does not follow links in a project folder; nothing was changed", cur)
+			if isLink(fi) {
+				return out.Errorf("%s is a link, and Kongkow does not follow links in a project folder", cur)
 			}
 		}
 	}

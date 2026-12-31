@@ -439,3 +439,63 @@ func TestSkillInstallForANamedAgentMakesItsFolder(t *testing.T) {
 		t.Errorf("uninstall left .cline: %v", err)
 	}
 }
+
+// A linked .cline or .kiro in a project, or a link inside one, does not
+// stop the default install or uninstall: that agent is skipped with the
+// reason, nothing is written through the link, and the usual two files are
+// written and removed. Naming the agent is still refused.
+func TestSkillSkipsAnAgentBehindALink(t *testing.T) {
+	for _, c := range []struct{ agent, link string }{
+		{"cline", ".cline"},
+		{"kiro", ".kiro"},
+		{"kiro", filepath.Join(".kiro", "skills")},
+	} {
+		t.Run(c.link, func(t *testing.T) {
+			freshCLI(t)
+			fakeHome(t)
+			proj, elsewhere := t.TempDir(), t.TempDir()
+			link := filepath.Join(proj, c.link)
+			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(elsewhere, link); err != nil {
+				t.Skip("no symlinks here:", err)
+			}
+			t.Chdir(proj)
+			for _, step := range []struct{ verb, actions string }{{"install", "created,created"}, {"uninstall", "removed,removed"}} {
+				env := runJSON(t, 0, "agent", "skill", step.verb, "--project")
+				if got := installActions(t, env); got != step.actions {
+					t.Errorf("%s: actions = %s", step.verb, got)
+				}
+				data, _ := env["data"].(map[string]any)
+				list, _ := data["skipped"].([]any)
+				reason := ""
+				for _, s := range list {
+					m, _ := s.(map[string]any)
+					if m["agent"] == c.agent {
+						reason, _ = m["reason"].(string)
+						if m["add"] != nil {
+							t.Errorf("%s: a command that would be refused: %v", step.verb, m["add"])
+						}
+					}
+				}
+				if !strings.Contains(reason, "is a link") {
+					t.Errorf("%s: skipped %v", step.verb, list)
+				}
+				if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+					t.Errorf("%s wrote through the link", step.verb)
+				}
+			}
+			if _, err := os.Lstat(link); err != nil {
+				t.Errorf("the link is gone: %v", err)
+			}
+			_, text := runAll(t, "agent", "skill", "install", "--project", "--dry-run", "-o", "text")
+			if !strings.Contains(text, "skipped  "+c.agent+": ") || !strings.Contains(text, "is a link") {
+				t.Errorf("text does not say it: %s", text)
+			}
+			if e := errOf(runJSON(t, out.ExitError, "agent", "skill", "install", "--project", "--agent", c.agent)); e["code"] != "WRITE_FAILED" {
+				t.Errorf("--agent %s: %v", c.agent, e)
+			}
+		})
+	}
+}
