@@ -225,7 +225,7 @@ with --cursor.`,
 					if firstErr == nil {
 						firstErr = err
 					}
-					s := skippedChannel{Channel: ch.Name, Provider: ch.Provider, Reason: dest.Redact(out.Plain(err))}
+					s := skippedChannel{Channel: ch.Name, Provider: ch.Provider, Reason: errText(err)}
 					if wt, ok := dest.SettledWait(err); ok {
 						s.WaitUntil = wt.Until
 					}

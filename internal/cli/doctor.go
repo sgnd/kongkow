@@ -99,7 +99,7 @@ func credentialChecks(ctx context.Context, st *store.State) []doctorCheck {
 			case errors.Is(err, dest.ErrUnreachable):
 				hint = "the service gave no answer, so the credential was not tested; check the network and run doctor again, or skip the test with `kongkow doctor --offline`"
 			}
-			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s: %s", dest.Redact(out.Plain(err)), hint)})
+			checks = append(checks, doctorCheck{Name: name, OK: false, Detail: out.Sayf("%s: %s", errText(err), hint)})
 			continue
 		}
 		if res.Missing {
