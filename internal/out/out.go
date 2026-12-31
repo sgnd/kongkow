@@ -366,6 +366,9 @@ func (p *Printer) Print(command string, data any, softErr *Error) {
 			fmt.Fprintln(p.W)
 		}
 		p.printCut()
+		if w.cut {
+			fmt.Fprintln(os.Stderr, "A long value is cut in the text above; -o json shows it whole.")
+		}
 		if softErr != nil {
 			p.printErr(softErr, false)
 		}

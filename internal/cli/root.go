@@ -124,6 +124,7 @@ func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "kongkow",
 		Short:         "Draft, schedule and publish your social media posts locally. For you and your AI agent.",
+		Long:          "Draft, schedule and publish your social media posts locally. For you and your AI agent.\n\n" + startBlock,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
@@ -163,7 +164,9 @@ func newRoot() *cobra.Command {
 	root.PersistentFlags().StringVarP(&g.output, "output", "o", "", "json|text (default: text at a terminal, json when piped)")
 	root.PersistentFlags().BoolVar(&g.pretty, "pretty", false, "indent JSON")
 	root.PersistentFlags().BoolVar(&g.dryRun, "dry-run", false, "show what would change or be sent; write and send nothing")
-	root.PersistentFlags().BoolVar(&g.yes, "yes", false, "a person confirmed an action that needs one")
+	// every command takes --yes; only those that can need it show it (helpTexts)
+	bindYes(root.PersistentFlags())
+	root.PersistentFlags().Lookup("yes").Hidden = true
 	root.Flags().BoolVar(&showVersion, "version", false, "print the version, the same as kongkow version")
 
 	root.AddCommand(
@@ -185,6 +188,7 @@ func newRoot() *cobra.Command {
 		auditCmd(),
 		doctorCmd(),
 	)
+	helpTexts(root)
 	nouns(root)
 	usageOnArgs(root)
 	unknownHelp(root)
@@ -429,6 +433,10 @@ func capText(s string) string {
 	}
 	return s[:n] + " [cut: " + strconv.Itoa(len(s)-n) + " more bytes]"
 }
+
+// noticeText is a reason as a NOTICE line shows it: tokens hidden, then cut
+// as an error is (toErr), as a stored answer of a service can be huge.
+func noticeText(s string) string { return capText(dest.Redact(s)) }
 
 func countOf(n int, singular string) out.Said {
 	if n == 1 {

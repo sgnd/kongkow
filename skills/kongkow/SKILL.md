@@ -115,7 +115,7 @@ not already recognise your agent.
 
 ## Commands
 
-- `kongkow agent skill install`: Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI
+- `kongkow agent skill install`: Write the Kongkow skill for Claude Code, Codex, Cursor, Gemini CLI, Factory, Cline and Kiro
 - `kongkow agent skill uninstall`: Remove what install wrote, and nothing else
 - `kongkow audit check`: Check that the audit chain was not changed; exit 1 with the first bad entry when it was
 - `kongkow audit export`: Save the audit log as JSON lines

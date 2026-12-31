@@ -203,3 +203,53 @@ func TestAnErrorShowsALongValueWhole(t *testing.T) {
 		}
 	}
 }
+
+// longLine is a result whose one line holds a value.
+type longLine struct{ v string }
+
+func (l longLine) Text(w *Lines) { w.Linef("row %s", l.v) }
+
+// Text output that cuts a value says on stderr where it stands whole; text
+// with nothing cut, and JSON, do not say it.
+func TestACutValueSaysWhereItIsWhole(t *testing.T) {
+	long := strings.Repeat("a long value ", 10)
+	for _, c := range []struct {
+		format, value string
+		want          bool
+	}{
+		{"text", long, true},
+		{"text", "a short value", false},
+		{"json", long, false},
+	} {
+		var b bytes.Buffer
+		stderr := captureStderr(t, func() {
+			p := &Printer{Format: c.format, W: &b, Version: "test"}
+			p.Print("x", longLine{c.value}, nil)
+		})
+		if got := strings.Contains(stderr, "-o json shows it whole"); got != c.want {
+			t.Errorf("%s %q: says so %v, want %v: %q", c.format, c.value, got, c.want, stderr)
+		}
+		if strings.Contains(b.String(), "shows it whole") {
+			t.Errorf("%s: the note is on stdout: %q", c.format, b.String())
+		}
+	}
+}
+
+// A notice shows a long value whole, at a terminal on marked rows and
+// elsewhere on its one line.
+func TestANoticeShowsALongValueWhole(t *testing.T) {
+	defer func(old func() int) { StderrWidth = old }(StderrWidth)
+	value := "telegram: the chat was not found " + strings.Repeat("and more words ", 6) + "end"
+	for _, width := range []int{0, 40, 80, 120} {
+		StderrWidth = func() int { return width }
+		var b bytes.Buffer
+		Notef(&b, "NOTICE: scheduled item %s failed: %s. See `kongkow schedule show ID`.", "job_1", value)
+		got := b.String()
+		if whole := strings.ReplaceAll(got, "\n  | ", ""); !strings.Contains(whole, Show(value)) {
+			t.Errorf("width %d: the value is not whole: %q", width, got)
+		}
+		if width == 0 && strings.Count(got, "\n") != 1 {
+			t.Errorf("not one line: %q", got)
+		}
+	}
+}

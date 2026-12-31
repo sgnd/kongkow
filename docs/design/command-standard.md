@@ -36,8 +36,7 @@ own, as kongkow's own words or as a command. `!` is written `\x21`, as
 inside double quotes a shell expands it from its history, and a copied line
 would run changed. A value with a space is always quoted.
 
-In text output (errors, hints, warnings, notices, the `NOTICE` line,
-lists, `schedule list`, `status`, `doctor`, `audit list`) a quoted value wider than 38
+In text output on stdout (lists, `schedule list`, `status`, `doctor`, `audit list`) a quoted value wider than 38
 columns is cut: its start and its end stay inside the quotes, `…` marks
 the cut, and the number of characters of the whole value follows the
 quotes, as in `"mkdir /home/me/pos…: not a directory" (120 characters)`.
@@ -47,7 +46,15 @@ wrapped line is indented 2 columns. So on a terminal 40 columns wide or
 wider a quoted value opens and closes on one row, and no row starts with
 text from inside one. 38 is that narrowest width less the indent. A value
 of plain characters has no space and is shown whole, so a link or a path
-stays usable. JSON keeps every value whole.
+stays usable. JSON keeps every value whole, and a command that cut a value
+says so on stderr: `A long value is cut in the text above; -o json shows it
+whole.`
+
+Errors, hints, warnings and the `NOTICE` line, all on stderr, do not cut a
+value at 38 columns. The text of an error and the reason in a `NOTICE` line
+are kept up to 4096 bytes, and `[cut: N more bytes]` follows a longer one. At
+a terminal a value too wide for a row goes whole on rows that each start
+with `  | `.
 
 The show commands (`channel PROVIDER show`, `post show`, `group show`,
 `bookmark show`, `schedule show`) write a field too wide for a line whole, on rows of its

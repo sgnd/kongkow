@@ -185,3 +185,31 @@ func TestDoctorPointsAtTheFolderOfAFileChannel(t *testing.T) {
 		t.Errorf("detail %s", d)
 	}
 }
+
+// A notice keeps a reason up to the limit of an error, and says how much of
+// a longer one it left out; a token is hidden before the cut.
+func TestANoticeLimitsAHugeReason(t *testing.T) {
+	edge := strings.Repeat("a", maxErrText)
+	huge := leaky + " " + strings.Repeat("b", 1<<20)
+	for _, status := range []string{store.Failed, store.Waiting} {
+		notice := func(result string) string {
+			return stderrOf(t, func() {
+				printNotices([]*store.Item{{ID: "j", Post: "p", Channel: "t", Status: status, Result: result}})
+			})
+		}
+		if got := notice(edge); !strings.Contains(got, edge) || strings.Contains(got, "[cut: ") {
+			t.Errorf("%s: a reason of %d bytes is not whole", status, len(edge))
+		}
+		got := notice(huge)
+		if len(got) > maxErrText+500 || !strings.Contains(got, " more bytes]") {
+			t.Errorf("%s: the notice has %d bytes, cut note %v", status, len(got), strings.Contains(got, " more bytes]"))
+		}
+		if !strings.Contains(got, "sendMessage") || !strings.Contains(got, "kongkow schedule ") {
+			t.Errorf("%s: the start of the reason or the next step is gone", status)
+		}
+		noToken(t, "NOTICE", got)
+	}
+	if got := noticeText(huge); len(got) > maxErrText+50 {
+		t.Errorf("noticeText has %d bytes", len(got))
+	}
+}

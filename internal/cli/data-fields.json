@@ -4,14 +4,22 @@
     "files[].action",
     "files[].agents",
     "files[].backup",
-    "files[].path"
+    "files[].path",
+    "skipped",
+    "skipped[].add",
+    "skipped[].agent",
+    "skipped[].reason"
   ],
   "agent skill uninstall": [
     "files",
     "files[].action",
     "files[].agents",
     "files[].backup",
-    "files[].path"
+    "files[].path",
+    "skipped",
+    "skipped[].add",
+    "skipped[].agent",
+    "skipped[].reason"
   ],
   "audit check": [
     "entries",

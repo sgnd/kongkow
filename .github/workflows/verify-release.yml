@@ -4,7 +4,8 @@ name: verify-release
 # the files of the release against the signed checksums.txt (as install.sh
 # checks them) and their build provenance against release.yml; then kongkow
 # installed from every channel of the README (install.sh on Ubuntu and
-# macOS, Homebrew on macOS and Ubuntu, Scoop on Windows), its version
+# macOS, Homebrew on macOS and Ubuntu, go install on Ubuntu and macOS,
+# Scoop on Windows), its version
 # compared with the tag, the README's first commands run in an empty data
 # folder, and, for install.sh, the rollback to the release before.
 #
@@ -98,7 +99,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        channel: [install.sh, homebrew]
+        channel: [install.sh, homebrew, go install]
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -106,6 +107,12 @@ jobs:
       CHANNEL: ${{ matrix.channel }}
       KONGKOW_OUTPUT: json
     steps:
+      # the newest Go, as a person has it; go.mod asks for no newer one
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.channel == 'go install'
+        with:
+          go-version: stable
+          cache: false
       - name: Install
         run: |
           bin="$RUNNER_TEMP/bin"
@@ -120,6 +127,9 @@ jobs:
               [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
               brew install sgnd/tap/kongkow
               ln -s "$(brew --prefix)/bin/kongkow" "$bin/kongkow"
+              ;;
+            "go install")
+              GOBIN="$bin" go install "github.com/sgnd/kongkow/cmd/kongkow@$TAG"
               ;;
           esac
           echo "$bin" >>"$GITHUB_PATH"
