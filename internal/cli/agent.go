@@ -269,7 +269,7 @@ person's. In a data folder other than ~/.kongkow an AI agent may run only
 			}
 			// an agent without its folder has nothing to remove: only a link
 			// in the way is worth a word
-			res := skillResult{Files: []skillFile{}}
+			res := skillResult{Files: []skillFile{}, Skipped: []skippedAgent{}}
 			for _, s := range skipped {
 				if s.Add == "" {
 					res.Skipped = append(res.Skipped, s)
