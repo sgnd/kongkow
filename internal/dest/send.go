@@ -132,12 +132,38 @@ func Prepare(d *store.Channel, name string, p *store.Part, item string, now time
 // saved before the post went out.
 const containerUnsaved = "posted, but Kongkow could not save the container before the post went out; look at the data folder's disk space and rights"
 
+// keyOnly says whether nothing but p's Mastodon key keeps the next send of
+// p from making a second post: the send before had no answer, and the
+// check read nothing, as the key was still kept.
+func keyOnly(provider string, p store.Part) bool {
+	return provider == store.Mastodon && (p.Status == store.PartUnknown || p.Status == store.PartSending) && p.Check == string(AbsentByHandle)
+}
+
+// stillLost keeps p unknown after a repeat under the same key failed with
+// err: that says nothing of the send before, which may be live. So p does
+// not wait for a send with a new key; the next one checks first. A
+// slow-down becomes an error that is none, with its time.
+func stillLost(p *store.Part, err error) error {
+	p.Status, p.Waits, p.WaitUntil = store.PartUnknown, 0, time.Time{}
+	s := asSlow(err)
+	if s == nil {
+		return err
+	}
+	e := out.Errf(out.ExitRemote, "QUOTA_REACHED", "run the same command again after that time; it checks first",
+		"%s asked to slow down until %s; the send before had no answer, so it may be live", s.who, out.Time(s.until, "15:04:05")).Until(s.until)
+	p.Error = Redact(out.Plain(e))
+	return e
+}
+
 // SendOnce sends c to d as part p of item: it gives the part its handle,
 // saves it as sending, sends it with send, and saves the outcome. save
 // keeps the part as it is; a failed save before the send stops it, so
 // nothing goes out that the store does not know of. A Threads or
-// Instagram container is saved on the part as soon as it is made.
+// Instagram container is saved on the part as soon as it is made. A part
+// whose earlier send may be live stays unknown when its repeat fails
+// (stillLost).
 func SendOnce(d *store.Channel, c Content, p *store.Part, item string, save func() error, send func(Content) (*Result, error)) (*Result, error) {
+	lost := keyOnly(d.Provider, *p)
 	if err := Prepare(d, c.Name, p, item, chainNow()); err != nil {
 		return nil, err
 	}
@@ -185,6 +211,9 @@ func SendOnce(d *store.Channel, c Content, p *store.Part, item string, save func
 			p.Waits = 0
 		}
 		p.Status = partFailure(err)
+		if lost {
+			err = stillLost(p, err)
+		}
 		_ = save() // the error is what the caller reports
 		return nil, err
 	}

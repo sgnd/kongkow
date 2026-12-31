@@ -171,7 +171,7 @@ Handles on the next send:
 | Channel | Handle on the next send |
 |---|---|
 | Bluesky | the same `rkey` (the refused create made nothing; a repeat with the same key cannot make two) |
-| Mastodon | a new `Idempotency-Key` and a new `HandleAt`: what a server keeps for a key whose send it refused is not described, so the refused key is not reused, by the scheduler, by `schedule retry`, or by a person's retry after the cap |
+| Mastodon | a new `Idempotency-Key` and a new `HandleAt`: what a server keeps for a key whose send it refused is not described, so the refused key is not reused, by the scheduler, by `schedule retry`, or by a person's retry after the cap. A slow-down of a repeat whose first send had no answer is no wait: the part stays `unknown` ([idempotent-publish.md](idempotent-publish.md)) |
 | Threads, Instagram | the saved container while it lives (24 hours from `HandleAt`); after that a new one. A throttle on `threads_publish` or `media_publish` left the container unpublished |
 | Folder, Telegram, LinkedIn, Facebook | none |
 

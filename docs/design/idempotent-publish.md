@@ -130,7 +130,10 @@ Per channel, what changes:
   same key. After 1 hour: lookup. A chain part saved before this change
   has no saved key: its repeat uses the old form, the item ID plus "-"
   plus the part number, which is the key it went out with; a part
-  never gets a new key while it is `unknown`.
+  never gets a new key while it is `unknown`. A repeat within the hour
+  reads nothing first, so when it fails, by a slow-down or any other
+  refusal, the first send is still open: the part stays `unknown`, and
+  the item `failed`. The next send checks first, as after the first one.
 - **Threads.** As today for one post (`RemoteRef`): within 24 hours the
   saved container is published again, and the answer is the existing
   post's ID. After 24 hours: lookup of the account's own threads. The

@@ -209,7 +209,7 @@ func partError(d *store.Channel, err error, n, total int) error {
 	}
 	var e *out.Error
 	if errors.As(err, &e) && e.Code != "" && e.Code != "TIMEOUT" {
-		return out.Errf(e.Exit, e.Code, "fix the cause, then a person runs `kongkow post publish NAME --to CHANNEL --resume`", "%s", msg)
+		return out.Errf(e.Exit, e.Code, "fix the cause, then a person runs `kongkow post publish NAME --to CHANNEL --resume`", "%s", msg).Until(e.WaitUntil)
 	}
 	return out.Errf(out.ExitRemote, "REMOTE_REFUSED", "fix the cause, then a person runs `kongkow post publish NAME --to CHANNEL --resume`", "%s", msg)
 }
