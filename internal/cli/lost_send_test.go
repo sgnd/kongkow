@@ -39,7 +39,7 @@ const (
 	lostLive = "posted, the answer lost"
 	lostGone = "not posted, the answer lost"
 	slowed   = "429"
-	refused  = "401"
+	denied   = "401"
 )
 
 func (s *tootServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +81,7 @@ func (s *tootServer) send(w http.ResponseWriter, key, text string) {
 		w.Header().Set("Retry-After", "37")
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
-	case refused:
+	case denied:
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -173,7 +173,7 @@ func mustLoad(t *testing.T) *store.State {
 // nothing but a person's command sends.
 func TestARefusedRepeatOfALostSendPostsOnce(t *testing.T) {
 	for _, first := range []string{lostLive, lostGone} {
-		for _, repeat := range []string{slowed, refused} {
+		for _, repeat := range []string{slowed, denied} {
 			for _, how := range []string{"resume", "publish", "chain"} {
 				for _, wait := range []time.Duration{5 * time.Minute, 70 * time.Minute} {
 					t.Run(fmt.Sprintf("%s/%s/%s/%s", first, repeat, how, wait), func(t *testing.T) {
