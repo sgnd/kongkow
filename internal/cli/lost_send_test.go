@@ -246,3 +246,54 @@ func TestASlowDownAfterALookupWaits(t *testing.T) {
 		t.Fatalf("%d posts, item %s, keys %v", s.count(), statusOf(t, it.ID), keys)
 	}
 }
+
+// A resume whose item another run sent since, and left with a lost
+// answer, sends nothing: it did not check that send.
+func TestAResumeLeavesASendLostSince(t *testing.T) {
+	s := lostHome(t)
+	s.lose = 1
+	run(t, out.ExitTimeout, "post", "publish", "n1", "--to", "toot")
+	id := itemOn(t, "toot").ID
+	checkSend = func(context.Context, *store.Channel, dest.Content, store.Part) (*dest.Checked, error) {
+		// the other run, while this one checks
+		err := store.Update(func(st *store.State) error {
+			p := &st.Items[id].Parts[0]
+			p.TriedAt = p.TriedAt.Add(time.Second)
+			return nil
+		})
+		return &dest.Checked{Outcome: dest.AbsentByLookup}, err
+	}
+	env := runJSON(t, out.ExitConflict, "post", "publish", "n1", "--to", "toot", "--resume")
+	if it := itemOn(t, "toot"); errorCode(env) != "SCHEDULE_NOT_PENDING" || len(s.sent) != 1 || it.Status != store.Failed {
+		t.Fatalf("error %v, %d sends, item %s", env["error"], len(s.sent), it.Status)
+	}
+}
+
+// The claim of a chain's resume looks at every part: one that was refused
+// when the resume read it may have lost its answer since. A part that
+// was lost already, and is as it was read, is claimed.
+func TestTheResumeClaimLooksAtEveryPart(t *testing.T) {
+	setupJobs(t)
+	at := time.Now().Add(-time.Hour).UTC()
+	read := &store.Item{ID: "sch_1", Post: "n1", Channel: "f1", Status: store.Failed, Parts: []store.Part{
+		{N: 1, Status: store.PartUnknown, TriedAt: at}, {N: 2, Status: store.PartFailed, TriedAt: at}}}
+	set := func(second store.Part) {
+		t.Helper()
+		if err := store.Update(func(st *store.State) error {
+			it := *read
+			it.Parts = []store.Part{read.Parts[0], second}
+			st.Items[it.ID] = &it
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(store.Part{N: 2, Status: store.PartUnknown, TriedAt: at.Add(time.Minute)})
+	if err := claimResume(read, ""); err == nil || errCode(t, err) != "SCHEDULE_NOT_PENDING" || statusOf(t, read.ID) != store.Failed {
+		t.Fatalf("a part lost since: %v, item %s", err, statusOf(t, read.ID))
+	}
+	set(read.Parts[1])
+	if err := claimResume(read, ""); err != nil || statusOf(t, read.ID) != store.Running {
+		t.Fatalf("nothing changed: %v, item %s", err, statusOf(t, read.ID))
+	}
+}

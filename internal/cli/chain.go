@@ -262,14 +262,7 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Update(func(s *store.State) error {
-		cur := s.Items[it.ID]
-		if cur == nil || cur.Status != store.Failed {
-			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the resume started", it.ID)
-		}
-		cur.Status, cur.UpdatedAt = store.Running, time.Now().UTC()
-		return nil
-	}); err != nil {
+	if err := claimResume(it, ""); err != nil {
 		return err
 	}
 	row, err := chainRow(cmd.Context(), publishRow{Channel: c.Name, Provider: c.Provider, ID: it.ID}, p, c, ch, it.ID, again)
