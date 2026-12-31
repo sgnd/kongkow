@@ -398,7 +398,7 @@ func TestResultRowsCutLongErrors(t *testing.T) {
 	lostHome(t)
 	long := fmt.Errorf("%w: %s %s THE-END", dest.ErrRefused, leaky, strings.Repeat("é", 10000))
 	publish = func(context.Context, *store.Channel, dest.Content) (*dest.Result, error) { return nil, long }
-	stubTest(t, func(context.Context, *store.Channel) (*dest.Result, error) { return nil, long })
+	stubDryTest(t, func(context.Context, *store.Channel) (*dest.Result, error) { return nil, long })
 	for name, env := range map[string]map[string]any{
 		"publish": runJSON(t, out.ExitError, "post", "publish", "n1", "--to", "toot,tg"),
 		"dry run": runJSON(t, out.ExitRemote, "post", "publish", "n1", "--to", "toot,tg", "--dry-run"),
