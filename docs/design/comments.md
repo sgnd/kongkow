@@ -272,7 +272,7 @@ A run claims the attempt before it reads the comment: in one store write
 it sets the attempt to `sending` with `checked_at` now. The same reply
 from a second run then stops with `SCHEDULE_NOT_PENDING` and no call. A
 run that ends before it sends puts the attempt back as it was. A run that
-was stopped holds the reply for 10 minutes; after that an attempt with a
+was stopped holds the reply for 15 minutes; after that an attempt with a
 `tried_at` is checked as a lost one, and one without was never sent.
 
 ### A slow-down

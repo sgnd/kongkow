@@ -137,13 +137,13 @@ func freshParts(n int) []store.Part {
 // sendChainNow publishes p to c as a chain and keeps it as an item, as
 // sendNow does for one post. A text that fits in one part goes as one
 // post.
-func sendChainNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, noCard bool, k chainChoice) (publishRow, error) {
+func sendChainNow(ctx context.Context, first *store.State, p *store.Post, c *store.Channel, noSignature, noCard bool, k chainChoice) (publishRow, error) {
 	ch, err := splitFor(p, c, noSignature, k)
 	if err != nil {
 		return publishRow{Channel: c.Name, Provider: c.Provider}, err
 	}
 	if len(ch.Parts) == 1 {
-		return sendNow(ctx, p, c, noSignature, noCard)
+		return sendNow(ctx, first, p, c, noSignature, noCard)
 	}
 	row := publishRow{Channel: c.Name, Provider: c.Provider}
 	id, err := newItemID()
@@ -154,6 +154,9 @@ func sendChainNow(ctx context.Context, p *store.Post, c *store.Channel, noSignat
 	if err := store.Update(func(s *store.State) error {
 		if err := underWay(s, p.Name, c.Name); err != nil {
 			return err
+		}
+		if sentSince(s, first, p.Name, c.Name, "") {
+			return changedMeanwhile(p.Name, c.Name)
 		}
 		s.Items[id] = &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
 			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, Thread: true, NoCounter: k.NoCounter, Break: k.Break,
@@ -213,7 +216,6 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if isAgent() {
 		return needsPerson(cmd, "--resume")
 	}
-	since := time.Now()
 	st, err := store.Load()
 	if err != nil {
 		return err
@@ -245,7 +247,7 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 		if one == nil {
 			return out.Usage("post %s has no stopped chain and no send whose answer was lost on channel %s; --resume goes on with one", store.ShowName(p.Name), store.ShowName(c.Name))
 		}
-		return resumeOne(cmd, p, c, one)
+		return resumeOne(cmd, p, c, one, st)
 	}
 	k := choiceOf(it)
 	if partsDigest(p, c, it.NoSignature, it.NoCard, k) != it.PartsDigest {
@@ -270,7 +272,7 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := claimResume(it, "", since); err != nil {
+	if err := claimResume(it, "", st); err != nil {
 		return err
 	}
 	row, err := chainRow(cmd.Context(), publishRow{Channel: c.Name, Provider: c.Provider, ID: it.ID}, p, c, ch, it.ID, again)
@@ -361,7 +363,7 @@ func chainLines(w *out.Lines, post string, v chainView) {
 		case p.URL != "":
 			w.Linef("  part %d  %s  %s", p.N, status, p.URL)
 		case p.Error != "":
-			w.Fullf("  part %d  %s  %s", p.N, status, p.Error)
+			w.Fullf("  part %d  %s  %s", p.N, status, noticeText(p.Error))
 		default:
 			w.Linef("  part %d  %s", p.N, status)
 		}
@@ -392,7 +394,7 @@ func waitLine(w *out.Lines, id string, p store.Part) {
 	if p.Status != store.PartWaiting || p.WaitUntil.IsZero() {
 		return
 	}
-	w.Fullf("  wait    until %s (%s)", out.Time(p.WaitUntil, "2006-01-02 15:04:05"), dest.Redact(p.Error))
+	w.Fullf("  wait    until %s (%s)", out.Time(p.WaitUntil, "2006-01-02 15:04:05"), noticeText(p.Error))
 	w.Linef("  hint    the scheduler sends it then; or `kongkow schedule retry %s` after that time", id)
 }
 

@@ -486,7 +486,7 @@ fi
 # --- 6. state edges --------------------------------------------------------
 
 # killed between rounds: a kill in the middle of a send leaves an item
-# running, which doctor names only after 10 minutes (unit tests cover it)
+# running, which doctor names only after 15 minutes (unit tests cover it)
 step "a scheduler killed (SIGKILL), then status, doctor and a new round"
 start_scheduler
 running

@@ -184,7 +184,7 @@ time; when Kongkow cannot tell, CONFIRM_REQUIRED, and a person's --resume
 checks again and sends. This covers a lost answer only: running the same
 command again after a reply went out sends it again. While another run sends
 the same reply, SCHEDULE_NOT_PENDING, and nothing is sent; a run that was
-stopped holds it back for 10 minutes. Comments
+stopped holds it back for 15 minutes. Comments
 on Threads, Facebook and Instagram wait for a later build and a token with
 the comment permission; LinkedIn has none Kongkow can read.`,
 		Args: cobra.ExactArgs(1),

@@ -866,9 +866,9 @@ the result then warns that the text sent before may be live too. After those
 account first.
 
 A post goes to a channel from one run at a time: while another run or the
-scheduler sends it there, or did so while this one checked, the command stops
+scheduler sends it there, or did so since this one started, the command stops
 with SCHEDULE_NOT_PENDING and sends nothing. A run that was stopped in the
-middle of a send holds the post back for 10 minutes.`,
+middle of a send holds the post back for 15 minutes.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -1054,9 +1054,9 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 		var row publishRow
 		var err error
 		if k.Thread {
-			row, err = sendChainNow(cmd.Context(), p, c, noSignature, noCard, k)
+			row, err = sendChainNow(cmd.Context(), st, p, c, noSignature, noCard, k)
 		} else {
-			row, err = sendNow(cmd.Context(), p, c, noSignature, noCard)
+			row, err = sendNow(cmd.Context(), st, p, c, noSignature, noCard)
 		}
 		if err != nil {
 			failed++
@@ -1084,8 +1084,9 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 // (checkEarlier); a found post is not sent again, and the new item takes
 // over the handle of a send it repeats, or a container it may publish. The
 // claim looks again at what was read (claimEarlier): of two runs at the
-// same moment, the second stops before it sends.
-func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, noCard bool) (publishRow, error) {
+// same moment, the second stops before it sends. first is the store as the
+// command read it when it started, before it sent to any channel.
+func sendNow(ctx context.Context, first *store.State, p *store.Post, c *store.Channel, noSignature, noCard bool) (publishRow, error) {
 	row := publishRow{Channel: c.Name, Provider: c.Provider}
 	id, err := newItemID()
 	if err != nil {
@@ -1107,6 +1108,11 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	var open out.Said // what a replaced send left open
 	var chk *dest.Checked
 	old := earlier(st, p.Name, c.Name, now)
+	if sentSince(st, first, p.Name, c.Name, itemID(old)) {
+		err := changedMeanwhile(p.Name, c.Name)
+		row.Status, row.Error = store.Failed, errText(err)
+		return row, err
+	}
 	if old != nil && old.Parts[0].Status == store.PartUnknown {
 		if g.yes && !isAgent() && old.Parts[0].SentDigest != digest {
 			replaces = true
@@ -1122,7 +1128,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return foundRow(row, old.ID, chk), nil
 	}
 	if err := store.Update(func(s *store.State) error {
-		cur, err := claimEarlier(s, p.Name, c.Name, old, now)
+		cur, err := claimEarlier(s, first, p.Name, c.Name, old, now)
 		if err != nil {
 			return err
 		}

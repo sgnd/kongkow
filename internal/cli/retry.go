@@ -136,13 +136,17 @@ func tooEarly(it *store.Item, now time.Time) error {
 // claimRetry makes item id running for a retry that read it as was. It
 // checks the item again as the store holds it now: a scheduler round or
 // another retry may have sent it since, and left it with a new wait, or
-// failed with an answer that was lost.
+// failed with an answer that was lost; or another run may be sending the
+// same post there.
 func claimRetry(id string, was *store.Item) error {
 	capped := afterTheCap(was)
 	return store.Update(func(s *store.State) error {
 		cur := s.Items[id]
 		if cur == nil || cur.Status != was.Status || afterTheCap(cur) != capped {
 			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING", "", "scheduled item %s changed while the retry started", id)
+		}
+		if err := sending(s, cur.Post, cur.Channel); err != nil {
+			return err
 		}
 		now := time.Now().UTC()
 		if err := tooEarly(cur, now); err != nil {

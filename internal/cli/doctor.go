@@ -266,7 +266,7 @@ func failedItemsCheck(st *store.State, now time.Time) doctorCheck {
 	var failed []out.Said
 	for _, it := range st.SortedItems() {
 		if it.Status == store.Failed && now.Sub(it.UpdatedAt) < failedJobsWindow {
-			failed = append(failed, out.Sayf("%s (%s)", it.ID, dest.Redact(it.Result)))
+			failed = append(failed, out.Sayf("%s (%s)", it.ID, noticeText(it.Result)))
 		}
 	}
 	if len(failed) == 0 {

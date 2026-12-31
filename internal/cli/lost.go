@@ -167,17 +167,25 @@ func takeOver(old, it *store.Item) {
 // in the same store write, by its running item. A run that was stopped
 // holds the post only until its item counts as stuck (isStale).
 func underWay(s *store.State, post, channel string) error {
+	if err := sending(s, post, channel); err != nil {
+		return err
+	}
 	for _, it := range s.SortedItems() {
-		if it.Post != post || it.Channel != channel {
-			continue
+		if it.Post == post && it.Channel == channel && it.Status == store.Waiting && lastPart(it) != nil {
+			return waitsFor(channel, it)
 		}
-		switch {
-		case it.Status == store.Running && !isStale(it):
+	}
+	return nil
+}
+
+// sending is the half of underWay about a run that sends now. A retry asks
+// only this: its own item waits, and so may another one.
+func sending(s *store.State, post, channel string) error {
+	for _, it := range s.SortedItems() {
+		if it.Post == post && it.Channel == channel && it.Status == store.Running && !isStale(it) {
 			return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
 				out.Sayf("wait until it ends, then look at `kongkow post show %s`; if that run was stopped, look at the account, then run this again after %s", store.ShowName(post), out.Time(it.UpdatedAt.Add(staleAfter), "15:04:05")),
 				"another run is sending post %s to %s (scheduled item %s); nothing was sent", store.ShowName(post), store.ShowName(channel), it.ID)
-		case it.Status == store.Waiting && lastPart(it) != nil:
-			return waitsFor(channel, it)
 		}
 	}
 	return nil
@@ -199,12 +207,16 @@ func sameSend(a, b *store.Item) bool {
 }
 
 // sentSince says whether an item of post to channel other than except
-// ended since at: a run that read the store then and only now claims
-// could not know of it.
-func sentSince(s *store.State, post, channel, except string, at time.Time) bool {
+// ended in s since first, the store as the run read it when it started:
+// two runs that overlap, however late the second one claims. An item that
+// had ended by then is no reason to stop. It compares the two reads, not
+// the clock, so a run right after another is never taken for an overlap.
+func sentSince(s, first *store.State, post, channel, except string) bool {
 	for _, it := range s.Items {
-		if it.Post == post && it.Channel == channel && it.ID != except &&
-			(it.Status == store.Done || it.Status == store.Failed) && !it.UpdatedAt.Before(at) {
+		if it.Post != post || it.Channel != channel || it.ID == except || it.Status != store.Done && it.Status != store.Failed {
+			continue
+		}
+		if was := first.Items[it.ID]; was == nil || was.Status != it.Status || !was.UpdatedAt.Equal(it.UpdatedAt) {
 			return true
 		}
 	}
@@ -213,25 +225,33 @@ func sentSince(s *store.State, post, channel, except string, at time.Time) bool 
 
 // claimEarlier is the send before that a new send of post to channel goes
 // on from, as the store holds it now; read is what the run read at now, and
-// checked. It stops when another run sends the post, or did since: that
-// send was not checked.
-func claimEarlier(s *store.State, post, channel string, read *store.Item, now time.Time) (*store.Item, error) {
+// checked, and first the store as it was when the run started. It stops
+// when another run sends the post, or did since: that send was not checked.
+func claimEarlier(s, first *store.State, post, channel string, read *store.Item, now time.Time) (*store.Item, error) {
 	if err := underWay(s, post, channel); err != nil {
 		return nil, err
 	}
 	cur := earlier(s, post, channel, now)
-	if !sameSend(read, cur) || read != nil && sentSince(s, post, channel, read.ID, now) {
+	if !sameSend(read, cur) || sentSince(s, first, post, channel, itemID(read)) {
 		return nil, changedMeanwhile(post, channel)
 	}
 	return cur, nil
 }
 
+// itemID is the ID of it, "" for none.
+func itemID(it *store.Item) string {
+	if it == nil {
+		return ""
+	}
+	return it.ID
+}
+
 // changedMeanwhile stops a send whose post another run sent, or tried to,
-// while this one checked.
+// since this one started.
 func changedMeanwhile(post, channel string) error {
 	return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
 		out.Sayf("look at `kongkow post show %s`; if the post is not out, run this again: it checks first", store.ShowName(post)),
-		"another run sent post %s to %s, or tried to, while this one started; nothing was sent", store.ShowName(post), store.ShowName(channel))
+		"another run sent post %s to %s, or tried to, since this one started; nothing was sent", store.ShowName(post), store.ShowName(channel))
 }
 
 // foundRow is what post publish says of a send found live.
@@ -290,16 +310,16 @@ func mayResend(post string, c *store.Channel, chk *dest.Checked) error {
 // claimResume makes a failed item running for a --resume that read it as
 // was and checked its lost sends. It checks the item again as the store
 // holds it now: another run may be sending the post, or may have sent a part
-// since and lost its answer, which this resume did not check. since is
-// when the resume read the store. digest is what a single post sends; ""
+// since and lost its answer, which this resume did not check. first is
+// the store as the resume read it. digest is what a single post sends; ""
 // for a chain.
-func claimResume(was *store.Item, digest string, since time.Time) error {
+func claimResume(was *store.Item, digest string, first *store.State) error {
 	return store.Update(func(s *store.State) error {
 		if err := underWay(s, was.Post, was.Channel); err != nil {
 			return err
 		}
 		cur := s.Items[was.ID]
-		if cur == nil || cur.Status != store.Failed || lostSince(was, cur) || sentSince(s, was.Post, was.Channel, was.ID, since) {
+		if cur == nil || cur.Status != store.Failed || lostSince(was, cur) || sentSince(s, first, was.Post, was.Channel, was.ID) {
 			return changedMeanwhile(was.Post, was.Channel)
 		}
 		if digest != "" {
@@ -323,9 +343,8 @@ func lostSince(was, cur *store.Item) bool {
 
 // resumeOne is a person's --resume of the single post item it of p on c,
 // whose send may be live: it checks first, and sends only as mayResend
-// lets it.
-func resumeOne(cmd *cobra.Command, p *store.Post, c *store.Channel, it *store.Item) error {
-	since := time.Now()
+// lets it. first is the store it was read from.
+func resumeOne(cmd *cobra.Command, p *store.Post, c *store.Channel, it *store.Item, first *store.State) error {
 	content := sendContent(p, c, it.NoSignature, it.NoCard)
 	digest := approval(p, c, it.NoSignature, it.NoCard)
 	part := it.Parts[0]
@@ -355,7 +374,7 @@ func resumeOne(cmd *cobra.Command, p *store.Post, c *store.Channel, it *store.It
 	if err := mayResend(p.Name, c, chk); err != nil {
 		return err
 	}
-	if err := claimResume(it, digest, since); err != nil {
+	if err := claimResume(it, digest, first); err != nil {
 		return err
 	}
 	res, pubErr := sendItem(cmd.Context(), it.ID, c, content)

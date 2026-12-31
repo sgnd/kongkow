@@ -354,15 +354,15 @@ func TestResumeWithoutASentDigestGoesOn(t *testing.T) {
 	p := &store.Post{Name: "n1", Body: "hi"}
 	c := &store.Channel{Name: "toot", Provider: store.Mastodon}
 	it := &store.Item{ID: "x", Parts: []store.Part{{N: 1, Status: store.PartUnknown}}}
-	if err := resumeOne(nil, p, c, it); err != nil {
+	if err := resumeOne(nil, p, c, it, &store.State{}); err != nil {
 		t.Fatalf("no digest kept: %v", err)
 	}
 	it.Parts[0].SentDigest = "sha256:other"
-	if got := errCode(t, resumeOne(nil, p, c, it)); got != "CONFIRM_REQUIRED" {
+	if got := errCode(t, resumeOne(nil, p, c, it, &store.State{})); got != "CONFIRM_REQUIRED" {
 		t.Fatalf("other digest: %q", got)
 	}
 	it.Parts[0].SentDigest = approval(p, c, false, false)
-	if err := resumeOne(nil, p, c, it); err != nil {
+	if err := resumeOne(nil, p, c, it, &store.State{}); err != nil {
 		t.Fatalf("same digest: %v", err)
 	}
 }

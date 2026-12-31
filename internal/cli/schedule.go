@@ -156,12 +156,12 @@ func itemLine(it *store.Item) out.Said {
 	switch {
 	case it.Status == store.Waiting:
 		if p := lastPart(it); p != nil && !p.WaitUntil.IsZero() {
-			line = out.Sayf("%s until %s  %s", line, out.Time(p.WaitUntil, "2006-01-02 15:04:05"), dest.Redact(it.Result))
+			line = out.Sayf("%s until %s  %s", line, out.Time(p.WaitUntil, "2006-01-02 15:04:05"), noticeText(it.Result))
 		}
 	case it.URL != "":
 		line = out.Sayf("%s  %s", line, it.URL)
 	case it.Result != "" && it.Status != store.Pending:
-		line = out.Sayf("%s  %s", line, dest.Redact(it.Result))
+		line = out.Sayf("%s  %s", line, noticeText(it.Result))
 	}
 	return line
 }
@@ -341,9 +341,13 @@ func scheduleEditCmd() *cobra.Command {
 	return depends(c)
 }
 
-// staleAfter is how long an item may stay running before it counts as
-// stuck. A publish takes seconds; this leaves room for a slow network.
-const staleAfter = 10 * time.Minute
+// staleAfter is how long an item may stay running, with no save, before it
+// counts as stuck; until then it holds its post back (underWay). The
+// longest send with no save is a Facebook post with 4 images: 4 uploads of
+// 120 seconds and 3 calls of 30, 9.5 minutes in all. 15 minutes leave half
+// as much again, and a person waits no longer than that after a crash. A
+// longer upload time or more images need a new sum.
+const staleAfter = 15 * time.Minute
 
 func isStale(it *store.Item) bool {
 	return it.Status == store.Running && time.Since(it.UpdatedAt) > staleAfter

@@ -69,6 +69,54 @@ func TestTextShowsWhatAPersonMustReadWhole(t *testing.T) {
 	}
 }
 
+// A stored error of a service can be huge: each command that shows one
+// whole keeps it to the limit of an error, says how much is left out, and
+// hides a token in it before the cut.
+func TestAStoredErrorKeepsTheLimitInText(t *testing.T) {
+	setupJobs(t)
+	huge := leaky + strings.Repeat(" a", 10_000) + " THE-END"
+	now := time.Now().UTC()
+	if err := store.Update(func(s *store.State) error {
+		s.Items["sch_1"] = &store.Item{ID: "sch_1", Post: "n1", Channel: "f1", At: now, Status: store.Failed, Result: huge, UpdatedAt: now, Thread: true,
+			Parts: []store.Part{{N: 1, Status: store.PartSent}, {N: 2, Status: store.PartFailed, Error: huge}}}
+		s.Items["sch_2"] = &store.Item{ID: "sch_2", Post: "n1", Channel: "f1", At: now, Status: store.Waiting, Result: huge, UpdatedAt: now,
+			Parts: []store.Part{{N: 1, Status: store.PartWaiting, WaitUntil: now.Add(time.Hour), Error: huge}}}
+		s.Sources["feed"] = &store.Source{Name: "feed", URL: "https://a.example/feed", To: []string{"f1"}, Every: 60, LastError: huge}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAudit(map[string]any{"ts": now.Format(time.RFC3339), "command": "post publish", "ok": false, "error": huge}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(what, text string, rows int) {
+		t.Helper()
+		noToken(t, what, text)
+		if n := strings.Count(text, " more bytes]"); n != rows || strings.Contains(text, "THE-END") || len(text) > rows*(maxErrText+500)+10_000 {
+			t.Errorf("%s: %d cut errors, want %d, in %d bytes", what, n, rows, len(text))
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		rows int
+	}{
+		{[]string{"schedule", "list"}, 2},
+		{[]string{"status"}, 2},
+		{[]string{"post", "show", "n1"}, 2},
+		{[]string{"source", "list"}, 1},
+		{[]string{"audit", "list", "--limit", "0"}, 1},
+		{[]string{"doctor", "--offline"}, 1},
+	} {
+		_, text := runAll(t, append(c.args, "-o", "text")...)
+		check(strings.Join(c.args, " "), text, c.rows)
+	}
+	resetOut()
+	check("source read", textOf(sourceResult{Source: "feed", Status: "failed", Error: huge}), 1)
+	if it := loadItem(t, "sch_1"); !strings.HasSuffix(it.Result, "THE-END") {
+		t.Error("the stored result itself was cut")
+	}
+}
+
 // The second publish of a post says so in one whole sentence.
 func TestTheWarningOfASecondPublishIsWhole(t *testing.T) {
 	setupJobs(t)

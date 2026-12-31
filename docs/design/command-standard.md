@@ -54,7 +54,7 @@ What a person must read to the end is never cut at 38 columns: errors,
 hints, warnings and the `NOTICE` line on stderr, and on stdout the warning,
 error, detail and reason of a result row and how an item ended (`post
 publish`, `channel PROVIDER test`, `schedule list`, `status`, `doctor`,
-`audit list`; `Lines.Fullf`). The text of an error and the reason in a `NOTICE` line
+`audit list`; `Lines.Fullf`). The text of an error, a stored one in a row included, and the reason in a `NOTICE` line
 are kept up to 4096 bytes, and `[cut: N more bytes]` follows a longer one. At
 a terminal a value too wide for a row goes whole on rows that each start
 with `  | `.

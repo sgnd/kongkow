@@ -24,12 +24,12 @@ import (
 var momentRuns = map[string]func(t *testing.T, post string) error{
 	"publish": func(t *testing.T, post string) error {
 		st := mustLoad(t)
-		_, err := sendNow(t.Context(), st.Posts[post], st.Channels["toot"], false, false)
+		_, err := sendNow(t.Context(), st, st.Posts[post], st.Channels["toot"], false, false)
 		return err
 	},
 	"chain": func(t *testing.T, post string) error {
 		st := mustLoad(t)
-		_, err := sendChainNow(t.Context(), st.Posts[post], st.Channels["toot"], false, false, chainChoice{Thread: true})
+		_, err := sendChainNow(t.Context(), st, st.Posts[post], st.Channels["toot"], false, false, chainChoice{Thread: true})
 		return err
 	},
 	"resume": func(t *testing.T, post string) error {
@@ -167,6 +167,180 @@ func TestTwoRunsOfAChainSendItOnce(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// The same publish to two channels, started while the first run sends to
+// the first one: the second run gets the second channel, and the first run,
+// which comes there late, stops though that send has ended. Each channel
+// gets the post once. After both, the same publish goes out again with its
+// warning.
+func TestTwoPublishesToTwoChannelsSendItOnceEach(t *testing.T) {
+	for _, how := range []string{"post", "chain"} {
+		t.Run(how, func(t *testing.T) {
+			var sent []string
+			var second map[string]any
+			args := []string{"post", "publish", "n1", "--to", "toot,toot2"}
+			other := &secondRun{start: func() error {
+				second = runJSON(t, out.ExitRemote, args...)
+				return nil
+			}}
+			post := "n1"
+			if how == "chain" {
+				chainHome(t, 40)
+				run(t, 0, "channel", "mastodon", "add", "toot2", "--server", "https://social.example", "--credential", "m")
+				post = "essay"
+				args = []string{"post", "publish", post, "--to", "toot,toot2", "--thread"}
+				old := publishChain
+				publishChain = func(ctx context.Context, c *store.Channel, content dest.Content, parts []string, state []store.Part, again map[int]bool, key string, save dest.SaveParts) (*dest.Result, error) {
+					sent = append(sent, c.Name)
+					other.at()
+					return old(ctx, c, content, parts, state, again, key, save)
+				}
+				t.Cleanup(func() { publishChain = old })
+			} else {
+				slowHome(t)
+				old := publish
+				publish = func(ctx context.Context, c *store.Channel, content dest.Content) (*dest.Result, error) {
+					sent = append(sent, c.Name)
+					other.at()
+					return old(ctx, c, content)
+				}
+				t.Cleanup(func() { publish = old })
+			}
+			first := publishBoth(t, post, how == "chain")
+			if strings.Join(sent, ",") != "toot,toot2" {
+				t.Fatalf("sent to %v, want each channel once", sent)
+			}
+			if first["toot"] != nil || errCode(t, first["toot2"]) != "SCHEDULE_NOT_PENDING" {
+				t.Fatalf("the first run: %v", first)
+			}
+			data, _ := second["data"].(map[string]any)
+			rows, _ := data["results"].([]any)
+			if len(rows) != 2 {
+				t.Fatalf("the second run: %v", second)
+			}
+			a, _ := rows[0].(map[string]any)
+			b, _ := rows[1].(map[string]any)
+			if e, _ := a["error"].(string); a["status"] != store.Failed || !strings.Contains(e, "SCHEDULE_NOT_PENDING") || b["status"] != store.Done {
+				t.Fatalf("the second run: %v", rows)
+			}
+
+			run(t, 0, args...)
+			if len(sent) != 4 {
+				t.Fatalf("a publish after both ended: sent to %v", sent)
+			}
+		})
+	}
+}
+
+// publishBoth sends post to toot, then to toot2, as one publish to both
+// does: with the store read once, before the first send.
+func publishBoth(t *testing.T, post string, thread bool) map[string]error {
+	t.Helper()
+	st := mustLoad(t)
+	errs := map[string]error{}
+	for _, name := range []string{"toot", "toot2"} {
+		if thread {
+			_, errs[name] = sendChainNow(t.Context(), st, st.Posts[post], st.Channels[name], false, false, chainChoice{Thread: true})
+		} else {
+			_, errs[name] = sendNow(t.Context(), st, st.Posts[post], st.Channels[name], false, false)
+		}
+	}
+	return errs
+}
+
+// The whole command keeps the store it read at its start for every
+// channel: here the first run is a command line too.
+func TestAPublishToTwoChannelsKnowsWhenItStarted(t *testing.T) {
+	slowHome(t)
+	args := []string{"post", "publish", "n1", "--to", "toot,toot2"}
+	var sent []string
+	other := &secondRun{start: func() error {
+		run(t, out.ExitRemote, args...)
+		return nil
+	}}
+	old := publish
+	publish = func(ctx context.Context, c *store.Channel, content dest.Content) (*dest.Result, error) {
+		sent = append(sent, c.Name)
+		other.at()
+		return old(ctx, c, content)
+	}
+	t.Cleanup(func() { publish = old })
+	run(t, out.ExitRemote, args...)
+	if strings.Join(sent, ",") != "toot,toot2" {
+		t.Fatalf("sent to %v, want each channel once", sent)
+	}
+	row := firstRow(t, runJSON(t, 0, args...))
+	if w, _ := row["warning"].(string); len(sent) != 4 || !strings.Contains(w, sentTwice) {
+		t.Fatalf("a publish after both ended: sent to %v, row %v", sent, row)
+	}
+}
+
+// A run that ended before this one started is no overlap; one that ended,
+// or was sent again, since then is.
+func TestSentSince(t *testing.T) {
+	at := time.Now().UTC()
+	state := func(its ...store.Item) *store.State {
+		s := &store.State{Items: map[string]*store.Item{}}
+		for _, it := range its {
+			it.Post, it.Channel = "n1", "toot"
+			s.Items[it.ID] = &it
+		}
+		return s
+	}
+	done := store.Item{ID: "a", Status: store.Done, UpdatedAt: at}
+	cases := []struct {
+		name       string
+		first, now *store.State
+		except     string
+		want       bool
+	}{
+		{"ended before", state(done), state(done), "", false},
+		{"new and done", state(), state(done), "", true},
+		{"was running", state(store.Item{ID: "a", Status: store.Running, UpdatedAt: at}), state(done), "", true},
+		{"failed again", state(store.Item{ID: "a", Status: store.Failed, UpdatedAt: at}), state(store.Item{ID: "a", Status: store.Failed, UpdatedAt: at.Add(time.Second)}), "", true},
+		{"the item this run read", state(), state(done), "a", false},
+		{"cancelled since", state(), state(store.Item{ID: "a", Status: store.Cancelled, UpdatedAt: at}), "", false},
+	}
+	for _, tc := range cases {
+		if got := sentSince(tc.now, tc.first, "n1", "toot", tc.except); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A person's retry of an item after the cap stops while a publish sends
+// the same post there. Another waiting item of the post does not stop it.
+func TestARetryStopsWhileAPublishSends(t *testing.T) {
+	s := slowHome(t)
+	const id = "sch_capped"
+	item := func(id, status string, p store.Part) {
+		t.Helper()
+		if err := store.Update(func(st *store.State) error {
+			st.Items[id] = &store.Item{ID: id, Post: "n1", Channel: "tg", Status: status, UpdatedAt: time.Now().UTC(), Parts: []store.Part{p}}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item(id, store.Failed, store.Part{N: 1, Status: store.PartFailed, Waits: dest.WaitsCap})
+	read := mustLoad(t).Items[id]
+	other := &secondRun{start: func() error { return claimRetry(id, read) }}
+	old := publish
+	publish = func(ctx context.Context, c *store.Channel, content dest.Content) (*dest.Result, error) {
+		other.at()
+		return old(ctx, c, content)
+	}
+	t.Cleanup(func() { publish = old })
+	run(t, 0, "post", "publish", "n1", "--to", "tg")
+	oneStopped(t, nil, other.err)
+	if len(s.sent) != 1 || statusOf(t, id) != store.Failed {
+		t.Fatalf("%d sends, item %s", len(s.sent), statusOf(t, id))
+	}
+	item("sch_waits", store.Waiting, store.Part{N: 1, Status: store.PartWaiting, WaitUntil: time.Now().Add(time.Hour).UTC()})
+	if err := claimRetry(id, read); err != nil {
+		t.Fatalf("beside a waiting item: %v", err)
 	}
 }
 

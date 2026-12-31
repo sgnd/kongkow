@@ -196,7 +196,7 @@ limits differ. `--dry-run` shows each channel's parts.
 | A refusal (4xx, a Graph error, a failed container) | The chain stops. The item is `failed` | earlier parts `sent` with links, this part `failed` with the code, later parts `not sent` |
 | No answer in time, a lost connection after the request went out | The chain stops. The part is never sent again by Kongkow, as for every channel today. The item is `failed` | this part `unknown`: "the network may have it; look at the link of part N-1 before --resume" |
 | A failure before the request went out (`CONNECT_FAILED` on dial) | The chain stops | this part `not sent` |
-| Kongkow itself is stopped mid-send (a kill, a power cut) | The item stays `running`; after 10 minutes `doctor` names it as stuck. `--resume` does not take it, as nothing recorded how the last send ended. A person looks at the account, cancels the item with `schedule remove ID` and publishes what is missing as a new post | earlier parts `sent` with links, the part it stopped at `sending`, later parts `not sent` |
+| Kongkow itself is stopped mid-send (a kill, a power cut) | The item stays `running`; after 15 minutes `doctor` names it as stuck. `--resume` does not take it, as nothing recorded how the last send ended. A person looks at the account, cancels the item with `schedule remove ID` and publishes what is missing as a new post | earlier parts `sent` with links, the part it stopped at `sending`, later parts `not sent` |
 
 `--resume`, by a person only:
 
@@ -243,7 +243,7 @@ No new code. The existing codes cover every case:
 | Threads: token without `threads_manage_replies` (Graph code 10 or 200 to 299) | `REMOTE_REFUSED`, hint names the permission | 5 |
 | A part refused | `REMOTE_REFUSED`, message names the part | 5 |
 | A part lost in time | `TIMEOUT`, message names the part | 7 |
-| Another run sends the same post, or did while `--resume` checked | `SCHEDULE_NOT_PENDING` | 8 |
+| Another run sends the same post, or did since `--resume` started | `SCHEDULE_NOT_PENDING` | 8 |
 | `--resume` past the safe window, or on a changed post | `CONFIRM_REQUIRED` | 6 |
 | An agent's `--resume` | `NEEDS_PERSON` | 6 |
 
