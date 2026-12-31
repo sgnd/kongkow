@@ -135,7 +135,7 @@ func (s *tootServer) sentKeys() []string {
 
 // tootHome makes the post n1 and the Mastodon channel toot on s, with the
 // real send and the real check.
-func tootHome(t *testing.T, s *tootServer) {
+func tootHome(t *testing.T, s http.Handler) {
 	t.Helper()
 	setupJobs(t)
 	setCred(t, "m", "MASTODON-TOKEN-123", store.Mastodon, "https://social.example")
@@ -289,11 +289,11 @@ func TestTheResumeClaimLooksAtEveryPart(t *testing.T) {
 		}
 	}
 	set(store.Part{N: 2, Status: store.PartUnknown, TriedAt: at.Add(time.Minute)})
-	if err := claimResume(read, ""); err == nil || errCode(t, err) != "SCHEDULE_NOT_PENDING" || statusOf(t, read.ID) != store.Failed {
+	if err := claimResume(read, "", time.Now()); err == nil || errCode(t, err) != "SCHEDULE_NOT_PENDING" || statusOf(t, read.ID) != store.Failed {
 		t.Fatalf("a part lost since: %v, item %s", err, statusOf(t, read.ID))
 	}
 	set(read.Parts[1])
-	if err := claimResume(read, ""); err != nil || statusOf(t, read.ID) != store.Running {
+	if err := claimResume(read, "", time.Now()); err != nil || statusOf(t, read.ID) != store.Running {
 		t.Fatalf("nothing changed: %v, item %s", err, statusOf(t, read.ID))
 	}
 }

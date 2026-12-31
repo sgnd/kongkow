@@ -296,23 +296,22 @@ func replyToComment(cmd *cobra.Command, p provider, name, comment, text string, 
 			"channel %s waits until %s: scheduled item %s waits (%s)", store.ShowName(ch.Name), out.Time(until, "15:04:05"), it.ID, dest.Redact(it.Result)).Until(until)
 	}
 	digest := dest.ReplyDigest(text)
-	part := &store.Part{N: 1}
-	for _, a := range st.Channels[ch.Name].ReplySends {
-		if a.Target == comment && a.Digest == digest {
-			*part = a.Part
-		}
+	before, err := claimReply(ch.Name, comment, digest)
+	if err != nil {
+		return err
 	}
+	part, saved := before, false
 	save := func() error {
-		return store.Update(func(s *store.State) error {
-			c := s.Channels[ch.Name]
-			if c == nil {
-				return channelNotFound(ch.Name)
-			}
-			c.ReplySends = keepAttempt(c.ReplySends, comment, digest, *part)
-			return nil
-		})
+		err := keepReply(ch.Name, comment, digest, part)
+		saved = saved || err == nil
+		return err
 	}
-	r, err := sendCommentReply(cmd.Context(), ch, comment, text, part, dest.ReplyMode{Resume: resume, Yes: g.yes}, save)
+	r, err := sendCommentReply(cmd.Context(), ch, comment, text, &part, dest.ReplyMode{Resume: resume, Yes: g.yes}, save)
+	if !saved {
+		// it ended before anything was sent: the attempt is as it was. A
+		// claim that cannot be taken back ends by itself (staleAfter)
+		_ = keepReply(ch.Name, comment, digest, before)
+	}
 	if err != nil {
 		audit(path, false, map[string]any{"channel": ch.Name, "comment": comment, "error": dest.Redact(out.Plain(err))})
 		if w, ok := dest.WaitOf(err); ok {
@@ -324,6 +323,61 @@ func replyToComment(cmd *cobra.Command, p provider, name, comment, text string, 
 	audit(path, true, map[string]any{"channel": ch.Name, "comment": comment, "id": r.ID, "status": r.Status})
 	out.P.Print(path, commentReplyResult{ch.Name, ch.Provider, r}, nil)
 	return nil
+}
+
+// claimReply claims the reply to comment with digest for this run, and
+// gives its attempt as it was: in one store write, so of two runs at the
+// same moment the second stops before it reads or sends anything. The
+// claim is the attempt as sending, checked now. A run that was stopped
+// holds it for staleAfter; its attempt then counts as lost, or as never
+// sent when it holds no time of a try.
+func claimReply(channel, comment, digest string) (store.Part, error) {
+	var before store.Part
+	err := store.Update(func(s *store.State) error {
+		c := s.Channels[channel]
+		if c == nil {
+			return channelNotFound(channel)
+		}
+		before = store.Part{N: 1}
+		for _, a := range c.ReplySends {
+			if a.Target == comment && a.Digest == digest {
+				before = a.Part
+			}
+		}
+		now := time.Now().UTC()
+		if before.Status == store.PartSending {
+			held := before.TriedAt
+			if before.CheckedAt.After(held) {
+				held = before.CheckedAt
+			}
+			if until := held.Add(staleAfter); until.After(now) {
+				return out.Errf(out.ExitConflict, "SCHEDULE_NOT_PENDING",
+					out.Sayf("wait until it ends, then look at the comment; if that run was stopped, run this again after %s: it checks first", out.Time(until, "15:04:05")),
+					"another run is sending this reply to comment %s on %s; nothing was sent", comment, store.ShowName(channel))
+			}
+			before.Status = store.PartUnknown
+			if before.TriedAt.IsZero() {
+				before = store.Part{N: 1}
+			}
+		}
+		claim := before
+		claim.Status, claim.CheckedAt = store.PartSending, now
+		c.ReplySends = keepAttempt(c.ReplySends, comment, digest, claim)
+		return nil
+	})
+	return before, err
+}
+
+// keepReply keeps p as the attempt of the reply to comment with digest.
+func keepReply(channel, comment, digest string, p store.Part) error {
+	return store.Update(func(s *store.State) error {
+		c := s.Channels[channel]
+		if c == nil {
+			return channelNotFound(channel)
+		}
+		c.ReplySends = keepAttempt(c.ReplySends, comment, digest, p)
+		return nil
+	})
 }
 
 // keepAttempt is list with the attempt of the reply to target with digest

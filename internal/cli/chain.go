@@ -152,6 +152,9 @@ func sendChainNow(ctx context.Context, p *store.Post, c *store.Channel, noSignat
 	}
 	now := time.Now().UTC()
 	if err := store.Update(func(s *store.State) error {
+		if err := underWay(s, p.Name, c.Name); err != nil {
+			return err
+		}
 		s.Items[id] = &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
 			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, Thread: true, NoCounter: k.NoCounter, Break: k.Break,
 			Parts: freshParts(len(ch.Parts)), PartsDigest: partsDigest(p, c, noSignature, noCard, k), CreatedAt: now, UpdatedAt: now}
@@ -160,6 +163,7 @@ func sendChainNow(ctx context.Context, p *store.Post, c *store.Channel, noSignat
 		}
 		return nil
 	}); err != nil {
+		row.Status, row.Error = store.Failed, errText(err)
 		return row, err
 	}
 	row.ID = id
@@ -209,6 +213,7 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if isAgent() {
 		return needsPerson(cmd, "--resume")
 	}
+	since := time.Now()
 	st, err := store.Load()
 	if err != nil {
 		return err
@@ -229,6 +234,9 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 		return err
 	}
 	if err := protectChannel(cmd, c, "publishing to it"); err != nil {
+		return err
+	}
+	if err := underWay(st, p.Name, c.Name); err != nil {
 		return err
 	}
 	it := newestFailed(st, p.Name, c.Name, func(i *store.Item) bool { return i.Thread && len(i.Parts) > 1 })
@@ -262,7 +270,7 @@ func resumeChain(cmd *cobra.Command, post string, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := claimResume(it, ""); err != nil {
+	if err := claimResume(it, "", since); err != nil {
 		return err
 	}
 	row, err := chainRow(cmd.Context(), publishRow{Channel: c.Name, Provider: c.Provider, ID: it.ID}, p, c, ch, it.ID, again)

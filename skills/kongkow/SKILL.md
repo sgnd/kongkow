@@ -74,9 +74,11 @@ not already recognise your agent.
    agent gets `NEEDS_PERSON`): tell them which parts went out.
    After a send whose answer was lost (`TIMEOUT`), publishing the same
    single post to the same channel again within 24 hours checks first
-   whether it is live; a chain published again starts over. Run one such
-   command at a time. `status done` with `check: found` means it
-   was; nothing went out again. `CONFIRM_REQUIRED` (exit 6) means Kongkow
+   whether it is live; a chain published again starts over.
+   `SCHEDULE_NOT_PENDING` (exit 8) means another run is sending the same
+   post or reply, or just did, and this one sent nothing: do what
+   `error.hint` says. `status done` with `check: found` means the
+   post was live; nothing went out again. `CONFIRM_REQUIRED` (exit 6) means Kongkow
    cannot tell: stop, tell the human where to look (`error.hint`), and
    leave `--resume` and `--resume --yes` to them.
    A `QUOTA_REACHED` whose error has `wait_until` means the network asked

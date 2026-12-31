@@ -243,6 +243,7 @@ No new code. The existing codes cover every case:
 | Threads: token without `threads_manage_replies` (Graph code 10 or 200 to 299) | `REMOTE_REFUSED`, hint names the permission | 5 |
 | A part refused | `REMOTE_REFUSED`, message names the part | 5 |
 | A part lost in time | `TIMEOUT`, message names the part | 7 |
+| Another run sends the same post, or did while `--resume` checked | `SCHEDULE_NOT_PENDING` | 8 |
 | `--resume` past the safe window, or on a changed post | `CONFIRM_REQUIRED` | 6 |
 | An agent's `--resume` | `NEEDS_PERSON` | 6 |
 

@@ -347,11 +347,15 @@ func checkWaits(st *store.State, chs []*store.Channel) error {
 		if it == nil {
 			continue
 		}
-		until := lastPart(it).WaitUntil
-		e := out.Errf(out.ExitRemote, "QUOTA_REACHED",
-			out.Sayf("publish after %s, once item %s went out, or schedule this one with --at TIME", out.Time(until, "15:04:05"), it.ID),
-			"channel %s waits until %s: scheduled item %s waits (%s)", store.ShowName(c.Name), out.Time(until, "15:04:05"), it.ID, dest.Redact(it.Result))
-		return e.Until(until)
+		return waitsFor(c.Name, it)
 	}
 	return nil
+}
+
+// waitsFor refuses a send to channel while item it waits.
+func waitsFor(channel string, it *store.Item) error {
+	until := lastPart(it).WaitUntil
+	return out.Errf(out.ExitRemote, "QUOTA_REACHED",
+		out.Sayf("publish after %s, once item %s went out, or schedule this one with --at TIME", out.Time(until, "15:04:05"), it.ID),
+		"channel %s waits until %s: scheduled item %s waits (%s)", store.ShowName(channel), out.Time(until, "15:04:05"), it.ID, dest.Redact(it.Result)).Until(until)
 }
