@@ -253,3 +253,49 @@ func TestANoticeShowsALongValueWhole(t *testing.T) {
 		}
 	}
 }
+
+// Fullf shows a long value whole: on its one line where there is no
+// terminal, on marked rows at one, and no row starts inside the value or is
+// wider than the terminal. A value from outside is still quoted and escaped.
+func TestFullfCutsNothing(t *testing.T) {
+	value := "the chat was not found " + strings.Repeat("and more words ", 8) + "\x1b[31m`end`"
+	for _, width := range []int{0, 40, 80, 120} {
+		var w Lines
+		w.Fullf("  warning: %s; look at it", value)
+		got := w.render(func(s string) string { return s }, width)
+		if whole := strings.ReplaceAll(got, "\n  | ", ""); !strings.Contains(whole, string(Quote(value))) || w.cut {
+			t.Errorf("width %d: the value is not whole: %q", width, got)
+		}
+		if width == 0 {
+			if strings.Count(got, "\n") != 1 {
+				t.Errorf("not one line: %q", got)
+			}
+			continue
+		}
+		for _, row := range strings.Split(strings.TrimSuffix(got, "\n"), "\n") {
+			if cols(row) > min(width, maxTextWidth) || !strings.HasPrefix(row, rowMark) && openQuote(row) {
+				t.Errorf("width %d: row %q", width, row)
+			}
+		}
+	}
+}
+
+// Fields, the text of a result with no form of its own, shows the fields a
+// person must read whole, nested ones too, and cuts another long value.
+func TestFieldsShowsWhatAPersonMustReadWhole(t *testing.T) {
+	long := strings.Repeat("a long value ", 10) + "end"
+	for key := range fullKeys {
+		for _, data := range []any{map[string]any{key: long}, map[string]any{key: []string{long}}, map[string]any{"rows": []any{map[string]any{key: long}}}} {
+			var w Lines
+			w.Fields(data)
+			if got := strings.ReplaceAll(w.String(), "\n  | ", ""); !strings.Contains(got, long) {
+				t.Errorf("%v is cut: %q", data, got)
+			}
+		}
+	}
+	var w Lines
+	w.Fields(map[string]any{"title": long})
+	if got := w.String(); !strings.Contains(got, " characters)") {
+		t.Errorf("the title is not cut: %q", got)
+	}
+}

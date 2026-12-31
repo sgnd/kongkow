@@ -766,12 +766,12 @@ func (r publishResult) Text(w *out.Lines) {
 			w.Linef("%s  %s  %s", line, row.ID, out.Time(row.At, "2006-01-02 15:04"))
 		case row.Detail != "":
 			// a private Telegram chat: the message number is the proof
-			w.Linef("%s  %s", line, row.Detail)
+			w.Fullf("%s  %s", line, row.Detail)
 		default:
 			w.Linef("%s", line)
 		}
 		if row.Warning != "" {
-			w.Linef("  warning: %s", row.Warning)
+			w.Fullf("  warning: %s", row.Warning)
 		}
 		if len(row.Media) > 0 {
 			from := out.Sayf("own set for %s", store.ShowName(row.Channel))

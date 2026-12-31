@@ -274,8 +274,9 @@ new commands.
 
 `kongkow --help` starts with the first commands, the help of the main
 commands has examples, and `--yes` shows only on the commands that can need
-it (comes with v1.2.2). Text output cuts a long value; it then says that
-`-o json` shows it whole (comes with v1.2.2).
+it (comes with v1.2.2). Text output shows warnings, errors and
+reasons whole (comes with v1.2.2). It cuts another long value, and then says
+that `-o json` shows it whole (comes with v1.2.2).
 
 ## Run the scheduler
 

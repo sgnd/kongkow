@@ -60,7 +60,7 @@ func (r commentsResult) Text(w *out.Lines) {
 		w.Content(c.Text)
 	}
 	for _, s := range r.Skipped {
-		w.Linef("skipped  %s (%s): %s", store.ShowName(s.Channel), s.Provider, s.Reason)
+		w.Fullf("skipped  %s (%s): %s", store.ShowName(s.Channel), s.Provider, s.Reason)
 	}
 	if r.NextCursor != "" {
 		w.Linef("older comments: --cursor %s", r.NextCursor)

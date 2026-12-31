@@ -145,7 +145,7 @@ func (r itemListResult) Text(w *out.Lines) {
 		return
 	}
 	for _, it := range r.Items {
-		w.Linef("%s", itemLine(it))
+		w.Fullf("%s", itemLine(it))
 	}
 }
 
@@ -424,7 +424,7 @@ func (r roundResult) Text(w *out.Lines) {
 		return
 	}
 	for _, it := range r.Ran {
-		w.Linef("%s", itemLine(it))
+		w.Fullf("%s", itemLine(it))
 	}
 }
 

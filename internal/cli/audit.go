@@ -107,7 +107,7 @@ func (r auditResult) Text(w *out.Lines) {
 		if who, _ := e.Rec["actor"].(string); who != "" {
 			line = out.Sayf("%s  by %s", line, who)
 		}
-		w.Linef("%s", line)
+		w.Fullf("%s", line)
 	}
 }
 

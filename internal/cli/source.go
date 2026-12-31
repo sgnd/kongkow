@@ -162,7 +162,7 @@ func (r sourceListResult) Text(w *out.Lines) {
 		if v.LastError != "" {
 			line = out.Sayf("%s  failed: %s", line, v.LastError)
 		}
-		w.Linef("%s", line)
+		w.Fullf("%s", line)
 	}
 }
 
@@ -297,7 +297,7 @@ type sourceSkip struct {
 func (r sourceResult) Text(w *out.Lines) {
 	switch r.Status {
 	case "failed":
-		w.Linef("%s  failed: %s", store.ShowName(r.Source), r.Error)
+		w.Fullf("%s  failed: %s", store.ShowName(r.Source), r.Error)
 		return
 	case "seeded", "would_seed":
 		w.Linef("%s  %s: %s taken, none posted (the first read)", store.ShowName(r.Source), out.Sayf("%s", r.Status), countOf(r.New, "item"))
@@ -313,14 +313,14 @@ func (r sourceResult) Text(w *out.Lines) {
 			w.Linef("    scheduled now to %s", out.List(p.Scheduled))
 		}
 		for _, d := range p.NotSent {
-			w.Linef("    not sent to %s: %s", store.ShowName(d.Channel), d.Reason)
+			w.Fullf("    not sent to %s: %s", store.ShowName(d.Channel), d.Reason)
 		}
 		if p.Text != "" {
 			w.Content(p.Text)
 		}
 	}
 	for _, s := range r.Skipped {
-		w.Linef("  skipped %s: %s", s.Title, s.Reason)
+		w.Fullf("  skipped %s: %s", s.Title, s.Reason)
 	}
 }
 

@@ -361,7 +361,7 @@ func chainLines(w *out.Lines, post string, v chainView) {
 		case p.URL != "":
 			w.Linef("  part %d  %s  %s", p.N, status, p.URL)
 		case p.Error != "":
-			w.Linef("  part %d  %s  %s", p.N, status, p.Error)
+			w.Fullf("  part %d  %s  %s", p.N, status, p.Error)
 		default:
 			w.Linef("  part %d  %s", p.N, status)
 		}
@@ -392,7 +392,7 @@ func waitLine(w *out.Lines, id string, p store.Part) {
 	if p.Status != store.PartWaiting || p.WaitUntil.IsZero() {
 		return
 	}
-	w.Linef("  wait    until %s (%s)", out.Time(p.WaitUntil, "2006-01-02 15:04:05"), dest.Redact(p.Error))
+	w.Fullf("  wait    until %s (%s)", out.Time(p.WaitUntil, "2006-01-02 15:04:05"), dest.Redact(p.Error))
 	w.Linef("  hint    the scheduler sends it then; or `kongkow schedule retry %s` after that time", id)
 }
 

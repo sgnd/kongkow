@@ -60,7 +60,7 @@ func (r messagesResult) Text(w *out.Lines) {
 		w.Linef("older messages: --cursor %s", r.NextCursor)
 	}
 	if r.Warning != "" {
-		w.Linef("warning: %s", r.Warning)
+		w.Fullf("warning: %s", r.Warning)
 	}
 }
 

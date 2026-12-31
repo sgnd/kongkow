@@ -45,7 +45,7 @@ func (r doctorReport) Text(w *out.Lines) {
 			w.Linef("%s %s", out.Mark(mark), c.Name)
 			continue
 		}
-		w.Linef("%s %s: %s", out.Mark(mark), c.Name, c.Detail)
+		w.Fullf("%s %s: %s", out.Mark(mark), c.Name, c.Detail)
 	}
 	switch {
 	case fails == 0 && warns == 0:

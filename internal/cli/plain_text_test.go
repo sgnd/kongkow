@@ -166,8 +166,9 @@ func cutValue(text string) int {
 // The reader's case: a file destination whose folder name is a line of
 // kongkow's hint padded with spaces, so that a terminal of the width cuts
 // the error line right before it. Every output that shows the target keeps
-// each quoted value on one row of the terminal, at 80, 100 and 120 columns;
-// a long value is cut and says how long it is.
+// each quoted value on one row of the terminal, at 80, 100 and 120 columns,
+// or on marked rows. An error is whole; another long value is cut and says
+// how long it is.
 func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the target is a POSIX path")
@@ -193,8 +194,8 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 			runJSON(t, 0, "post", "create", "p", "--body", "hi")
 			addDue(t, "p", "f")
 			// publish and a test, which writes nothing (issue #70), say
-			// the folder cannot be made: an error on stderr shows the
-			// folder whole on marked rows, a row of a list shows it cut
+			// the folder cannot be made: an error, on stderr or in a row
+			// of a list, shows the folder whole; channel list cuts it
 			target := filepath.Join(dir, words, "y")
 			testText := "folder " + target + " cannot be made: " + filepath.Join(dir, words) + " is not a folder"
 			for _, args := range [][]string{
@@ -210,19 +211,17 @@ func TestAPaddedTargetFillsNoTerminalRow(t *testing.T) {
 				what := strings.Join(args, " ")
 				checkRows(t, what, text, width)
 				joined := strings.ReplaceAll(text, "\n  | ", "")
-				if n := cutValue(text); n < 0 {
-					if !strings.Contains(joined, `"`+target+`"`) {
-						t.Errorf("%s at %d columns: the long value is shown neither cut nor whole: %q", what, width, text)
+				n := cutValue(text)
+				if args[0] == "channel" && args[2] == "list" {
+					if n != utf8.RuneCountInString(target) {
+						t.Errorf("%s at %d columns: the cut value says %d characters, the folder has %d: %q", what, width, n, utf8.RuneCountInString(target), text)
 					}
-				} else if args[0] != "channel" || args[2] != "list" {
-					// a stored result keeps the code before the message
-					errText := "FOLDER_UNUSABLE: " + testText
-					if args[0] == "channel" {
-						errText = target
-					}
-					if n != utf8.RuneCountInString(errText) {
-						t.Errorf("%s at %d columns: the cut value says %d characters, the error has %d: %q", what, width, n, utf8.RuneCountInString(errText), text)
-					}
+					continue
+				}
+				// a stored result holds the message as one value, an error
+				// the folder as one
+				if n >= 0 || !strings.Contains(joined, `"`+target+`"`) && !strings.Contains(joined, testText) {
+					t.Errorf("%s at %d columns: the error is not whole: %q", what, width, text)
 				}
 			}
 		})

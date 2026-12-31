@@ -40,10 +40,10 @@ func (r statusResult) Text(w *out.Lines) {
 		w.Fixed("next: nothing scheduled\n")
 	}
 	for _, it := range r.Next {
-		w.Linef("next: %s", itemLine(it))
+		w.Fullf("next: %s", itemLine(it))
 	}
 	for _, it := range r.Failed {
-		w.Linef("failed: %s", itemLine(it))
+		w.Fullf("failed: %s", itemLine(it))
 	}
 }
 
