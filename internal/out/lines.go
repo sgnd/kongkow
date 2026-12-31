@@ -16,7 +16,10 @@ type Texter interface{ Text(w *Lines) }
 // Fields or Record. The printer writes it out: a line with a long value has
 // that value cut (see fit), and is wrapped at the width of the terminal; a
 // value shown whole goes on rows of its own, each starting with "  | ".
-type Lines struct{ entries []entry }
+type Lines struct {
+	entries []entry
+	cut     bool // render cut a long value (see fit)
+}
 
 // entry is one part of a text form, written out by its kind.
 type entry struct {
@@ -86,7 +89,10 @@ func (w *Lines) render(hide func(string) string, width int) string {
 			// a line break here is kongkow's own: Show escapes every one
 			// in a value
 			for _, l := range strings.Split(hide(e.text), "\n") {
-				b.WriteString(Wrap(fit(escape(l, true)), 0, width))
+				line := escape(l, true)
+				short := fit(line)
+				w.cut = w.cut || short != line
+				b.WriteString(Wrap(short, 0, width))
 				b.WriteByte('\n')
 			}
 		case bodyLine:

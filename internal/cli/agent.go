@@ -16,16 +16,27 @@ import (
 )
 
 // skillDirs are the folders each AI agent reads skills from: Claude Code
-// reads .claude/skills; Codex, Cursor and Gemini CLI read .agents/skills.
+// reads .claude/skills; Codex, Cursor, Gemini CLI and Factory read
+// .agents/skills (Factory beside its own .factory/skills); Cline reads
+// .cline/skills and Kiro .kiro/skills.
 var skillDirs = map[string]string{
 	"claude-code": ".claude/skills",
 	"codex":       ".agents/skills",
 	"cursor":      ".agents/skills",
 	"gemini-cli":  ".agents/skills",
+	"factory":     ".agents/skills",
+	"cline":       ".cline/skills",
+	"kiro":        ".kiro/skills",
 }
 
-// agentNames are the agents --agent takes, "all" aside.
-var agentNames = []string{"claude-code", "codex", "cursor", "gemini-cli"}
+// agentNames are the agents --agent takes, "all" aside; those that share a
+// folder stand together (skillPaths names each folder once).
+var agentNames = []string{"claude-code", "codex", "cursor", "gemini-cli", "factory", "cline", "kiro"}
+
+// onlyWhenThere are the agents --agent all leaves out where their own
+// folder, such as .cline, is not there: Kongkow makes no folder for a tool
+// the person does not use. Naming one with --agent makes it.
+var onlyWhenThere = map[string]bool{"cline": true, "kiro": true}
 
 type skillFile struct {
 	Path   string   `json:"path"`
@@ -34,8 +45,10 @@ type skillFile struct {
 	Backup string   `json:"backup,omitempty"`
 }
 
+// skillResult is what install or uninstall did, and the agents it left out.
 type skillResult struct {
-	Files []skillFile `json:"files"`
+	Files   []skillFile    `json:"files"`
+	Skipped []skippedAgent `json:"skipped"`
 }
 
 func (r skillResult) Text(w *out.Lines) {
@@ -50,6 +63,21 @@ func (r skillResult) Text(w *out.Lines) {
 	if changed && !g.dryRun {
 		w.Fixed("Restart your AI agent so it sees the change.\n")
 	}
+	for _, s := range r.Skipped {
+		if s.Add == "" {
+			w.Linef("skipped  %s: %s; put that right and run it again", s.Agent, s.Reason)
+			continue
+		}
+		w.Linef("skipped  %s: %s; add it with `%s`", s.Agent, s.Reason, s.Add)
+	}
+}
+
+// skippedAgent is an agent the skill commands left out, why, and the
+// command that adds it; no command where a link in a project is in the way.
+type skippedAgent struct {
+	Agent  string   `json:"agent"`
+	Reason out.Said `json:"reason"`
+	Add    out.Said `json:"add,omitempty"`
 }
 
 func agentCmd() *cobra.Command {
@@ -73,7 +101,7 @@ type skillFlags struct {
 }
 
 func (f *skillFlags) bind(c *cobra.Command) {
-	c.Flags().StringVar(&f.agent, "agent", "all", "claude-code, codex, cursor, gemini-cli or all")
+	c.Flags().StringVar(&f.agent, "agent", "all", "claude-code, codex, cursor, gemini-cli, factory, cline, kiro or all")
 	c.Flags().BoolVar(&f.project, "project", false, "the current folder instead of your home folder")
 }
 
@@ -92,29 +120,37 @@ func readersOf(path string) []string {
 
 // skillPaths is where the skill goes for f: SKILL.md in a kongkow folder of
 // each agent's skills folder, under the home folder or, with --project,
-// the current folder. A home-wide change is a person's.
-func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, error) {
+// the current folder; and the agents it leaves out (see onlyWhenThere). A
+// home-wide change is a person's.
+func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, []skippedAgent, error) {
 	if !f.project && !g.dryRun && isAgent() {
-		return "", nil, needsPerson(cmd, "changing the skills in the home folder")
+		return "", nil, nil, needsPerson(cmd, "changing the skills in the home folder")
 	}
-	var dirs []string
-	switch {
-	case f.agent == "all":
-		for _, a := range agentNames {
-			dirs = append(dirs, skillDirs[a])
-		}
-	case skillDirs[f.agent] != "":
-		dirs = []string{skillDirs[f.agent]}
-	default:
-		return "", nil, out.Usage("--agent is one of %s or all, not %s", out.List(agentNames), out.Quote(f.agent))
+	if f.agent != "all" && skillDirs[f.agent] == "" {
+		return "", nil, nil, out.Usage("--agent is one of %s or all, not %s", out.List(agentNames), out.Quote(f.agent))
 	}
-	dirs = slices.Compact(dirs) // codex, cursor and gemini-cli share one folder
 	base, err := os.UserHomeDir()
 	if f.project {
 		base, err = os.Getwd()
 	}
 	if err != nil {
-		return "", nil, out.Errf(out.ExitError, "NO_FOLDER", "set HOME, or run it from the project folder", "cannot find the folder to use: %v", err)
+		return "", nil, nil, out.Errf(out.ExitError, "NO_FOLDER", "set HOME, or run it from the project folder", "cannot find the folder to use: %v", err)
+	}
+	var dirs []string
+	skipped := []skippedAgent{}
+	if f.agent == "all" {
+		for _, a := range agentNames {
+			if onlyWhenThere[a] {
+				if s := leftOut(cmd, base, a, f.project); s != nil {
+					skipped = append(skipped, *s)
+					continue
+				}
+			}
+			dirs = append(dirs, skillDirs[a])
+		}
+		dirs = slices.Compact(dirs) // codex, cursor, gemini-cli and factory share one folder
+	} else {
+		dirs = []string{skillDirs[f.agent]}
 	}
 	var paths []string
 	for _, d := range dirs {
@@ -122,36 +158,81 @@ func skillPaths(cmd *cobra.Command, f *skillFlags) (string, []string, error) {
 	}
 	if f.project {
 		if err := noLinksUnder(base, paths); err != nil {
-			return "", nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v", err)
+			return "", nil, nil, out.Errf(out.ExitError, "WRITE_FAILED", "remove the link, or use your home folder without --project", "%v; nothing was changed", err)
 		}
 	}
-	return base, paths, nil
+	return base, paths, skipped, nil
+}
+
+// leftOut says why the skill of agent, one of onlyWhenThere, is left out
+// under base, or is nil when it is not: its own folder is not there, or, in
+// a project, a link is on the way to its skill.
+func leftOut(cmd *cobra.Command, base, agent string, project bool) *skippedAgent {
+	own, _, _ := strings.Cut(skillDirs[agent], "/")
+	stat := os.Stat
+	if project {
+		stat = os.Lstat // a link is told apart from no folder
+	}
+	fi, err := stat(filepath.Join(base, own))
+	if err != nil || !fi.IsDir() && !isLink(fi) {
+		return &skippedAgent{Agent: agent, Reason: noFolder(own, project), Add: addCommand(cmd, agent, project)}
+	}
+	if project {
+		if err := noLinksUnder(base, []string{filepath.Join(base, skillDirs[agent], "kongkow", "SKILL.md")}); err != nil {
+			return &skippedAgent{Agent: agent, Reason: out.Sayf("%v", err)}
+		}
+	}
+	return nil
+}
+
+// isLink reports whether fi, from os.Lstat, is a link or a Windows junction.
+func isLink(fi fs.FileInfo) bool { return fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 }
+
+// noFolder says that an agent's own folder is not where install looked.
+func noFolder(own string, project bool) out.Said {
+	if project {
+		return out.Sayf("the current folder has no %s folder", own)
+	}
+	return out.Sayf("your home folder has no %s folder", own)
+}
+
+// addCommand is the command cmd for one agent by name.
+func addCommand(cmd *cobra.Command, agent string, project bool) out.Said {
+	if project {
+		return out.Sayf("%s --agent %s --project", commandPath(cmd), agent)
+	}
+	return out.Sayf("%s --agent %s", commandPath(cmd), agent)
 }
 
 func skillInstallCmd() *cobra.Command {
 	var f skillFlags
 	c := &cobra.Command{
 		Use:   "install",
-		Short: "Write the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI",
+		Short: "Write the Kongkow skill for Claude Code, Codex, Cursor, Gemini CLI, Factory, Cline and Kiro",
 		Long: `Writes the Kongkow skill (kongkow/SKILL.md) into the folders AI agents read
-skills from: .claude/skills (Claude Code) and .agents/skills (Codex, Cursor,
-Gemini CLI), in your home folder or, with --project, the current folder.
+skills from: .claude/skills (Claude Code), .agents/skills (Codex, Cursor,
+Gemini CLI, Factory), .cline/skills (Cline) and .kiro/skills (Kiro), in your
+home folder or, with --project, the current folder. Cline and Kiro get it
+only where their own folder (.cline, .kiro) is there already, or when
+--agent names them; the output lists the ones it left out under skipped,
+as it does one whose folder in a project is, or holds, a link.
 Each file it lists names the agents that read it. Then restart the agent.
 It writes only those files and sends nothing anywhere; a changed file is
 kept as .bak. An AI agent may run it with --project or --dry-run; the
 home-wide install is a person's. In a data folder other than ~/.kongkow an
 AI agent may run only --dry-run (OTHER_HOME).`,
-		Example: `  kongkow agent skill install                      # every agent, for every project
+		Example: `  kongkow agent skill install                      # the agents you use, for every project
   kongkow agent skill install --project            # only for the folder you are in
   kongkow agent skill install --agent claude-code  # one agent
+  kongkow agent skill install --agent kiro         # Kiro, also without a .kiro folder
   kongkow agent skill install --dry-run            # show where it would go`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, paths, err := skillPaths(cmd, &f)
+			_, paths, skipped, err := skillPaths(cmd, &f)
 			if err != nil {
 				return err
 			}
-			res := skillResult{Files: []skillFile{}}
+			res := skillResult{Files: []skillFile{}, Skipped: skipped}
 			for _, p := range paths {
 				sf, err := installSkill(p, g.dryRun)
 				if err != nil {
@@ -175,17 +256,25 @@ func skillUninstallCmd() *cobra.Command {
 		Short: "Remove what install wrote, and nothing else",
 		Long: `Removes kongkow/SKILL.md from the folders install writes to, then the
 kongkow, skills and agent folders (such as .claude) while each is empty; a
-folder that holds anything else stays. A .bak that install kept stays. An AI agent
+folder that holds anything else stays. With --project, Cline or Kiro is left
+out, and listed under skipped, when its folder is, or holds, a link. A .bak that install kept stays. An AI agent
 may run it with --project or --dry-run; the home-wide uninstall is a
 person's. In a data folder other than ~/.kongkow an AI agent may run only
 --dry-run (OTHER_HOME).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			base, paths, err := skillPaths(cmd, &f)
+			base, paths, skipped, err := skillPaths(cmd, &f)
 			if err != nil {
 				return err
 			}
-			res := skillResult{Files: []skillFile{}}
+			// an agent without its folder has nothing to remove: only a link
+			// in the way is worth a word
+			res := skillResult{Files: []skillFile{}, Skipped: []skippedAgent{}}
+			for _, s := range skipped {
+				if s.Add == "" {
+					res.Skipped = append(res.Skipped, s)
+				}
+			}
 			for _, p := range paths {
 				sf, err := uninstallSkill(base, p, g.dryRun)
 				if err != nil {
@@ -330,8 +419,8 @@ func noLinksUnder(base string, paths []string) error {
 			if err != nil {
 				return err
 			}
-			if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // Irregular: a Windows junction
-				return out.Errorf("%s is a link, and Kongkow does not follow links in a project folder; nothing was changed", cur)
+			if isLink(fi) {
+				return out.Errorf("%s is a link, and Kongkow does not follow links in a project folder", cur)
 			}
 		}
 	}

@@ -558,7 +558,7 @@ func readDueSources(ctx context.Context) ([]sourceResult, error) {
 		}
 		if r.Status == "failed" {
 			out.Notef(os.Stderr, "NOTICE: source %s could not be read: %s. See `kongkow source show NAME`; the scheduler tries again at its next read.",
-				store.ShowName(name), r.Error)
+				store.ShowName(name), noticeText(r.Error))
 			audit("source pull", false, map[string]any{"name": name, "error": r.Error})
 		} else {
 			audit("source pull", true, map[string]any{"name": name, "new": r.New, "posts": len(r.Posts)})

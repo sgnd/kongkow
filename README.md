@@ -252,9 +252,14 @@ new commands.
 | `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
 | `config get / set / show` | Kongkow's own settings |
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
-| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow |
+| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow; Factory, Cline and Kiro come with v1.2.2 |
 | `version` | Version, output contract and home folder |
 | `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
+
+`kongkow --help` starts with the first commands, the help of the main
+commands has examples, and `--yes` shows only on the commands that can need
+it (comes with v1.2.2). Text output cuts a long value; it then says that
+`-o json` shows it whole (comes with v1.2.2).
 
 ## Run the scheduler
 
@@ -273,8 +278,8 @@ network gave, and the scheduler sends it then, or `kongkow schedule retry
 ID` after that time; while it waits, nothing else goes to that channel or
 to a channel with the same credential. After 5 slow-downs in a row it
 fails. An item that fails writes a
-`NOTICE` line to stderr, and `kongkow doctor` lists failures of the last 7
-days and tests the credential of every channel that has a scheduled post,
+`NOTICE` line to stderr, with the reason whole up to 4096 bytes (comes with v1.2.2), and
+`kongkow doctor` lists failures of the last 7 days and tests the credential of every channel that has a scheduled post,
 so a dead one shows up before the post is due.
 
 ## Privacy
@@ -293,8 +298,15 @@ kongkow agent skill uninstall          # remove what install wrote
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else; each file it lists names the agents that read
-it (since v1.2.1). It sends nothing anywhere. Unlike Komando's
-installer it adds no guard hook. Kongkow stops an AI agent's command when
+it (since v1.2.1). Three more agents come with v1.2.2: Factory, which reads
+`~/.agents/skills`, and Cline (`~/.cline/skills`) and Kiro
+(`~/.kiro/skills`). Cline and Kiro get the skill only where their own folder
+(`.cline`, `.kiro`) is there already, in your home folder or, with
+`--project`, the current one; else the output says they were skipped, and
+`kongkow agent skill install --agent kiro` adds one by name. In a project,
+one whose folder is or holds a link is skipped too. It sends nothing
+anywhere. Unlike Komando's installer it adds no guard hook. Kongkow stops
+an AI agent's command when
 its data folder is not your usual `~/.kongkow` (`OTHER_HOME`, exit 6, and no
 flag lets it through). `version`, `schema` and the `--help` of a command
 still answer there. So do

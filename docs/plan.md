@@ -57,7 +57,7 @@ too; the Bluesky link card; and posts from a web feed.
 | Direct messages | Read the direct conversations of a Mastodon, Bluesky, Facebook Page or Instagram channel and the messages of one (`channel PROVIDER messages`), and answer in one (`channel PROVIDER reply`). Message text is cleaned like feed text and marked untrusted. A reply follows the rules of a publish: a protected channel needs a person, and an agent cannot reply through one. Telegram has none: a bot cannot list its private chats ([direct-messages.md](design/direct-messages.md)). |
 | Comments | Read the comments on your own recent posts on Mastodon and Bluesky in one list (`comments`), and answer one (`channel PROVIDER reply --comment ID`) ([comments.md](design/comments.md)). |
 | Record | `audit list` lists what was published or changed, and under which name; `audit check` checks the chain; `audit export` saves it. |
-| Agents | `agent skill install` writes the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI. Output is JSON when piped (`-o json`). An agent's Kongkow refuses another data folder and the person-only commands (best effort: see SECURITY.md). |
+| Agents | `agent skill install` writes the Kongkow skill for Claude Code, Codex, Cursor and Gemini CLI; Factory, Cline and Kiro come with v1.2.2. Output is JSON when piped (`-o json`). An agent's Kongkow refuses another data folder and the person-only commands (best effort: see SECURITY.md). |
 | Install | One file for macOS, Linux and Windows (amd64 and arm64): `install.sh` (macOS, Linux), Homebrew (`brew install sgnd/tap/kongkow`, macOS and Linux), Scoop (Windows: `scoop bucket add sgnd https://github.com/sgnd/scoop-bucket`, then `scoop install sgnd/kongkow`) or the release page. |
 
 ## Coming soon

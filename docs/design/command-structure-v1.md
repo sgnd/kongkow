@@ -118,6 +118,12 @@ system. Removing a post never touches what is already live on a network.
 | `--dry-run` | show what would change or be sent, write and send nothing |
 | `--yes` | a person confirmed an action that needs one |
 
+Every command takes `--yes`, and `schema` lists it under `global_flags`.
+The help, and the flags of a command in `schema`, show it only on the
+commands that can need it: `post publish`, `channel P edit`, `rename`,
+`remove` and `reply`, `schedule edit`, `remove` and `retry`, `source add`
+and `config set`.
+
 `kongkow --version` is `kongkow version`, the same output. It is the
 root's own flag, not a global one.
 
@@ -404,8 +410,8 @@ publish person only.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|all` (default `all`), `--project` | Writes the skill for the agent. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
-| `agent skill uninstall` | the same flags | Removes what `install` wrote, and nothing else. |
+| `agent skill install` | `--agent claude-code\|codex\|cursor\|gemini-cli\|factory\|cline\|kiro\|all` (default `all`), `--project` | Writes the skill for the agent. `all` leaves out Cline and Kiro where their own folder (`.cline`, `.kiro`) is not there or, with `--project`, is or holds a link, and lists them under `skipped`. An agent may run it with `--project` or `--dry-run`; the home-wide install is person only. |
+| `agent skill uninstall` | the same flags | Removes what `install` wrote, and nothing else. With `--project` it lists Cline or Kiro under `skipped` when a link is in the way. |
 | `agent mcp start` | | Ships after v0.4.0, with the roadmap step "Agents over MCP" ([plan.md](../plan.md)). Starts the local MCP server on stdio. It exposes the commands of this spec, never a credential value, and applies the same person-only rules. |
 | `agent mcp stop` | | Ships with `agent mcp start`. Stops a running MCP server. |
 | `audit list` | `--limit N` (default 20, 0 is all), `--since TIME` | Newest entries: who, what command, on what, the result. |

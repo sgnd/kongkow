@@ -277,11 +277,11 @@ func printNotices(ran []*store.Item) {
 	for _, it := range ran {
 		if it.Status == store.Waiting {
 			out.Notef(os.Stderr, "NOTICE: scheduled item %s (%s to %s) waits: %s. The scheduler sends it after the wait; `kongkow schedule remove ID` gives up.",
-				it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), dest.Redact(it.Result))
+				it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), noticeText(it.Result))
 		}
 		if it.Status == store.Failed {
 			out.Notef(os.Stderr, "NOTICE: scheduled item %s (%s to %s) failed: %s. See `kongkow schedule show ID`, fix it, and publish the post again.",
-				it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), dest.Redact(it.Result))
+				it.ID, store.ShowName(it.Post), store.ShowName(it.Channel), noticeText(it.Result))
 		}
 	}
 }
