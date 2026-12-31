@@ -269,8 +269,12 @@ person's. In a data folder other than ~/.kongkow an AI agent may run only
 			}
 			// an agent without its folder has nothing to remove: only a link
 			// in the way is worth a word
-			skipped = slices.DeleteFunc(skipped, func(s skippedAgent) bool { return s.Add != "" })
-			res := skillResult{Files: []skillFile{}, Skipped: skipped}
+			res := skillResult{Files: []skillFile{}}
+			for _, s := range skipped {
+				if s.Add == "" {
+					res.Skipped = append(res.Skipped, s)
+				}
+			}
 			for _, p := range paths {
 				sf, err := uninstallSkill(base, p, g.dryRun)
 				if err != nil {
