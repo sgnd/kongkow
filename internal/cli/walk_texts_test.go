@@ -75,12 +75,12 @@ func TestConfigShowKeepsMeaningsWhole(t *testing.T) {
 	}
 }
 
-// --media says that a folder channel takes any file, as it does (the walk
-// script publishes a text file to one), while a network checks the type.
-func TestMediaHelpSaysWhatAFolderChannelTakes(t *testing.T) {
+// --media says which files it takes, that a network may take fewer, and
+// what a folder channel does with them.
+func TestMediaHelpSaysWhatItTakes(t *testing.T) {
 	for _, path := range [][]string{{"post", "create"}, {"post", "edit"}} {
 		u := usage(t, "media", path...)
-		if !strings.Contains(u, "a folder channel takes any file") || !strings.Contains(u, "JPEG, PNG, GIF or WebP") {
+		if !strings.Contains(u, "be a JPEG, PNG, GIF or WebP image") || !strings.Contains(u, "A network may take fewer types") || !strings.Contains(u, "a folder channel lists the paths") {
 			t.Errorf("%v --media help: %s", path, u)
 		}
 	}

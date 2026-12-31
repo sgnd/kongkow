@@ -26,8 +26,8 @@ const (
 	facebookUsageWarn    = 80      // percent of the Page's call budget: a warning
 	facebookUsageStop    = 95      // percent: no write is sent
 	facebookCallTime     = 30 * time.Second
-	facebookUploadTime   = 120 * time.Second
-	facebookWindow       = 24 * time.Hour // the standard messaging window
+	facebookUploadTime   = 120 * time.Second // counted in staleAfter of internal/cli
+	facebookWindow       = 24 * time.Hour    // the standard messaging window
 	facebookTimeForm     = "2006-01-02T15:04:05-0700"
 	facebookAccountLimit = 25 // Pages per /me/accounts answer
 	facebookAccountPages = 40 // answers read at most: 1,000 Pages

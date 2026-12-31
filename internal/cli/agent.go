@@ -65,10 +65,10 @@ func (r skillResult) Text(w *out.Lines) {
 	}
 	for _, s := range r.Skipped {
 		if s.Add == "" {
-			w.Linef("skipped  %s: %s; put that right and run it again", s.Agent, s.Reason)
+			w.Fullf("skipped  %s: %s; put that right and run it again", s.Agent, s.Reason)
 			continue
 		}
-		w.Linef("skipped  %s: %s; add it with `%s`", s.Agent, s.Reason, s.Add)
+		w.Fullf("skipped  %s: %s; add it with `%s`", s.Agent, s.Reason, s.Add)
 	}
 }
 

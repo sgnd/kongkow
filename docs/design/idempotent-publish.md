@@ -241,6 +241,39 @@ rule of [thread-chains.md](thread-chains.md), "The scheduler never
 resumes", now for single posts too. `post show` names the outcome and
 when it was checked.
 
+### Two runs at the same moment
+
+Two commands that repeat one lost send both check before either sends.
+So the check is not the claim. The claim is one store write, right before
+the send, that looks again at what the run read:
+
+| Two runs | Without the claim | Now |
+|---|---|---|
+| Two plain publishes | Both check; the first takes the handle over, the second finds none left and sends with a new one | The second finds the send before changed and stops |
+| A publish and a `--resume` | The publish takes the handle of the item the resume is sending | Whichever claims second stops |
+| Two `--resume` | The second claim finds the item running, done or tried again | It stops, as before, with a hint |
+| A publish or a chain while another run, or the scheduler, sends the post | The running item is not looked at; both send | The second stops while the item is `running` |
+| A `--resume` of a chain and a new chain of the post | Both send | The second stops |
+| Two publishes to the same channels, the second started while the first sends to channel 1 | The second sends to channel 2 and ends; the first then finds it done and sends there too | The first stops on channel 2: an item of the post ended there since it started |
+| `schedule retry` of an item after 5 slow-downs, while a publish sends the post | Both send | The retry stops |
+| `schedule retry` and the scheduler, on one item | The claim under the store lock lets one through ([retry-waiting.md](retry-waiting.md)) | The same |
+
+- The second run ends with `SCHEDULE_NOT_PENDING` and sends nothing. Its
+  hint says to look at `post show`, and when the command works again.
+- "Since it started" compares the store as the command first read it with
+  the store at the claim. A publish started after the first one ended goes
+  out, with the warning that the post is there twice.
+- A post that waits after a slow-down stops it with `QUOTA_REACHED`, also
+  when the wait began after the run read the store.
+- A run that was stopped after its claim leaves its item `running`. It
+  holds the post back for 15 minutes, until `doctor` calls it stuck (the longest send with no save, Facebook
+  with 4 images, can take 9.5); then
+  a person cancels it with `schedule remove ID`, or publishes again.
+- A scheduled item is a request of its own: the scheduler sends it at its
+  time, also when the same post went out by hand.
+- A reply to a comment has no item. Its claim is its saved attempt, set to
+  `sending` before the comment is read ([comments.md](comments.md)).
+
 ## Limits and the checks before sending
 
 | Check | Rule | Error |
@@ -260,6 +293,7 @@ No new code. The existing codes cover every case:
 | Kongkow cannot tell whether the post is live, or a lookup says absent for the scheduler or an agent | `CONFIRM_REQUIRED` | 6 |
 | `--resume` by an agent | `NEEDS_PERSON` | 6 |
 | The lookup read was refused (a token without the read, a 4xx) | `CONFIRM_REQUIRED`, the hint names the refusal; the read error is not the outcome | 6 |
+| Another run sends the same post, or did since this one started | `SCHEDULE_NOT_PENDING` | 8 |
 | The read budget is used up | `QUOTA_REACHED` | 5 |
 | `--resume` on an item with no `unknown` send | `USAGE` | 2 |
 
@@ -419,6 +453,12 @@ the doc it mimics in a comment.
     none.
 21. Folder: a symlink in place of the saved file, or a folder that
     resolves elsewhere, gives `CONFIRM_REQUIRED` and no write.
+22. Two runs at the same moment: a publish and a `--resume`, in each
+    order, the second started while the first checks and while it sends:
+    one send, and `SCHEDULE_NOT_PENDING` for the other. The same for a
+    chain. A `running` item older than 15 minutes stops nothing. A publish to
+    two channels, started while the same one sends to the first: each
+    channel gets one send.
 
 ## Left out, and why
 

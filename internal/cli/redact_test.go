@@ -130,8 +130,8 @@ func TestAuditTextShowsTheError(t *testing.T) {
 	r := auditResult{Entries: []auditEntry{{Seq: 1, Rec: map[string]any{"command": "post publish", "ok": false, "error": leaky}}}}
 	got := textOf(r)
 	noToken(t, "audit text", got)
-	if !strings.Contains(got, `fail  "post publish"  "Post \"https://`) || cutValue(got) < 0 {
-		t.Errorf("a failed entry should say why: %q", got)
+	if !strings.Contains(got, `fail  "post publish"  "Post \"https://`) || cutValue(got) >= 0 {
+		t.Errorf("a failed entry should say why, whole: %q", got)
 	}
 }
 

@@ -203,7 +203,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
+| `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images: JPEG, PNG, GIF or WebP by their content, else `USAGE`), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
 | `post edit NAME` | the same flags; an empty value clears a field. `--for CHANNEL` with `--body` or `--body-file`, `--media`, `--alt` or `--no-media` (not `--title`, `--tags`, `--group`): the text or the images and alt texts sent to that channel instead of the post's, in one write; an empty text or `--media ''` clears them; `--alt` alone needs the channel's own set; `--no-media` (only with `--for`, not with `--media` or `--alt`) sends that channel no images | Changes the post. [text-per-channel.md](text-per-channel.md), [media-per-channel.md](media-per-channel.md). |
 | `post list` | `--group NAME`, `--tags A,B` | Lists posts. |
 | `post show NAME` | | The post, its text per channel (`variants`), its images per channel (`media_variants`: channel name to `{media, alt}`), where it has gone (channel, time, link to the live post), what is still scheduled, and each thread chain with its parts (`chains`: per part its state, link and error). |
@@ -540,7 +540,7 @@ Exit codes do not change: 0 ok, 1 error, 2 usage, 3 not found, 4 connect,
 | `SCHEDULE_NOT_FOUND` | 3 | no scheduled item has the ID | `JOB_NOT_FOUND` |
 | `SOURCE_NOT_FOUND` | 3 | no source has the name | new, with `source` |
 | `SOURCE_TOO_SOON` | 8 | `source pull` less than 15 minutes after the last read | new, with `source` |
-| `SCHEDULE_NOT_PENDING` | 8 | editing or removing an item that is done | `JOB_NOT_PENDING` |
+| `SCHEDULE_NOT_PENDING` | 8 | editing or removing an item that is done; sending a post or a reply that another run is sending | `JOB_NOT_PENDING` |
 | `SCHEDULER_RUNNING` | 8 | a second `schedule start` in one home, or the move of a v0.3.0 store while a scheduler of either version sends | new |
 | `POST_SCHEDULED` | 8 | removing a post with a pending item | new |
 | `PROTECTED_CHANNEL` | 6 | a protected channel without a person's `--yes` | `PROTECTED_TARGET` |

@@ -612,7 +612,7 @@ func (r testRow) Text(w *out.Lines) {
 	case g.dryRun:
 		w.Linef("%s  would be tested", store.ShowName(r.Channel))
 	case r.OK:
-		w.Linef("%s  ok  %s", store.ShowName(r.Channel), r.Detail)
+		w.Fullf("%s  ok  %s", store.ShowName(r.Channel), r.Detail)
 		if r.To != "" {
 			w.Linef("  to %s", r.To)
 		}
@@ -644,10 +644,10 @@ func (r testRow) Text(w *out.Lines) {
 			w.Linef("  usage  %d%% of the Page's 24-hour call budget (from Meta's header)", u.Most())
 		}
 		if r.Warning != "" {
-			w.Linef("  warning: %s", r.Warning)
+			w.Fullf("  warning: %s", r.Warning)
 		}
 	default:
-		w.Linef("%s  failed  %s", store.ShowName(r.Channel), r.Error)
+		w.Fullf("%s  failed  %s", store.ShowName(r.Channel), r.Error)
 	}
 }
 
@@ -1029,7 +1029,7 @@ func (r infoResult) Text(w *out.Lines) {
 		w.Linef("usage: %d%% (call_count), %d%% (total_time), %d%% (total_cputime)", u.CallCount, u.TotalTime, u.TotalCPUTime)
 	}
 	if r.Warning != "" {
-		w.Linef("warning: %s", r.Warning)
+		w.Fullf("warning: %s", r.Warning)
 	}
 }
 
@@ -1095,7 +1095,7 @@ func (r feedResult) Text(w *out.Lines) {
 			w.Linef("%s  %s", who, p.CreatedAt)
 		}
 		if p.ContentWarning != "" {
-			w.Linef("content warning: %s", p.ContentWarning)
+			w.Fullf("content warning: %s", p.ContentWarning)
 		}
 		w.Content(p.Text)
 		if p.URL != "" {
@@ -1105,6 +1105,9 @@ func (r feedResult) Text(w *out.Lines) {
 	if r.NextCursor != "" {
 		w.Fixed("\n")
 		w.Linef("older posts: --cursor %s", r.NextCursor)
+	}
+	if r.Warning != "" {
+		w.Fullf("warning: %s", r.Warning)
 	}
 }
 

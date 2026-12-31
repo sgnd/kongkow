@@ -102,12 +102,12 @@ func (r auditResult) Text(w *out.Lines) {
 			line = out.Sayf("%s  to %s", line, ch)
 		}
 		if msg, _ := e.Rec["error"].(string); msg != "" && !ok {
-			line = out.Sayf("%s  %s", line, dest.Redact(msg))
+			line = out.Sayf("%s  %s", line, noticeText(msg))
 		}
 		if who, _ := e.Rec["actor"].(string); who != "" {
 			line = out.Sayf("%s  by %s", line, who)
 		}
-		w.Linef("%s", line)
+		w.Fullf("%s", line)
 	}
 }
 

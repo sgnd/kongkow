@@ -49,7 +49,7 @@ kongkow post edit NAME --for CHANNEL --body TEXT --media a.jpg   # text and imag
   error.
 - `--media` with `--for` replaces the channel's whole set and clears its
   alt texts, as `--media` does on the post. Paths are kept as full paths
-  (`mediaFiles`), and each file must be there.
+  (`mediaFiles`), and each file must be there and be an image.
 - `--alt` with `--for` and no `--media` sets the alt texts of the
   channel's own set. A channel with no own set gets `USAGE`: give
   `--media` first. It does not copy the post's set, because a copy would
@@ -129,6 +129,7 @@ a page allows more than Kongkow (Threads and Instagram carousels up to
 | Check | When | Rule | Error |
 |---|---|---|---|
 | Files exist | `post edit --for --media` | Each path is a regular file (`mediaFiles`) | `USAGE` |
+| Files are images | `post create --media`, `post edit --media`, with or without `--for` | JPEG, PNG, GIF or WebP by the first bytes, not the name (`dest.ImageFile`), whatever the channel. A post stored before this check keeps its file, shows and can be edited; `--media` replaces or removes it | `USAGE`, naming the file and its type |
 | Text in paths and alt | `post edit --for` | No control character or one that reorders text (`checkTexts`) | `USAGE` |
 | Alt count | `post edit --for` | At most one alt per image of that set (`checkAlt`) | `USAGE` |
 | Alt without a set | `post edit --for --alt` | The channel has its own set | `USAGE` |
@@ -174,7 +175,7 @@ No new code.
 |---|---|---|
 | A channel's set breaks its network's limit | `MEDIA_NOT_ALLOWED` | 2 |
 | Instagram with no image in either set | `MEDIA_NOT_ALLOWED` | 2 |
-| `--for` with `--title`, `--tags` or `--group`; `--alt` with no set; `--no-media` with `--media` or `--alt`, or without `--for`; too many alt texts; a missing file | `USAGE` | 2 |
+| `--for` with `--title`, `--tags` or `--group`; `--alt` with no set; `--no-media` with `--media` or `--alt`, or without `--for`; too many alt texts; a missing file, or one that is not an image | `USAGE` | 2 |
 | `--for` names no channel | `CHANNEL_NOT_FOUND` | 3 |
 | A set changed after a person's yes to a protected channel | `PROTECTED_CHANNEL` (the item fails, as for a changed text) | 6 |
 | A set changed after a send whose answer was lost | `CONFIRM_REQUIRED` | 6 |
@@ -266,7 +267,8 @@ Stand-in servers as today; no test calls a network.
    reports `unchanged`.
 2. `--for` with `--alt` and no set is `USAGE`; with `--title`, `--tags`
    or `--group` is `USAGE`; more alt texts than images is `USAGE`; a
-   missing file is `USAGE`; an unknown channel is `CHANNEL_NOT_FOUND`.
+   missing file, or one that is not an image by its content, is `USAGE`;
+   an unknown channel is `CHANNEL_NOT_FOUND`.
 3. `--for ch --body T --media a.jpg` writes both in one store write.
 4. Fallback: a channel with no set gets the post's media and alt;
    a channel with a set gets only its own (each stand-in counts the

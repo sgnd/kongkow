@@ -10,10 +10,10 @@ import (
 // w, whose methods are the only way to put text there.
 type Texter interface{ Text(w *Lines) }
 
-// Lines is the text form of a result. Linef and Fixed take kongkow's own
-// text (a constant, which a test in this package checks); every value goes
-// in as an argument of Linef, which shows it by Show, or through Content,
-// Fields or Record. The printer writes it out: a line with a long value has
+// Lines is the text form of a result. Linef, Fullf and Fixed take kongkow's
+// own text (a constant, which a test in this package checks); every value
+// goes in as an argument of Linef or Fullf, which show it by Show, or
+// through Content, Fields or Record. The printer writes it out: a line with a long value has
 // that value cut (see fit), and is wrapped at the width of the terminal; a
 // value shown whole goes on rows of its own, each starting with "  | ".
 type Lines struct {
@@ -32,6 +32,7 @@ type entryKind int
 const (
 	ownText   entryKind = iota // kongkow's own text, as it is
 	textLine                   // one line of Sayf's text
+	fullLine                   // the same, with no value cut
 	bodyLine                   // one line of a person's own text
 	wholeText                  // a value shown whole, as it is stored
 )
@@ -39,6 +40,14 @@ const (
 // Linef writes one line: Sayf's text.
 func (w *Lines) Linef(format string, a ...any) {
 	w.entries = append(w.entries, entry{textLine, string(Sayf(format, a...))})
+}
+
+// Fullf is Linef for a line a person must read to the end: a warning, an
+// error, a hint, a reason, how an item ended. No value in it is cut; at a
+// terminal one too wide for a row goes on marked rows, as in an error on
+// stderr (errLine).
+func (w *Lines) Fullf(format string, a ...any) {
+	w.entries = append(w.entries, entry{fullLine, string(Sayf(format, a...))})
 }
 
 // Fixed writes text, a constant, as it is.
@@ -56,7 +65,8 @@ func (w *Lines) Content(text string) {
 }
 
 // Fields writes data as "key: value" lines, nested by indent, every key and
-// value shown by Show, so a long value is cut.
+// value shown by Show, so a long value is cut, except under a key a person
+// must read (fullKeys).
 func (w *Lines) Fields(data any) { w.fields(data, false) }
 
 // Record is Fields for a command that shows one whole record: a value too
@@ -93,6 +103,11 @@ func (w *Lines) render(hide func(string) string, width int) string {
 				short := fit(line)
 				w.cut = w.cut || short != line
 				b.WriteString(Wrap(short, 0, width))
+				b.WriteByte('\n')
+			}
+		case fullLine:
+			for _, l := range strings.Split(hide(e.text), "\n") {
+				b.WriteString(errLine("", escape(l, true), width))
 				b.WriteByte('\n')
 			}
 		case bodyLine:
@@ -143,6 +158,11 @@ func (w *Lines) Whole(head Said, v string) {
 
 func (w *Lines) line(text Said) { w.entries = append(w.entries, entry{textLine, string(text)}) }
 
+// fullKeys are the fields of a result that Fields shows whole.
+var fullKeys = map[string]bool{
+	"warning": true, "warnings": true, "error": true, "last_error": true, "hint": true, "detail": true, "reason": true, "result": true,
+}
+
 func (w *Lines) writeAny(v any, indent string, whole bool) {
 	switch t := v.(type) {
 	case map[string]any:
@@ -155,6 +175,7 @@ func (w *Lines) writeAny(v any, indent string, whole bool) {
 			if t[k] == nil {
 				continue
 			}
+			whole := whole || fullKeys[k]
 			switch c := t[k].(type) {
 			case map[string]any, []any:
 				w.line(Sayf("%s%s:", Said(indent), k))

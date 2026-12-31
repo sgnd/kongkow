@@ -45,7 +45,7 @@ func (r doctorReport) Text(w *out.Lines) {
 			w.Linef("%s %s", out.Mark(mark), c.Name)
 			continue
 		}
-		w.Linef("%s %s: %s", out.Mark(mark), c.Name, c.Detail)
+		w.Fullf("%s %s: %s", out.Mark(mark), c.Name, c.Detail)
 	}
 	switch {
 	case fails == 0 && warns == 0:
@@ -266,7 +266,7 @@ func failedItemsCheck(st *store.State, now time.Time) doctorCheck {
 	var failed []out.Said
 	for _, it := range st.SortedItems() {
 		if it.Status == store.Failed && now.Sub(it.UpdatedAt) < failedJobsWindow {
-			failed = append(failed, out.Sayf("%s (%s)", it.ID, dest.Redact(it.Result)))
+			failed = append(failed, out.Sayf("%s (%s)", it.ID, noticeText(it.Result)))
 		}
 	}
 	if len(failed) == 0 {

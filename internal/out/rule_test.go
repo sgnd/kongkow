@@ -23,7 +23,7 @@ import (
 // The rule: every text kongkow prints for a person is built in this package.
 // A value from outside (a stored field, a flag, an answer from a server, an
 // error from the system) gets into it only as an argument of Sayf, Errorf,
-// Errf, Usage, Notef, Warnf or Lines.Linef, which show it by Show; or as an
+// Errf, Usage, Notef, Warnf, Lines.Linef or Lines.Fullf, which show it by Show; or as an
 // error, which the printer puts on one line; or through Lines.Content and
 // Lines.Fields. The checks below read kongkow's code with its types, so an
 // import under another name, a type alias or a local variable does not hide
@@ -55,7 +55,7 @@ const outPath = "github.com/sgnd/kongkow/internal/out"
 // formatArg is the place of the argument of each text function that must be
 // kongkow's own text, a constant.
 var formatArg = map[string]int{
-	"Sayf": 0, "Errorf": 0, "Errf": 3, "Usage": 0, "Notef": 1, "Warnf": 0, "Linef": 0, "Fixed": 0, "Prompt": 0, "Time": 1,
+	"Sayf": 0, "Errorf": 0, "Errf": 3, "Usage": 0, "Notef": 1, "Warnf": 0, "Linef": 0, "Fullf": 0, "Fixed": 0, "Prompt": 0, "Time": 1,
 }
 
 // printingPkgs are packages none of whose functions or methods may be

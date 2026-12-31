@@ -266,6 +266,15 @@ This needs to know that a lost send happened, so the attempt is saved
 attempt with the same channel, comment and text digest runs the check
 first, as `post publish` does.
 
+### Two runs of one reply
+
+A run claims the attempt before it reads the comment: in one store write
+it sets the attempt to `sending` with `checked_at` now. The same reply
+from a second run then stops with `SCHEDULE_NOT_PENDING` and no call. A
+run that ends before it sends puts the attempt back as it was. A run that
+was stopped holds the reply for 15 minutes; after that an attempt with a
+`tried_at` is checked as a lost one, and one without was never sent.
+
 ### A slow-down
 
 A reply is run by hand, not by the scheduler, so it does not wait. A
@@ -290,6 +299,7 @@ No new code.
 | Reply on a protected channel without `--yes` | `PROTECTED_CHANNEL` | 6 |
 | Reply by an agent on a protected channel; `--resume` by an agent | `NEEDS_PERSON` | 6 |
 | Kongkow cannot tell whether an earlier reply is live | `CONFIRM_REQUIRED` | 6 |
+| Another run is sending the same reply | `SCHEDULE_NOT_PENDING` | 8 |
 | The network refuses (missing permission, comment gone, replies turned off) | `REMOTE_REFUSED` | 5 |
 | Slow-down or call budget | `QUOTA_REACHED` (with `wait_until`) | 5 |
 | No connection / no answer in time | `CONNECT_FAILED` / `TIMEOUT` | 4 / 7 |
@@ -416,6 +426,8 @@ a network.
     Instagram `comments`, `replies` and `POST /{comment}/replies`; a token
     without the permission ends in `skipped[]` with the permission named.
 17. `schema` walk: every new path has its row in section 6.
+18. Two runs of one reply, the second started while the first reads or
+    sends: one send, and `SCHEDULE_NOT_PENDING` for the other.
 
 ## Left out, and why
 

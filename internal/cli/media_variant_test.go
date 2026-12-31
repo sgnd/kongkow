@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -73,6 +74,75 @@ func pngHeadOf(w, h uint32) []byte {
 	b := append([]byte("\x89PNG\r\n\x1a\n"), binary.BigEndian.AppendUint32(nil, 13)...)
 	b = append(b, chunk...)
 	return binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(chunk))
+}
+
+// storeMedia gives post the images paths as the store holds them, with no
+// check: as a version that did not look at the type kept them.
+func storeMedia(t *testing.T, post string, paths ...string) {
+	t.Helper()
+	if err := store.Update(func(s *store.State) error {
+		s.Posts[post].Media = paths
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// --media takes an image by its content, whatever its name, on create and
+// edit and for one channel; any other file is refused with its name, its
+// type and the types that go, and nothing is stored.
+func TestMediaMustBeAnImage(t *testing.T) {
+	setupJobs(t)
+	data := writeImage(t, "data.json", []byte(`{"a":1}`))
+	faked := writeImage(t, "faked.png", []byte("not an image"))
+	empty := writeImage(t, "empty.png", nil)
+	for _, file := range []string{data, faked, empty} {
+		for _, args := range [][]string{
+			{"post", "create", "img", "--body", "x", "--media", file},
+			{"post", "edit", "n1", "--media", file},
+			{"post", "edit", "n1", "--for", "f1", "--media", file},
+		} {
+			e := errOf(runJSON(t, out.ExitUsage, args...))
+			msg, _ := e["message"].(string)
+			hint, _ := e["hint"].(string)
+			if e["code"] != "USAGE" || !strings.Contains(msg, filepath.Base(file)) || !strings.Contains(msg, "JPEG, PNG, GIF or WebP") || !strings.Contains(hint, "give an image file") {
+				t.Errorf("%v: %v", args, e)
+			}
+		}
+	}
+	run(t, out.ExitNotFound, "post", "show", "img")
+	if p := mustLoad(t).Posts["n1"]; len(p.Media) != 0 || p.MediaVariants != nil {
+		t.Fatalf("a refused file was stored: %+v", p)
+	}
+	for i, img := range [][]byte{pngFile(t), jpegFile(t, 10, 10), gifOf(t, 1), []byte("RIFF\x00\x00\x00\x00WEBPVP8 ")} {
+		run(t, 0, "post", "create", fmt.Sprintf("ok%d", i), "--media", writeImage(t, "image.dat", img))
+	}
+}
+
+// A post saved with another file, before the type was checked, still shows
+// and can be edited; --media replaces or removes the file.
+func TestAStoredFileThatIsNoImageCanBeChanged(t *testing.T) {
+	setupJobs(t)
+	txt := writeImage(t, "notes.txt", []byte("not an image"))
+	storeMedia(t, "n1", txt)
+	if got := dataOf(t, 0, "post", "show", "n1"); !strings.Contains(got, "notes.txt") {
+		t.Fatalf("show: %s", got)
+	}
+	run(t, 0, "post", "edit", "n1", "--title", "T")
+	run(t, 0, "post", "edit", "n1", "--alt", "words")
+	if p := mustLoad(t).Posts["n1"]; !slices.Equal(p.Media, []string{txt}) || p.Title != "T" {
+		t.Fatalf("after an edit: %+v", p)
+	}
+	img := writeImage(t, "a.png", pngFile(t))
+	run(t, 0, "post", "edit", "n1", "--media", img)
+	if p := mustLoad(t).Posts["n1"]; !slices.Equal(p.Media, []string{img}) {
+		t.Fatalf("not replaced: %+v", p)
+	}
+	storeMedia(t, "n1", txt)
+	run(t, 0, "post", "edit", "n1", "--media", "")
+	if p := mustLoad(t).Posts["n1"]; len(p.Media) != 0 {
+		t.Fatalf("not removed: %+v", p)
+	}
 }
 
 func setsOf(t *testing.T, post string) map[string]store.MediaSet {
@@ -300,7 +370,7 @@ func TestMediaSetChangedAfterTheYesIsHeld(t *testing.T) {
 	outDir := setupJobs(t)
 	run(t, 0, "channel", "file", "add", "f2", "--dir", t.TempDir())
 	run(t, 0, "channel", "file", "edit", "f1", "--protected", "--yes")
-	img := writeImage(t, "a.png", []byte("the picture the person saw"))
+	img := writeImage(t, "a.png", append(pngFile(t), "the picture the person saw"...))
 	run(t, 0, "post", "edit", "n1", "--for", "f1", "--media", img)
 	at := time.Now().Add(time.Hour).Format(time.RFC3339)
 	run(t, 0, "post", "publish", "n1", "--to", "f1", "--at", at, "--yes")
@@ -398,7 +468,12 @@ func TestMediaSetCheckedBySchedulerAndRetry(t *testing.T) {
 	s := slowHome(t)
 	run(t, 0, "post", "publish", "n1", "--to", "toot", "--at", time.Now().Add(time.Hour).Format(time.RFC3339))
 	txt := writeImage(t, "notes.txt", []byte("not an image"))
-	run(t, 0, "post", "edit", "n1", "--for", "toot", "--media", txt)
+	if err := store.Update(func(st *store.State) error {
+		st.Posts["n1"].MediaVariants = map[string]store.MediaSet{"toot": {Media: []string{txt}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	makeDue(t)
 	run(t, 1, "schedule", "start", "--once")
 	if it := itemOn(t, "toot"); it.Status != store.Failed || !strings.Contains(it.Result, "MEDIA_NOT_ALLOWED") || !strings.Contains(it.Result, "channel toot") {
@@ -412,7 +487,7 @@ func TestMediaSetCheckedBySchedulerAndRetry(t *testing.T) {
 	run(t, out.ExitRemote, "post", "publish", "n1", "--to", "toot")
 	id := itemOn(t, "toot").ID
 	passWait(t, id)
-	run(t, 0, "post", "edit", "n1", "--for", "toot", "--media", txt)
+	run(t, 0, "post", "edit", "n1", "--for", "toot", "--media", writeImage(t, "a.png", pngFile(t)))
 	if env := runJSON(t, out.ExitPolicy, "schedule", "retry", id); errorCode(env) != "CONFIRM_REQUIRED" || len(s.sent) != 1 {
 		t.Fatalf("%v, %d sends", env["error"], len(s.sent))
 	}

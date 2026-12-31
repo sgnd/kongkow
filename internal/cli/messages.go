@@ -60,7 +60,7 @@ func (r messagesResult) Text(w *out.Lines) {
 		w.Linef("older messages: --cursor %s", r.NextCursor)
 	}
 	if r.Warning != "" {
-		w.Linef("warning: %s", r.Warning)
+		w.Fullf("warning: %s", r.Warning)
 	}
 }
 
@@ -182,7 +182,9 @@ The channel's signature is not added. A reply whose answer was lost is
 checked on the next run, however much later, and is not sent a second
 time; when Kongkow cannot tell, CONFIRM_REQUIRED, and a person's --resume
 checks again and sends. This covers a lost answer only: running the same
-command again after a reply went out sends it again. Comments
+command again after a reply went out sends it again. While another run sends
+the same reply, SCHEDULE_NOT_PENDING, and nothing is sent; a run that was
+stopped holds it back for 15 minutes. Comments
 on Threads, Facebook and Instagram wait for a later build and a token with
 the comment permission; LinkedIn has none Kongkow can read.`,
 		Args: cobra.ExactArgs(1),

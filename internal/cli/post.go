@@ -42,8 +42,8 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	c.Flags().StringVar(&f.title, "title", "", "title")
 	c.Flags().StringVar(&f.body, "body", "", "the text of the post")
 	c.Flags().StringVar(&f.bodyFile, "body-file", "", "read the text from a file; - reads stdin; not with --body")
-	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there, and is kept as a full path. "+
-		"A network checks each is a JPEG, PNG, GIF or WebP image before anything is sent; a folder channel takes any file and lists its path")
+	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there and be a JPEG, PNG, GIF or WebP image, and is kept as a full path. "+
+		"A network may take fewer types, which is checked before anything is sent; a folder channel lists the paths")
 	c.Flags().StringArrayVar(&f.alt, "alt", nil, "alt text, once per image, in --media order")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 	group := "put the post in this group"
@@ -164,8 +164,9 @@ func dropName(names []string, name string) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return n == name })
 }
 
-// mediaFiles is paths, each a full path to a file that is there: the
-// scheduler, which runs in another folder, sends them later.
+// mediaFiles is paths, each a full path to an image that is there: the
+// scheduler, which runs in another folder, sends them later. A post saved
+// before the type was checked keeps its files until --media changes them.
 func mediaFiles(paths []string) ([]string, error) {
 	var full []string
 	for _, p := range paths {
@@ -181,6 +182,14 @@ func mediaFiles(paths []string) ([]string, error) {
 			return nil, out.Usage("--media %s cannot be read: %v", p, err)
 		case !fi.Mode().IsRegular():
 			return nil, out.Usage("--media %s is not a file", p)
+		}
+		typ, ok, err := dest.ImageFile(abs)
+		if err != nil {
+			return nil, out.Usage("--media %s cannot be read: %v", p, err)
+		}
+		if !ok {
+			return nil, out.Errf(out.ExitUsage, "USAGE", "give an image file, or save it as one of these types first; a link to any other file can go in the text",
+				"--media %s is %s, not a JPEG, PNG, GIF or WebP image", p, typ)
 		}
 		full = append(full, abs)
 	}
@@ -757,12 +766,12 @@ func (r publishResult) Text(w *out.Lines) {
 			w.Linef("%s  %s  %s", line, row.ID, out.Time(row.At, "2006-01-02 15:04"))
 		case row.Detail != "":
 			// a private Telegram chat: the message number is the proof
-			w.Linef("%s  %s", line, row.Detail)
+			w.Fullf("%s  %s", line, row.Detail)
 		default:
 			w.Linef("%s", line)
 		}
 		if row.Warning != "" {
-			w.Linef("  warning: %s", row.Warning)
+			w.Fullf("  warning: %s", row.Warning)
 		}
 		if len(row.Media) > 0 {
 			from := out.Sayf("own set for %s", store.ShowName(row.Channel))
@@ -854,7 +863,12 @@ Kongkow cannot tell (LinkedIn and Telegram give no read). In those 24 hours a
 single post changed since that send goes out only with a person's --yes, and
 the result then warns that the text sent before may be live too. After those
 24 hours, and before a new chain, no earlier send is checked: look at the
-account first.`,
+account first.
+
+A post goes to a channel from one run at a time: while another run or the
+scheduler sends it there, or did so since this one started, the command stops
+with SCHEDULE_NOT_PENDING and sends nothing. A run that was stopped in the
+middle of a send holds the post back for 15 minutes.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if at != "" && nextSlot {
@@ -1040,9 +1054,9 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 		var row publishRow
 		var err error
 		if k.Thread {
-			row, err = sendChainNow(cmd.Context(), p, c, noSignature, noCard, k)
+			row, err = sendChainNow(cmd.Context(), st, p, c, noSignature, noCard, k)
 		} else {
-			row, err = sendNow(cmd.Context(), p, c, noSignature, noCard)
+			row, err = sendNow(cmd.Context(), st, p, c, noSignature, noCard)
 		}
 		if err != nil {
 			failed++
@@ -1068,8 +1082,11 @@ func publishNow(cmd *cobra.Command, post string, names []string, noSignature, no
 // (running) before anything is sent: a run cut off mid-send shows as stuck.
 // A send of the same post to c whose answer was lost is checked first
 // (checkEarlier); a found post is not sent again, and the new item takes
-// over the handle of a send it repeats, or a container it may publish.
-func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, noCard bool) (publishRow, error) {
+// over the handle of a send it repeats, or a container it may publish. The
+// claim looks again at what was read (claimEarlier): of two runs at the
+// same moment, the second stops before it sends. first is the store as the
+// command read it when it started, before it sent to any channel.
+func sendNow(ctx context.Context, first *store.State, p *store.Post, c *store.Channel, noSignature, noCard bool) (publishRow, error) {
 	row := publishRow{Channel: c.Name, Provider: c.Provider}
 	id, err := newItemID()
 	if err != nil {
@@ -1082,24 +1099,25 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 	if err != nil {
 		return row, err
 	}
-	again := sentBefore(st, p.Name, c.Name)
+	if err := underWay(st, p.Name, c.Name); err != nil {
+		row.Status, row.Error = store.Failed, errText(err)
+		return row, err
+	}
+	again := false    // the post went to c before
+	replaces := false // a person said the changed post goes as a new one
 	var open out.Said // what a replaced send left open
 	var chk *dest.Checked
 	old := earlier(st, p.Name, c.Name, now)
+	if sentSince(st, first, p.Name, c.Name, itemID(old)) {
+		err := changedMeanwhile(p.Name, c.Name)
+		row.Status, row.Error = store.Failed, errText(err)
+		return row, err
+	}
 	if old != nil && old.Parts[0].Status == store.PartUnknown {
 		if g.yes && !isAgent() && old.Parts[0].SentDigest != digest {
-			// a person said the changed post goes as a new one
-			if err := store.Update(func(s *store.State) error {
-				if cur := s.Items[old.ID]; cur != nil && len(cur.Parts) == 1 {
-					cur.Parts[0].Check, cur.Parts[0].CheckedAt = superseded, now
-				}
-				return nil
-			}); err != nil {
-				return row, err
-			}
+			replaces = true
 			open = out.Sayf("the text sent at %s had no answer and may be live too; look at the account", out.Time(old.Parts[0].TriedAt, "2006-01-02 15:04"))
 			row.Warning = string(open)
-			old = nil
 		} else if chk, err = checkEarlier(ctx, p, c, old, digest, content); err != nil {
 			row.Status, row.Error, row.ID = store.Failed, errText(err), old.ID
 			return row, err
@@ -1110,12 +1128,18 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		return foundRow(row, old.ID, chk), nil
 	}
 	if err := store.Update(func(s *store.State) error {
+		cur, err := claimEarlier(s, first, p.Name, c.Name, old, now)
+		if err != nil {
+			return err
+		}
+		again = sentBefore(s, p.Name, c.Name)
 		it := &store.Item{ID: id, Post: p.Name, Channel: c.Name, At: now, Status: store.Running,
 			HeldBy: store.HeldLocal, NoSignature: noSignature, NoCard: noCard, Parts: freshParts(1), CreatedAt: now, UpdatedAt: now}
-		if old != nil {
-			if cur := s.Items[old.ID]; cur != nil && len(cur.Parts) == 1 && (cur.Parts[0].Status == store.PartUnknown || cur.Parts[0].SentDigest == digest) {
-				takeOver(cur, it)
-			}
+		switch {
+		case replaces:
+			cur.Parts[0].Check, cur.Parts[0].CheckedAt = superseded, now
+		case cur != nil && (cur.Parts[0].Status == store.PartUnknown || cur.Parts[0].SentDigest == digest):
+			takeOver(cur, it)
 		}
 		it.Parts[0].SentDigest = digest
 		if c.Protected {
@@ -1124,6 +1148,7 @@ func sendNow(ctx context.Context, p *store.Post, c *store.Channel, noSignature, 
 		s.Items[id] = it
 		return nil
 	}); err != nil {
+		row.Status, row.Error = store.Failed, errText(err)
 		return row, withWarning(err, open)
 	}
 	row.ID = id

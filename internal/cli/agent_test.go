@@ -151,6 +151,18 @@ func TestSkillInstallForOneAgentAndUninstall(t *testing.T) {
 	}
 }
 
+// An uninstall that skips no agent says so with an empty list, not null.
+func TestUninstallGivesAnEmptySkippedList(t *testing.T) {
+	freshCLI(t)
+	fakeHome(t)
+	for _, flags := range [][]string{nil, {"--dry-run"}} {
+		data, _ := runJSON(t, 0, append([]string{"agent", "skill", "uninstall"}, flags...)...)["data"].(map[string]any)
+		if sk, ok := data["skipped"].([]any); !ok || len(sk) != 0 {
+			t.Errorf("%v: skipped %#v, want []", flags, data["skipped"])
+		}
+	}
+}
+
 // uninstall also removes the skills and agent folders install made, while
 // they are empty, and leaves a folder that holds another file.
 func TestSkillUninstallRemovesEmptyFolders(t *testing.T) {
