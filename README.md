@@ -278,7 +278,7 @@ network gave, and the scheduler sends it then, or `kongkow schedule retry
 ID` after that time; while it waits, nothing else goes to that channel or
 to a channel with the same credential. After 5 slow-downs in a row it
 fails. An item that fails writes a
-`NOTICE` line to stderr, with the whole reason (comes with v1.2.2), and
+`NOTICE` line to stderr, with the reason whole up to 4096 bytes (comes with v1.2.2), and
 `kongkow doctor` lists failures of the last 7 days and tests the credential of every channel that has a scheduled post,
 so a dead one shows up before the post is due.
 

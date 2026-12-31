@@ -416,6 +416,10 @@ func capText(s string) string {
 	return s[:n] + " [cut: " + strconv.Itoa(len(s)-n) + " more bytes]"
 }
 
+// noticeText is a reason as a NOTICE line shows it: tokens hidden, then cut
+// as an error is (toErr), as a stored answer of a service can be huge.
+func noticeText(s string) string { return capText(dest.Redact(s)) }
+
 func countOf(n int, singular string) out.Said {
 	if n == 1 {
 		return out.Sayf("1 %s", singular)

@@ -49,8 +49,10 @@ stays usable. JSON keeps every value whole, and a command that cut a value
 says so on stderr: `A long value is cut in the text above; -o json shows it
 whole.`
 
-Errors, hints, warnings and the `NOTICE` line, all on stderr, cut nothing:
-at a terminal a value too wide for a row goes whole on rows that each start
+Errors, hints, warnings and the `NOTICE` line, all on stderr, do not cut a
+value at 38 columns. The text of an error and the reason in a `NOTICE` line
+are kept up to 4096 bytes, and `[cut: N more bytes]` follows a longer one. At
+a terminal a value too wide for a row goes whole on rows that each start
 with `  | `.
 
 The show commands (`channel PROVIDER show`, `post show`, `group show`,
