@@ -365,6 +365,8 @@ func TestScheduleEditMovesAPendingItem(t *testing.T) {
 	}
 }
 
+// A post saved with a file that is no image, by a version that did not
+// check it, is checked by each network before a send.
 func TestMediaCheckedBeforeSend(t *testing.T) {
 	setupJobs(t)
 	setCred(t, "bs", "MADE-UP", "bluesky")
@@ -372,18 +374,18 @@ func TestMediaCheckedBeforeSend(t *testing.T) {
 	if err := os.WriteFile(txt, []byte("not an image"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run(t, 0, "post", "create", "pic", "--body", "hi", "--media", txt)
+	storeMedia(t, "n1", txt)
 	run(t, 0, "channel", "bluesky", "add", "bs", "--credential", "bs")
-	run(t, out.ExitUsage, "post", "publish", "pic", "--to", "bs", "--dry-run")
-	run(t, out.ExitUsage, "post", "publish", "pic", "--to", "bs", "--at", "2030-01-01 10:00")
-	run(t, 0, "post", "publish", "pic", "--to", "f1") // a file sink takes any path
+	run(t, out.ExitUsage, "post", "publish", "n1", "--to", "bs", "--dry-run")
+	run(t, out.ExitUsage, "post", "publish", "n1", "--to", "bs", "--at", "2030-01-01 10:00")
+	run(t, 0, "post", "publish", "n1", "--to", "f1") // a file sink lists any path
 }
 
 func TestAltText(t *testing.T) {
 	setupJobs(t)
 	t.Chdir(t.TempDir())
 	for _, f := range []string{"x.png", "y.png", "z.png"} {
-		if err := os.WriteFile(f, []byte("made-up image"), 0o600); err != nil {
+		if err := os.WriteFile(f, pngFile(t), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -504,7 +506,7 @@ func makeDue(t *testing.T) {
 func TestAnImageChangedAfterTheYesIsNotSent(t *testing.T) {
 	outDir := setupJobs(t)
 	img := filepath.Join(t.TempDir(), "a.png")
-	if err := os.WriteFile(img, []byte("the picture the person saw"), 0o600); err != nil {
+	if err := os.WriteFile(img, append(pngFile(t), "the picture the person saw"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	run(t, 0, "post", "edit", "n1", "--media", img)

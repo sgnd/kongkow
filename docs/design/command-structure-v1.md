@@ -203,7 +203,7 @@ There is no `--target`, `--kind` or `--secret-ref`.
 
 | Command | Arguments and flags | Does |
 |---|---|---|
-| `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
+| `post create NAME` | `--title T`, `--body TEXT` or `--body-file FILE` (`-` reads stdin), `--media A,B` (up to 4 images: JPEG, PNG, GIF or WebP by their content, else `USAGE`), `--alt TEXT` once per image in order, `--tags A,B`, `--group NAME` | Saves a new post. |
 | `post edit NAME` | the same flags; an empty value clears a field. `--for CHANNEL` with `--body` or `--body-file`, `--media`, `--alt` or `--no-media` (not `--title`, `--tags`, `--group`): the text or the images and alt texts sent to that channel instead of the post's, in one write; an empty text or `--media ''` clears them; `--alt` alone needs the channel's own set; `--no-media` (only with `--for`, not with `--media` or `--alt`) sends that channel no images | Changes the post. [text-per-channel.md](text-per-channel.md), [media-per-channel.md](media-per-channel.md). |
 | `post list` | `--group NAME`, `--tags A,B` | Lists posts. |
 | `post show NAME` | | The post, its text per channel (`variants`), its images per channel (`media_variants`: channel name to `{media, alt}`), where it has gone (channel, time, link to the live post), what is still scheduled, and each thread chain with its parts (`chains`: per part its state, link and error). |

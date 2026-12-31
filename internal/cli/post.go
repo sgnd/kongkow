@@ -42,8 +42,8 @@ func (f *postFlags) bind(c *cobra.Command, edit bool) {
 	c.Flags().StringVar(&f.title, "title", "", "title")
 	c.Flags().StringVar(&f.body, "body", "", "the text of the post")
 	c.Flags().StringVar(&f.bodyFile, "body-file", "", "read the text from a file; - reads stdin; not with --body")
-	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there, and is kept as a full path. "+
-		"A network checks each is a JPEG, PNG, GIF or WebP image before anything is sent; a folder channel takes any file and lists its path")
+	c.Flags().StringVar(&f.media, "media", "", "comma-separated image files, up to 4; each must be there and be a JPEG, PNG, GIF or WebP image, and is kept as a full path. "+
+		"A network may take fewer types, which is checked before anything is sent; a folder channel lists the paths")
 	c.Flags().StringArrayVar(&f.alt, "alt", nil, "alt text, once per image, in --media order")
 	c.Flags().StringVar(&f.tags, "tags", "", "comma-separated tags")
 	group := "put the post in this group"
@@ -164,8 +164,9 @@ func dropName(names []string, name string) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return n == name })
 }
 
-// mediaFiles is paths, each a full path to a file that is there: the
-// scheduler, which runs in another folder, sends them later.
+// mediaFiles is paths, each a full path to an image that is there: the
+// scheduler, which runs in another folder, sends them later. A post saved
+// before the type was checked keeps its files until --media changes them.
 func mediaFiles(paths []string) ([]string, error) {
 	var full []string
 	for _, p := range paths {
@@ -181,6 +182,14 @@ func mediaFiles(paths []string) ([]string, error) {
 			return nil, out.Usage("--media %s cannot be read: %v", p, err)
 		case !fi.Mode().IsRegular():
 			return nil, out.Usage("--media %s is not a file", p)
+		}
+		typ, ok, err := dest.ImageFile(abs)
+		if err != nil {
+			return nil, out.Usage("--media %s cannot be read: %v", p, err)
+		}
+		if !ok {
+			return nil, out.Errf(out.ExitUsage, "USAGE", "give an image file, or save it as one of these types first; a link to any other file can go in the text",
+				"--media %s is %s, not a JPEG, PNG, GIF or WebP image", p, typ)
 		}
 		full = append(full, abs)
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -29,6 +31,29 @@ var (
 	threadsTypes  = map[string]bool{"image/jpeg": true, "image/png": true}
 	linkedinTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true}
 )
+
+// imageType is the type of an image by its first bytes, not its name, and
+// whether it is one of imageTypes.
+func imageType(data []byte) (string, bool) {
+	typ := http.DetectContentType(data)
+	return typ, imageTypes[typ]
+}
+
+// ImageFile is imageType for the file at path. It reads only the start.
+func ImageFile(path string) (typ string, ok bool, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false, err
+	}
+	defer f.Close()
+	head := make([]byte, 512) // what http.DetectContentType looks at
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", false, err
+	}
+	typ, ok = imageType(head[:n])
+	return typ, ok, nil
+}
 
 type image struct {
 	Path string
@@ -100,7 +125,7 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 		if err != nil {
 			return nil, out.Errorf("media %s: %w", p, err)
 		}
-		typ := http.DetectContentType(data)
+		typ, known := imageType(data)
 		if d.Provider == store.Threads && !threadsTypes[typ] {
 			return nil, out.Errorf("media %s is %s; threads takes only JPEG and PNG images", p, typ)
 		}
@@ -113,7 +138,7 @@ func loadImages(d *store.Channel, c Content) ([]image, error) {
 		if d.Provider == store.Facebook && !facebookTypes[typ] {
 			return nil, out.Errorf("media %s is %s; Kongkow sends only JPEG, PNG and GIF images to facebook", p, typ)
 		}
-		if !imageTypes[typ] {
+		if !known {
 			return nil, out.Errorf("media %s is %s; only JPEG, PNG, GIF and WebP images can be uploaded", p, typ)
 		}
 		if d.Provider == store.Instagram {

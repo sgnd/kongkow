@@ -642,13 +642,21 @@ run 2 "$bin" post create pic --body x --media "$work/none.png"
 is '.error.code == "USAGE" and (.error.message | contains("no such file"))'
 ok
 
-step "--media of a file that is no image goes to a file channel as a path"
-printf 'not an image\n' >"$work/notes.txt"
-run 0 "$bin" post create notes --body x --media "$work/notes.txt"
-run 0 "$bin" post publish notes --to local
+step "--media of a file that is no image is refused, whatever its name"
+printf 'not an image\n' >"$work/notes.png"
+run 2 "$bin" post create notes --body x --media "$work/notes.png"
+is '.error.code == "USAGE" and (.error.message | contains("notes.png") and contains("JPEG, PNG, GIF or WebP"))'
+run 2 "$bin" post edit hello --media "$work/notes.png"
+is '.error.code == "USAGE"'
+ok
+
+step "--media of an image goes to a file channel as a path"
+printf '\211PNG\r\n\032\n\000\000\000\rIHDR' >"$work/logo.png"
+run 0 "$bin" post create logo --body x --media "$work/logo.png"
+run 0 "$bin" post publish logo --to local
 f=$(local_path "$(val '.data.results[0].path')")
 has "## Media" "$f"
-has "notes.txt" "$f"
+has "logo.png" "$f"
 ok
 
 # --- 3. the agent skill ----------------------------------------------------
