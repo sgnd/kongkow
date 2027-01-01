@@ -3,6 +3,40 @@
 All notable changes to Kongkow. Each release has a section `## vX.Y.Z - YYYY-MM-DD`;
 the release workflow takes its notes from that section.
 
+## v1.2.2 - 2027-01-02
+
+Two commands can no longer send the same post to the same channel at once, and a Mastodon post whose answer was lost is checked again before a new send. Text output shows every warning and error whole, up to 4096 bytes. The help starts with the first commands, and the agent skill reaches three more agents. No new command, no new error code, and the store stays as it is.
+
+Added:
+
+- `kongkow --help` starts with the first commands, and the main commands have examples.
+- `agent skill install` and `uninstall` take `--agent factory`, `cline` and `kiro`. Cline and Kiro get the skill only where their own folder is there already, or when `--agent` names them. `install` lists the agents left out in the field `skipped`, with the reason; `uninstall` lists one only when a link is in the way.
+- `channel instagram feed` shows its warning in text output too.
+- When the container of a Threads or Instagram post cannot be saved before the post goes out, the result has a warning. A chain's result carries the warnings of its parts.
+
+Changed:
+
+- `--yes` shows in the help only on the commands that can need it. Every command still takes it.
+- `post create` and `post edit`, also with `--for`, refuse a `--media` file that is not a JPEG, PNG, GIF or WebP image by its content (`USAGE`, exit 2). Before, a file channel took any file and listed its path. A post stored before with another file can stay.
+- Text output shows warnings, errors, details and reasons whole, up to 4096 bytes. When it cuts another long value, it says that `-o json` shows it whole.
+- An error in `results[]`, the reason of a channel that `comments` skipped and the error of a failed test in `doctor` are cut at 4096 bytes too, after tokens are hidden.
+- A send that was stopped in the middle now holds its post back for 15 minutes. `doctor` calls the item stuck, and `schedule remove` can cancel it, after 15 minutes, not 10.
+- `doctor` and the LinkedIn and file channel errors say more exactly what is wrong: a folder that cannot be made, a broken link higher up in the path, a token of another LinkedIn member.
+
+Fixed:
+
+- Mastodon: when the answer of a send was lost and its repeat was told to slow down, the post went out a second time later if the first one was live. Now the item is `failed`, the scheduler does not send it again, and the next `post publish` checks first.
+- Two commands that send the same post to the same channel at the same moment both sent it. Now one sends, and the other stops with `SCHEDULE_NOT_PENDING` and a hint. This covers `post publish`, also to several channels and with `--thread` or `--resume`, `schedule retry` and replies to comments. `post publish` also stops while the scheduler sends the post.
+- `post publish --yes` of a post changed after a lost answer warns that the text sent before may be live too.
+
+Known limits: a scheduled item that comes due while `post publish` sends the same post still goes out. Two identical `reply --conversation` commands at the same moment both go out. A Mastodon item that an older version left waiting after a lost answer and a slow-down still goes out without a check.
+
+Maintainers: the release check installs the tag with `go install` too, and the secret scan reads files that git calls binary.
+
+Not proven live yet: the same as for v1.2.0 below.
+
+Rollback: install v1.2.1 (`KONGKOW_VERSION=v1.2.1` with install.sh; with Homebrew or Scoop, uninstall that copy first). The store format is the same.
+
 ## v1.2.1 - 2026-12-31
 
 Clearer answers from a newcomer's walk of the command line, and a guide that says where each secret comes from. No new command, no new error code, and the store stays as it is.

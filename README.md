@@ -250,8 +250,8 @@ new commands.
 | `channel facebook add / list / show / test / edit / rename / remove / info / feed / messages / reply` | A Facebook Page you manage, through your own Meta app: text, a link and up to 4 uploaded images; `feed` reads the Page's feed, `messages` and `reply` its Messenger conversations within Meta's 24-hour window; `info` shows Meta's call usage |
 | `channel instagram add / list / show / test / edit / rename / remove / info / feed / messages / reply` | An Instagram professional account through your own Meta app: a caption and 1 to 4 JPEG images fetched from `--media-base`; `feed` reads the account's own media, `messages` and `reply` its direct conversations within Meta's 24-hour window; `info` shows the posts left in Meta's daily limit |
 | `channel file add / list / show / test / edit / rename / remove` | A folder on this computer: each post becomes a Markdown file |
-| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `--media` takes only a JPEG, PNG, GIF or WebP image, by its content (comes with v1.2.2); `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text, and `edit --for CHANNEL --media A,B --alt TEXT` its own images and alt text (`--no-media`: none) |
-| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out). `--thread` sends a long post to Bluesky, Mastodon or Threads as a reply chain (`--no-counter`, `--break TEXT`); a person's `--resume` goes on with a stopped chain. After a send whose answer was lost, publishing the same single post again within 24 hours first checks whether it is live, by its saved handle or by reading the account's own posts, and stops with `CONFIRM_REQUIRED` when Kongkow cannot tell. Of two runs that send the same post to the same channel at the same moment, the second stops with `SCHEDULE_NOT_PENDING` (comes with v1.2.2) |
+| `post create / edit / list / show / rename / remove` | Write and keep posts, with images and alt text; `--media` takes only a JPEG, PNG, GIF or WebP image, by its content (since v1.2.2); `show` says where a post has gone. `edit --for CHANNEL --body TEXT` gives one channel its own text, and `edit --for CHANNEL --media A,B --alt TEXT` its own images and alt text (`--no-media`: none) |
+| `post publish` | Send a post now, at `--at TIME`, or at each channel's `--next-slot`; prints the live link of each. A channel's `--signature` goes at the end of the post (`--no-signature` leaves it out). A Bluesky post with an https link gets a link card with the page's title, description and image (`--no-card` leaves it out). `--thread` sends a long post to Bluesky, Mastodon or Threads as a reply chain (`--no-counter`, `--break TEXT`); a person's `--resume` goes on with a stopped chain. After a send whose answer was lost, publishing the same single post again within 24 hours first checks whether it is live, by its saved handle or by reading the account's own posts, and stops with `CONFIRM_REQUIRED` when Kongkow cannot tell. While another run or the scheduler sends the same post to the same channel, it stops with `SCHEDULE_NOT_PENDING` (since v1.2.2) |
 | `schedule list / show / edit / remove` | The scheduled items: one post to one channel at one time |
 | `schedule retry` | Send a waiting item again once the network's wait has passed |
 | `schedule start / stop` | Run the scheduler (`--once` for one round), and stop it |
@@ -268,15 +268,15 @@ new commands.
 | `doctor` | Check the store, the vault (and name each credential tied to no host) and the credential of every channel with a scheduled post (`--offline` skips the network) |
 | `config get / set / show` | Kongkow's own settings |
 | `audit list / check / export` | The local record of what was published or changed, its chain check, and a copy as JSON lines |
-| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow; Factory, Cline and Kiro come with v1.2.2 |
+| `agent skill install / uninstall` | Teach Claude Code, Codex, Cursor and Gemini CLI to use Kongkow; Factory, Cline and Kiro since v1.2.2 |
 | `version` | Version, output contract and home folder |
 | `schema` | Every command with its flags and data fields, every error code and exit code, machine-readable |
 
 `kongkow --help` starts with the first commands, the help of the main
 commands has examples, and `--yes` shows only on the commands that can need
-it (comes with v1.2.2). Text output shows warnings, errors and
-reasons whole (comes with v1.2.2). It cuts another long value, and then says
-that `-o json` shows it whole (comes with v1.2.2).
+it (since v1.2.2). Text output shows warnings, errors and
+reasons whole (since v1.2.2). It cuts another long value, and then says
+that `-o json` shows it whole (since v1.2.2).
 
 ## Run the scheduler
 
@@ -295,7 +295,7 @@ network gave, and the scheduler sends it then, or `kongkow schedule retry
 ID` after that time; while it waits, nothing else goes to that channel or
 to a channel with the same credential. After 5 slow-downs in a row it
 fails. An item that fails writes a
-`NOTICE` line to stderr, with the reason whole up to 4096 bytes (comes with v1.2.2), and
+`NOTICE` line to stderr, with the reason whole up to 4096 bytes (since v1.2.2), and
 `kongkow doctor` lists failures of the last 7 days and tests the credential of every channel that has a scheduled post,
 so a dead one shows up before the post is due.
 
@@ -315,7 +315,7 @@ kongkow agent skill uninstall          # remove what install wrote
 It writes the Kongkow skill to `~/.claude/skills/kongkow/SKILL.md` (Claude
 Code) and `~/.agents/skills/kongkow/SKILL.md` (Codex, Cursor, Gemini CLI and
 others), and nothing else; each file it lists names the agents that read
-it (since v1.2.1). Three more agents come with v1.2.2: Factory, which reads
+it (since v1.2.1). Three more agents since v1.2.2: Factory, which reads
 `~/.agents/skills`, and Cline (`~/.cline/skills`) and Kiro
 (`~/.kiro/skills`). Cline and Kiro get the skill only where their own folder
 (`.cline`, `.kiro`) is there already, in your home folder or, with

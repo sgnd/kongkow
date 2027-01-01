@@ -416,4 +416,24 @@ func TestResultRowsCutLongErrors(t *testing.T) {
 			}
 		}
 	}
+
+	// a channel that comments skips, and one whose test fails in doctor
+	n := fakeComments(t)
+	n.fail["toot"] = long
+	runJSON(t, 0, "channel", "mastodon", "add", "calm", "--server", "https://social.example", "--credential", "m")
+	data, _ := runJSON(t, 0, "comments")["data"].(map[string]any)
+	reason := ""
+	for _, s := range data["skipped"].([]any) {
+		if row := s.(map[string]any); row["channel"] == "toot" {
+			reason, _ = row["reason"].(string)
+		}
+	}
+	stubTest(t, func(context.Context, *store.Channel) (*dest.Result, error) { return nil, long })
+	checks := credentialChecks(t.Context(), stateWithItems(&store.Item{ID: "1", Channel: "t", Status: store.Pending}))
+	for name, text := range map[string]string{"comments": reason, "doctor": string(checks[0].Detail)} {
+		noToken(t, name, text)
+		if len(text) > maxErrText+500 || !strings.Contains(text, "sendMessage") || !strings.Contains(text, " more bytes]") {
+			t.Errorf("%s: %d bytes: %.80q", name, len(text), text)
+		}
+	}
 }
